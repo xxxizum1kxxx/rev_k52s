@@ -4,8 +4,8 @@ English | [简体中文](README.zh-CN.md)
 
 > [!IMPORTANT]
 > **AI-generated content.** Almost all of the analysis, tooling and documentation here was produced by AI coding agents (LLMs in Cursor driving Ghidra through GhidraMCP), under the direction of the repository owner.
-> - Conclusions come from static analysis and emulation and **have not yet been verified on a real camera**. They may be wrong.
-> - Read the code before running it, and treat every claim as a hypothesis until hardware tests confirm it.
+> - Core SD-card workflows (`devmenu`, `enable`, `TEST MODE`, `STRINGS DISP TEST`/`Icon Test`, `SWITCH TEST`, `camlog`, all 4 `backup-*` dumps, `DEBUG MODE DISABLE`, and the `OK + Playback` four-part version screen) were verified on a real **K-5 IIs (1.07)** on 2026-12-24; see [docs/debug-mode-guide.md](docs/debug-mode-guide.md#6-hardware-test-log). Untested commands remain hypotheses.
+> - Read the code before running it, and treat unverified claims as hypotheses until hardware tests confirm them.
 
 > [!IMPORTANT]
 > **No license.** This repository deliberately has no license file. All rights are reserved by the author.
@@ -91,9 +91,11 @@ To update the camera itself to 1.07, follow Ricoh's own procedure on that page: 
 | --- | --- |
 | [docs/](docs/debug-mode-guide.md) | User guide and hardware test log |
 | [notes/](notes/README.md) | Analysis notes: memory map, SD entry points, script command table, debug-mode consumers, integrity checks, K-5 comparison, emulator evaluation |
-| `sdcard/` | Ready-made SD-card script presets (`devmenu`, `enable`, `disable`, `camlog`, `sysparam-laptime`) |
+| `sdcard/` | Ready-made SD-card script presets (`devmenu`, `enable`, `disable`, `camlog`, `backup-*`, `sysparam-laptime`) |
 | `tools/firmware_setup.py` | Verify, extract and decode the official firmware you downloaded |
 | `tools/make_debug_card.py` | Generate and check SD-card scripts (refuses dangerous commands by default) |
+| `tools/make_sysparam.py` | Generate and validate `SYSPARAM.TXT` against all 93 emulated keys |
+| `tools/hw_test.py` | Stage/clean SD-card test steps and archive read-only camera backups |
 | `tools/pentax_fw.py` | Firmware container codec, self-test, integrity check/fix (offline use) |
 | `tools/emulate_parse.py`, `tools/fremu/` | Run the firmware's script parser in Ghidra P-code emulation or Nikon FrEmulator |
 | `tools/gh.py`, `mkfunc.py`, `callers.py`, `containing.py`, `port_names.py`, `dump_decomp.py`, `ghidra_scripts/` | Ghidra / GhidraMCP helpers |
@@ -105,7 +107,7 @@ Every document exists in English (`*.md`, default) and Simplified Chinese (`*.zh
 
 Each of the following is cloned or installed separately and is not part of this repository:
 
-- [Ghidra](https://github.com/NationalSecurityAgency/ghidra) 12.1.x
+- [Ghidra](https://github.com/NationalSecurityAgency/ghidra) 12.1.x / 12.2+
 - [desrdev/ghidra-fr60](https://github.com/desrdev/ghidra-fr60): FR60/FR81 processor
 - [bethington/ghidra-mcp](https://github.com/bethington/ghidra-mcp): GhidraMCP
 - [twang2218/pentax-firmware-tool](https://github.com/twang2218/pentax-firmware-tool): pfwtool, reference decoder

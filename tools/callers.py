@@ -1,13 +1,46 @@
-import struct,re,sys
-d=open('fw/fwdc218b_dec.bin','rb').read()
-B=0x10000000
-for t in [int(x,16) for x in sys.argv[1:]]:
-    imm=[hex(B+m.start()) for m in re.finditer(re.escape(struct.pack('>I',t)),d)]
-    rel=[]
-    for o in range(max(0,t-B-0x1000),min(len(d),t-B+0x1000),2):
-        w=struct.unpack('>H',d[o:o+2])[0]
-        if (w>>12)==0xd:
-            r=w&0x7ff
-            if r&0x400: r-=0x800
-            if B+o+2+r*2==t: rel.append(hex(B+o))
-    print(hex(t),'imm',imm,'relcall',rel)
+#!/usr/bin/env python3
+"""Find callers of target addresses via 32-bit immediates and FR80 relative CALLs.
+
+Usage: callers.py <hex-addr> [...]
+"""
+import pathlib
+import re
+import struct
+import sys
+
+BASE = 0x10000000
+IMG = pathlib.Path(__file__).resolve().parent.parent / "fw" / "fwdc218b_dec.bin"
+
+
+def find_callers(d: bytes, target: int) -> tuple[list[str], list[str]]:
+    imm = [hex(BASE + m.start()) for m in re.finditer(re.escape(struct.pack(">I", target)), d)]
+    rel = []
+    lo = max(0, target - BASE - 0x1000)
+    hi = min(len(d), target - BASE + 0x1000)
+    for o in range(lo, hi, 2):
+        w = struct.unpack(">H", d[o:o + 2])[0]
+        if (w >> 12) == 0xD:
+            r = w & 0x7FF
+            if r & 0x400:
+                r -= 0x800
+            if BASE + o + 2 + r * 2 == target:
+                rel.append(hex(BASE + o))
+    return imm, rel
+
+
+def main():
+    args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help"):
+        print(__doc__)
+        return
+    if not IMG.exists():
+        raise SystemExit(f"missing {IMG}; run firmware_setup.py import first")
+    d = IMG.read_bytes()
+    for x in args:
+        t = int(x, 16)
+        imm, rel = find_callers(d, t)
+        print(hex(t), "imm", imm, "relcall", rel)
+
+
+if __name__ == "__main__":
+    main()

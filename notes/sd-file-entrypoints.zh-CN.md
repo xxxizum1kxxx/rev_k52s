@@ -8,7 +8,7 @@
 
 | 文件 | 触发时机 | 前置条件 | 处理函数 | 作用 |
 | --- | --- | --- | --- | --- |
-| `C:\00077681.541` **加上** `C:\DEVELOP.MOD` | 开机时 | 两个文件都必须存在，并满足开机分支条件（见 `debug-script.zh-CN.md`） | `ScriptMode_files_present` → `ScriptMode_load_script` → `ScriptMode_parse_command` → `ScriptMode_execute` | 工厂命令脚本：`[DEBUG_MODE EN]` 等 46 条命令 |
+| `C:\00077681.541` **加上** `C:\DEVELOP.MOD` | 开机时 | 两个文件都必须存在，并满足开机分支条件（见 [debug-script.zh-CN.md](debug-script.zh-CN.md)） | `ScriptMode_files_present` → `ScriptMode_load_script` → `ScriptMode_parse_command` → `ScriptMode_execute` | 工厂命令脚本：`[DEBUG_MODE EN]` 等 46 条命令 |
 | `C:\AUTORUN.541` | 开机时 | `SCRIPT_EN_MODE` 标志已开，且文件存在（`FUN_105e4a42` → `FUN_1060925a`） | `FUN_1060940e`：读取（最大 20000 字节）后交给解释器（`this+0x60`） | 类 BASIC 的测试脚本语言（下面第二节） |
 | `C:\CHKDAT.541` | AUTORUN 执行期间 | 同上 | `FUN_10609da4`（打开并追加写入） | AUTORUN 的结果日志 |
 | `C:\SYSPARAM.TXT` | 拍摄管线初始化时（`FUN_104a5a78`） | **DEBUG_MODE 标志已开**（`FUN_10483ef0`） | `FUN_104a5ed2` | 图像管线调试参数，共 90 个左右的键（下面第三节） |
@@ -32,10 +32,12 @@ GOSUB IFGOSUB RETURN IF ELSE WHILE INTERVAL CYCLE FILEOUT FSEARCH TIMERON TIMERO
 
 ## 三、SYSPARAM.TXT
 
+经 FrEmulator 逐键实测的完整 93 键表、参数个数与对象偏移见 [sysparam.zh-CN.md](sysparam.zh-CN.md)（由 `tools/fremu/K5SysParamHarness.java` 提取，配合 `tools/make_sysparam.py` 校验与生成）。
+
 格式规则：
 - 每个条目写成 `[KEY]值1,值2@`，`@` 结束一个条目。
 - `#` 或 `0x1A` 表示文件结束。
-- 空格、CR、LF 会被忽略。
+- 空格、CR、LF 在 `[KEY]` 之外会被忽略（在 `[KEY]` 之内会原样保留）。
 - 最多读取 0x400 字节。
 
 键名分类：

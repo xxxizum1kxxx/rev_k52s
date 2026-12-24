@@ -5,13 +5,15 @@ Walks back from each address to the first prologue (ST RP,@-R15 / ENTER / STM1)
 that directly follows a RET (97 20) or RET:D (9F 20 + delay slot).
 Usage: mkfunc.py <addr> [...]
 """
+import pathlib
 import sys
 
-sys.path.insert(0, __import__("os").path.dirname(__file__))
-import gh  # noqa: E402
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import gh
 
 BASE = 0x10000000
-IMG = __import__("os").path.join(__import__("os").path.dirname(__file__), "..", "fw", "fwdc218b_dec.bin")
+IMG = HERE.parent / "fw" / "fwdc218b_dec.bin"
 
 
 def is_prologue(b):
@@ -28,8 +30,14 @@ def find_start(d, addr):
 
 
 def main():
-    d = open(IMG, "rb").read()
-    for a in sys.argv[1:]:
+    args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help"):
+        print(__doc__)
+        return
+    if not IMG.exists():
+        raise SystemExit(f"missing {IMG}; run firmware_setup.py import first")
+    d = IMG.read_bytes()
+    for a in args:
         s = find_start(d, int(a, 16))
         print(a, "->", hex(s) if s else None)
         if s:

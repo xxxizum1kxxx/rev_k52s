@@ -4,8 +4,8 @@
 
 > [!IMPORTANT]
 > **AI 生成内容声明。** 本仓库几乎所有的分析、工具和文档，都是在仓库所有者的指导下，由 AI 编程代理完成的（Cursor 中的大语言模型通过 GhidraMCP 操作 Ghidra）。
-> - 结论来自静态分析和模拟，**尚未在实机上验证**，可能有错。
-> - 运行代码前请先阅读代码；在实机测试确认之前，请把所有结论当作假设。
+> - 核心 SD 卡流程（`devmenu`、`enable`、`TEST MODE`、`STRINGS DISP TEST`/`Icon Test`、`SWITCH TEST`、`camlog`、全部 4 项 `backup-*` 导出、`DEBUG MODE DISABLE` 以及 `OK + 回放` 四段版本画面）已于 2026-12-24 在 **K-5 IIs（1.07）** 实机验证，详见 [docs/debug-mode-guide.zh-CN.md](docs/debug-mode-guide.zh-CN.md#6-实机测试记录)；其余未实测命令仍应视作假设。
+> - 运行代码前请先阅读代码；在实机测试确认之前，请把未验证的结论当作假设。
 
 > [!IMPORTANT]
 > **无许可证（No license）。** 本仓库有意不附带任何许可证文件，作者保留全部权利。
@@ -91,9 +91,11 @@ python3 tools/firmware_setup.py status
 | --- | --- |
 | [docs/](docs/debug-mode-guide.zh-CN.md) | 用户指南和实机测试记录表 |
 | [notes/](notes/README.zh-CN.md) | 分析笔记：内存映射、SD 卡入口、脚本命令表、调试模式读取点、完整性校验、K-5 对比、模拟器评估 |
-| `sdcard/` | 现成的 SD 卡脚本预置（`devmenu`、`enable`、`disable`、`camlog`、`sysparam-laptime`） |
+| `sdcard/` | 现成的 SD 卡脚本预置（`devmenu`、`enable`、`disable`、`camlog`、`backup-*`、`sysparam-laptime`） |
 | `tools/firmware_setup.py` | 校验、解压、解密你自己下载的官方固件 |
 | `tools/make_debug_card.py` | 生成和检查 SD 卡脚本（默认拒绝危险命令） |
+| `tools/make_sysparam.py` | 基于 93 个已模拟键生成并校验 `SYSPARAM.TXT` |
+| `tools/hw_test.py` | 分步投递/清理 SD 卡测试文件并只读归档相机备份 |
 | `tools/pentax_fw.py` | 固件容器编解码、自检、完整性检查和修正（离线使用） |
 | `tools/emulate_parse.py`、`tools/fremu/` | 在 Ghidra P-code 模拟器或 Nikon FrEmulator 中运行固件的脚本解析器 |
 | `tools/gh.py`、`mkfunc.py`、`callers.py`、`containing.py`、`port_names.py`、`dump_decomp.py`、`ghidra_scripts/` | Ghidra / GhidraMCP 辅助工具 |
@@ -105,7 +107,7 @@ python3 tools/firmware_setup.py status
 
 以下工具都需要另行克隆或安装，不属于本仓库：
 
-- [Ghidra](https://github.com/NationalSecurityAgency/ghidra) 12.1.x
+- [Ghidra](https://github.com/NationalSecurityAgency/ghidra) 12.1.x / 12.2+
 - [desrdev/ghidra-fr60](https://github.com/desrdev/ghidra-fr60)：FR60/FR81 处理器模块
 - [bethington/ghidra-mcp](https://github.com/bethington/ghidra-mcp)：GhidraMCP
 - [twang2218/pentax-firmware-tool](https://github.com/twang2218/pentax-firmware-tool)：pfwtool，参考解密器

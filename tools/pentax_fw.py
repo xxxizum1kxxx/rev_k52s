@@ -27,6 +27,7 @@ words; sec2 has no simple sum. The updater checks the model markers
 (model * 0x10001, 0xA55A5AA5) listed in MARKERS.
 """
 import hashlib
+import pathlib
 import struct
 import sys
 
@@ -55,7 +56,7 @@ MARKER_TAG = 0xA55A5AA5
 # trailer sits in a 0x1A0B0-byte 0xFF padding run.
 SUMS = {
     "main": (0x000000, 0xA00000, 0x9FFFEC),
-    "sub": (0xA80000, 0xAC0000, 0xABFFFC),
+    "sub": (0x000000 + 0xA80000, 0xAC0000, 0xABFFFC),
 }
 
 
@@ -75,12 +76,12 @@ def _section_base(iv_off, start):
     # pfwtool computes block offsets relative to the section base (the 1 MiB-aligned
     # region holding the IV) for the first two sections, and relative to the range
     # start for the trailing sub-CPU section.
-    return start if iv_off > start else iv_off
+    return min(iv_off, start)
 
 
 def transform(data):
     if len(data) not in LAYOUTS or data[0x24:0x2D] != b"Copyright":
-        raise SystemExit("unexpected container (size %#x)" % len(data))
+        raise SystemExit(f"unexpected container (size {len(data):#x})")
     out = bytearray(data)
     for iv_off, start, end in LAYOUTS[len(data)]:
         k = _key(struct.unpack(">4I", data[iv_off:iv_off + 16]))
@@ -102,7 +103,8 @@ def is_decoded(data):
 
 
 def word_sum(data, start, end):
-    return sum(struct.unpack_from(">%dI" % ((end - start) // 4), data, start)) & M
+    count = (end - start) // 4
+    return sum(struct.unpack_from(f">{count}I", data, start)) & M
 
 
 def check_markers(data, name):
@@ -118,55 +120,73 @@ def sections_present(data):
 
 def cmd_checksum(data):
     dec = data if is_decoded(data) else transform(data)
-    print("input:", "decoded" if dec is data else "encoded", "size %#x" % len(data))
+    kind = "decoded" if dec is data else "encoded"
+    print(f"input: {kind} size {len(data):#x}")
     ok = True
     for name in sections_present(dec):
         model, res = check_markers(dec, name)
         bad = [hex(o) for o, good in res if not good]
         ok &= not bad
-        print("  markers %-4s model %d: %s" % (name, model, "ok" if not bad else "BAD at " + ", ".join(bad)))
+        state = "ok" if not bad else "BAD at " + ", ".join(bad)
+        print(f"  markers {name:<4} model {model}: {state}")
     for name, (start, end, _) in SUMS.items():
         if end > len(dec):
             continue
         s = word_sum(dec, start, end)
         ok &= s == 0
-        print("  sum     %-4s [%#08x, %#08x): %#010x %s" % (name, start, end, s, "ok" if s == 0 else "BAD"))
+        state = "ok" if s == 0 else "BAD"
+        print(f"  sum     {name:<4} [{start:#08x}, {end:#08x}): {s:#010x} {state}")
     return ok
 
 
 def cmd_fix(data, out, section, at):
+    if section not in SUMS:
+        raise SystemExit(f"unknown section {section!r}; expected one of {tuple(SUMS)}")
     encoded = not is_decoded(data)
     dec = bytearray(transform(data) if encoded else data)
     start, end, default = SUMS[section]
+    if end > len(dec):
+        raise SystemExit(f"section {section!r} is not present in container of size {len(dec):#x}")
     at = default if at is None else at
     if at % 4 or not start <= at < end:
-        raise SystemExit("offset %#x is not a word inside %s" % (at, section))
+        raise SystemExit(f"offset {at:#x} is not a 4-byte-aligned word inside {section}")
     for name in sections_present(dec):
         for o in MARKERS[name][1]:
             if o <= at < o + 8:
-                raise SystemExit("offset %#x overlaps a model marker" % at)
+                raise SystemExit(f"offset {at:#x} overlaps a model marker")
     old = struct.unpack_from(">I", dec, at)[0]
     struct.pack_into(">I", dec, at, (old - word_sum(dec, start, end)) & M)
     new = struct.unpack_from(">I", dec, at)[0]
     assert word_sum(dec, start, end) == 0
-    open(out, "wb").write(transform(bytes(dec)) if encoded else bytes(dec))
-    print("%s: word %#x %#010x -> %#010x, wrote %s output" % (
-        section, at, old, new, "encoded" if encoded else "decoded"))
+    out_bytes = transform(bytes(dec)) if encoded else bytes(dec)
+    pathlib.Path(out).write_bytes(out_bytes)
+    mode = "encoded" if encoded else "decoded"
+    print(f"{section}: word {at:#x} {old:#010x} -> {new:#010x}, wrote {mode} output")
 
 
-def main():
-    cmd, src, *rest = sys.argv[1:]
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else list(argv)
+    if not args or args[0] in ("-h", "--help"):
+        print(__doc__)
+        return
+    if len(args) < 2:
+        raise SystemExit(__doc__)
+    cmd, src, *rest = args
+    data = pathlib.Path(src).read_bytes()
     if cmd == "fix":
+        if not rest:
+            raise SystemExit("usage: pentax_fw.py fix IN OUT [--section main|sub] [--at OFFSET]")
         out, opts = rest[0], rest[1:]
         section = opts[opts.index("--section") + 1] if "--section" in opts else "main"
         at = int(opts[opts.index("--at") + 1], 0) if "--at" in opts else None
-        cmd_fix(open(src, "rb").read(), out, section, at)
+        cmd_fix(data, out, section, at)
         return
     if cmd == "checksum":
-        sys.exit(0 if cmd_checksum(open(src, "rb").read()) else 1)
-    data = open(src, "rb").read()
+        sys.exit(0 if cmd_checksum(data) else 1)
     if cmd in ("decode", "encode"):
-        open(rest[0], "wb").write(transform(data))
+        if not rest:
+            raise SystemExit(f"usage: pentax_fw.py {cmd} IN OUT")
+        pathlib.Path(rest[0]).write_bytes(transform(data))
     elif cmd == "selftest":
         dec = transform(data)
         enc = transform(dec)
@@ -174,7 +194,11 @@ def main():
         print("roundtrip identical:", enc == data)
         sys.exit(0 if enc == data else 1)
     elif cmd == "extract-sub":
-        open(rest[0], "wb").write(transform(data)[0xA80000:0xAC0000])
+        if not rest:
+            raise SystemExit("usage: pentax_fw.py extract-sub IN OUT")
+        if len(data) != SIZE:
+            raise SystemExit(f"container has no sub-CPU section (size {len(data):#x})")
+        pathlib.Path(rest[0]).write_bytes(transform(data)[0xA80000:0xAC0000])
     else:
         raise SystemExit(__doc__)
 

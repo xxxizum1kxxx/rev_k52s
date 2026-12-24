@@ -23,6 +23,7 @@ named function must hold the matched DST address of that name in DST.
 Output columns: dst_addr, name, src_addr, method, window, ptr_check (ok/total).
 """
 import bisect
+import pathlib
 import re
 import struct
 import sys
@@ -48,7 +49,8 @@ def tokens(d, off, size):
         w = struct.unpack_from(">H", d, off + i)[0]
         if (w & 0xFFF0) == 0x9F80:                      # LDI:32 #imm32,Ri
             out.append((d[off + i:off + i + 2], False, None, None))
-            out.append((d[off + i + 2:off + i + 6], True, "imm32", struct.unpack_from(">I", d, off + i + 2)[0]))
+            imm = struct.unpack_from(">I", d, off + i + 2)[0]
+            out.append((d[off + i + 2:off + i + 6], True, "imm32", imm))
             i += 6
             continue
         if (w & 0xFF00) == 0x9B00:                      # LDI:20 #imm20,Ri
@@ -96,14 +98,14 @@ def score(toks, d, at):
 
 
 def find_all(rx, d):
-    return [m.start() for m in re.finditer(rx, d, re.S) if m.start() % 2 == 0]
+    return [m.start() for m in re.finditer(rx, d, re.DOTALL) if m.start() % 2 == 0]
 
 
 def main(src_path, dst_path, names_path, out_path):
-    src = open(src_path, "rb").read()
-    dst = open(dst_path, "rb").read()
+    src = pathlib.Path(src_path).read_bytes()
+    dst = pathlib.Path(dst_path).read_bytes()
     names = []
-    for line in open(names_path):
+    for line in pathlib.Path(names_path).read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if line and not line.startswith("#"):
             a, n = line.split("\t")[:2]
@@ -130,7 +132,7 @@ def main(src_path, dst_path, names_path, out_path):
         keys = [a for a, _ in anchors]
         i = bisect.bisect_left(keys, addr)
         near = [anchors[j] for j in (i - 1, i) if 0 <= j < len(anchors)]
-        a, delta = min(near, key=lambda t: abs(t[0] - addr))
+        _a, delta = min(near, key=lambda t: abs(t[0] - addr))
         return addr + delta
 
     changed = True
@@ -170,7 +172,7 @@ def main(src_path, dst_path, names_path, out_path):
         ok = tot = 0
         if name in found:
             o = found[name] - BASE
-            for b, wild, kind, val in toks:
+            for b, _wild, kind, val in toks:
                 if kind == "imm32" and by_src.get(val) in found:
                     tot += 1
                     ok += struct.unpack_from(">I", dst, o)[0] == found[by_src[val]]
@@ -180,9 +182,8 @@ def main(src_path, dst_path, names_path, out_path):
         dst_addr = f"{found[name]:08x}" if name in found else "-"
         rows.append(f"{dst_addr}\t{name}\t{addr:08x}\t{method.get(name, '-')}\t{used}\t{ok}/{tot}")
 
-    with open(out_path, "w") as f:
-        f.write("# dst_addr\tname\tsrc_addr\tmethod\twindow\tptr_check\n")
-        f.write("\n".join(rows) + "\n")
+    header = "# dst_addr\tname\tsrc_addr\tmethod\twindow\tptr_check\n"
+    pathlib.Path(out_path).write_text(header + "\n".join(rows) + "\n", encoding="utf-8")
     counts = {}
     for n in found:
         counts[method[n].split("score")[0]] = counts.get(method[n].split("score")[0], 0) + 1

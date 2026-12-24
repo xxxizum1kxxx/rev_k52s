@@ -2,8 +2,8 @@ English | [简体中文](debug-mode-guide.zh-CN.md)
 
 # PENTAX K-5 IIs (firmware 1.07) factory debug mode guide
 
-> This guide is derived entirely from static reverse engineering and P-code emulation. It has **not yet been verified on a real camera**. Section 6 is a test log; please run the steps in order and fill it in.
-> Nothing here **modifies the firmware**. You only put files on the SD card. The only things that change are flags the camera stores persistently, and the `disable` script turns them back off.
+> Core SD-card workflows (steps 0–9) were **verified on a real K-5 IIs (firmware 1.07) on 2026-12-24**; see the filled log in section 6 (including corrections for `OK + Playback`, `ALL_ADJ_DAT_READ` screen text, and `sysparam-laptime`).
+> Nothing here **modifies the firmware**. You only put files on the SD card. The only things that change are flags the camera stores persistently, and the `disable` script or `DEBUG MODE DISABLE` menu turns them back off.
 > You use this guide entirely at your own risk (see the disclaimer in the top-level README).
 
 ## 0. Preparation
@@ -17,7 +17,9 @@ English | [简体中文](debug-mode-guide.zh-CN.md)
 ```bash
 python3 tools/make_debug_card.py presets
 python3 tools/make_debug_card.py write /run/media/$USER/SDCARD --preset devmenu
-python3 tools/make_debug_card.py check /run/media/$USER/SDCARD/00077681.541 --emulate   # optional, needs GhidraMCP + firmware
+python3 tools/make_debug_card.py check /run/media/$USER/SDCARD/00077681.541 --emulate   # optional, runs FrEmulator or GhidraMCP (needs imported firmware)
+# Or stage each step cleanly (strips macOS ._* sidecars and stale scripts):
+python3 tools/hw_test.py stage "/Volumes/K-5 II s" 0
 ```
 
 The card root should then contain:
@@ -68,9 +70,9 @@ The tool refuses to generate dangerous commands by default, for example `USR_DAT
 
 ## 3. What becomes available
 
-### 3.1 Development Menu (needs `SW_DEBUG_MENU EN`)
+### 3.1 Development Menu (`devmenu` script) and version screen (`SW_DEBUG_MENU EN`)
 
-Hold **OK and DISP** (key codes 6 and 10) while powering on. Use the 4-way pad to select, `[OK]` to run, and `[MENU]` to cancel or go back.
+Use the `devmenu` preset script to open **Development Menu 1–5** directly. Holding **OK and Playback (`DISP`)** (key codes 6 and 10) while powering on with `SW_DEBUG_MENU` enabled does **not** open Development Menu1 on K-5 IIs 1.07 — it shows the four-part version banner (`PENTAX K-5 II s` / `DSP VER: 1.07.24.16` / `CPU VER: 1.07.24.16`) for a few seconds and then boots into Debug Mode (pressing `OK`/`MENU` dismisses it). Use the 4-way pad to select, `[OK]` to run, and `[MENU]` to cancel or go back.
 
 | Menu | Items | Advice |
 | --- | --- | --- |
@@ -80,7 +82,7 @@ Hold **OK and DISP** (key codes 6 and 10) while powering on. Use the 4-way pad t
 | Menu4 | LENS ROM DAT transfer, LENS ROM EDIT R/W, LENS CPU FWUP | Use only `CAMERA=>SD`. **Do not** edit or update lenses |
 | Menu5 | BOARD VER, DSP CHIP VER, DUST REDUCTION TEST, MEDIA TEST, DISPLAY TEST, MEMORY TEST, LIVEVIEW TEST | Mostly read-only. MEDIA TEST may write to the card |
 
-The physical button behind DISP is not confirmed yet; the K-5 IIs INFO button is a different key code, 9. If OK+DISP does not work, use the `devmenu` preset instead.
+Verified in `SWITCH TEST` on K-5 IIs 1.07: **`DISP` (key code 10) is the Playback button**, and **`DOOR` (key code `0x1E`) is the SD card door open switch**.
 
 ### 3.2 TEST MODE page in the setup menu (needs `DEBUG_MODE EN`)
 
@@ -121,7 +123,7 @@ The safest first experiment is `sdcard/sysparam-laptime/SYSPARAM.TXT`:
 
 Expected effect: the release time is shown after a shot.
 
-The other keys are listed in section 3 of [notes/sd-file-entrypoints.md](../notes/sd-file-entrypoints.md).
+The other keys (all 93 verified in FrEmulator, with offsets and `make_sysparam.py` validation) are in [notes/sysparam.md](../notes/sysparam.md) and [notes/sd-file-entrypoints.md](../notes/sd-file-entrypoints.md).
 - Some keys change image output, such as `DISABLENR` and `CAPTURE_ALL_PIXEL`.
 - Others write large intermediate RAW data to the card, such as the `STORE*` family.
 
@@ -152,18 +154,18 @@ Warning: Menu5's BOARD TEST contains `36 : FLASH INIT`. It clears all flags and 
 
 ## 6. Hardware test log
 
+Recorded on **PENTAX K-5 IIs (firmware 1.07)** on **2026-12-24** using `tools/hw_test.py` on macOS:
+
 | # | Action | Expected | Actual | Notes |
 | --- | --- | --- | --- | --- |
-| 0 | `devmenu` card, power on with door open | Development Menu1 appears directly | | If not, debug the door condition before continuing |
-| 1 | `enable` card, power on with door open | Script screen, or completes silently | | Photo or description |
-| 2 | Delete script, close door, power on normally | Setup section of MENU gains a TEST MODE page | | Most reliable sign that debug mode is on |
-| 3 | Hold OK+DISP while powering on | Development Menu1 | | If not, try OK+INFO, or use the `devmenu` script |
-| 4 | Menu2 → SWITCH TEST | Key names highlight as keys are pressed | | Note which physical controls DISP and DOOR are |
-| 5 | `camlog` card | TOTAL COUNT (shutter count) shown | | |
-| 6 | `backup-cpu-rom`, `backup-dsp-rom`, `backup-adj`, `backup-camlog` | Files appear on the card | | File sizes (do not share the files) |
-| 7 | `sysparam-laptime`, take a shot in debug mode | Release time shown | | |
-| 8 | TEST MODE page → STRINGS DISP TEST / Icon Test | String or icon list shown | | Read-only |
-| 9 | TEST MODE page → DEBUG MODE DISABLE → DISABLE | TEST MODE page disappears | | Menu exit path; `enable` card can turn it back on |
-| 10 | `disable` card | Back to normal | | Card exit path |
-
-Please report the results of this table (file sizes only for the dumps, not the files), so the guide can be corrected.
+| 0 | `devmenu` card, power on with door open | Development Menu1 appears directly | **PASS** — entered Development Menu1 directly | Verified file name, `DEVELOP.MOD`, and card-door boot trigger |
+| 1 | `enable` card, power on with door open | Script screen, or completes silently | **PASS (silent)** — backlight flashed several times, SD LED blinked, then screen/LEDs turned off | Flags were committed silently; power off and remove script before step 2 |
+| 2 | Delete script, close door, power on normally | Setup section of MENU gains a TEST MODE page | **PASS** — booted into Debug Mode; `TEST MODE` page appeared | Confirmed persistent `DEBUG_MODE` flag |
+| 3 | Hold OK+DISP while powering on | Development Menu1 | **Shows 4-part version screen** (`PENTAX K-5 II s` / `DSP VER: 1.07.24.16` / `CPU VER: 1.07.24.16`) for a few seconds, then boots into Debug Mode | Pressing `OK`/`MENU` only dismisses the banner; use `devmenu` script for Development Menu1 |
+| 4 | Menu2 → SWITCH TEST | Key names highlight as keys are pressed | **PASS** — `DISP` = Playback button, `DOOR` = SD card door open | Key codes `10` and `0x1E` confirmed on hardware |
+| 5 | `camlog` card | TOTAL COUNT (shutter count) shown | **PASS** — showed shutter count and log info; `Menu Exit` in bottom-left | Triggered with card door **closed** while `DEBUG_MODE` was on |
+| 6 | `backup-cpu-rom`, `backup-dsp-rom`, `backup-adj`, `backup-camlog` | Files appear on the card | **PASS** — `KB541CPU.BIN` (524,288 B / `0x80000`), `KB541DSP.BIN` (10,485,760 B / `0xA00000`), `KB541.ADJ` (786,432 B / `0xC0000`), `KB541CPU.ADJ` (16,384 B / `0x4000`), `KB541CAM.LOG` (8,192 B / `0x2000`) | `CPU_ROM_STORE`/`DSP_ROM_STORE` stay on `COMPLETE...` with no exit prompt (~1s for DSP); `ALL_ADJ_DAT_READ` prints `DSP ADJ COMPLETE...` then `CPU ADJ COMPLETE...`. Archived read-only (`0444`) locally; never shared |
+| 7 | `sysparam-laptime`, take a shot in debug mode | Release time shown | **No visible overlay** on rear LCD or top LCD on a normal single shot | `SysParam_get(0x58)` at `0x1052AE46` checks `obj->half[0xC34] == 1/2` before emitting event `0x00D00027`; precondition needs further RE |
+| 8 | TEST MODE page → STRINGS DISP TEST / Icon Test | String or icon list shown | **PASS** — both opened and operated normally | Read-only |
+| 9 | TEST MODE page → DEBUG MODE DISABLE → DISABLE | TEST MODE page disappears | **PASS** — cleanly exited Debug Mode | Card-free exit verified |
+| 10 | `disable` card | Back to normal | Not re-tested | Menu exit already verified in step 9; card cleaned via `hw_test.py` |

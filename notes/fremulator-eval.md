@@ -78,5 +78,5 @@ Conclusion: worth doing, but a separate next task outside this time box.
 ## 6. Recommendations
 
 1. Prefer FrEmulator for future batch checks of pure functions, keeping Ghidra P-code as a cross-check.
-2. Port the `SYSPARAM.TXT` parser `FUN_104A5ED2` next: feed it file contents and read the object fields directly to verify the keys and offsets in [sd-file-entrypoints.md](sd-file-entrypoints.md).
+2. **Done**: `K5SysParamHarness.java` now emulates `SysParam_load` (`0x104A5ED2`) and its tail helper (`0x104A7ABA`), probing all 93 keys into [fremulator_sysparam_all.txt](fremulator_sysparam_all.txt) (see [sysparam.md](sysparam.md) and `tools/make_sysparam.py`).
 3. To run the boot flow one day, borrow its `Platform` / `IoListener` structure and write minimal stubs for the K-5 IIs IO addresses. This is a lot of work and needs its own assessment.

@@ -2,8 +2,9 @@
 
 # Pentax K-5 IIs（固件 1.07）工厂调试模式使用指南
 
-> 本指南完全基于静态逆向和 P-code 模拟得出，**尚未在实机上验证**。第 6 节是实机测试记录表，请按顺序执行并填写。
-> 所有步骤**不修改固件**，只往 SD 卡放文件。改动的只是相机里持久保存的标志，可以用"关闭脚本"恢复。
+> 核心 SD 卡流程（第 0–9 步）已于 **2026-12-24 在 K-5 IIs（固件 1.07）实机验证**；详见第 6 节记录表（含对 `OK + 回放` 行为、`ALL_ADJ_DAT_READ` 提示文字及 `sysparam-laptime` 的实测修正）。
+> 所有步骤**不修改固件**，只往 SD 卡放文件。改动的只是相机里持久保存的标志，可以用"关闭脚本"或菜单 `DEBUG MODE DISABLE` 恢复。
+> 使用本指南的一切风险由你自己承担（见根目录 [README](../README.zh-CN.md) 的免责声明）。
 
 ## 0. 准备
 
@@ -16,7 +17,9 @@
 ```bash
 python3 tools/make_debug_card.py presets
 python3 tools/make_debug_card.py write /run/media/$USER/SDCARD --preset devmenu
-python3 tools/make_debug_card.py check /run/media/$USER/SDCARD/00077681.541 --emulate
+python3 tools/make_debug_card.py check /run/media/$USER/SDCARD/00077681.541 --emulate   # 可选，使用 FrEmulator 或 GhidraMCP（需已导入固件）
+# 或使用分步助手（自动清理旧脚本与 macOS ._* 隐藏文件，并在写入后立即校验）：
+python3 tools/hw_test.py stage "/Volumes/K-5 II s" 0
 ```
 
 卡的根目录里应当出现：
@@ -61,13 +64,13 @@ python3 tools/make_debug_card.py check /run/media/$USER/SDCARD/00077681.541 --em
 
 这些导出文件**不要公开或分享**：里面包含理光享有版权的固件，以及你这台相机独有的校准数据。
 
-危险命令（`USR_DAT_CLEAR`、`*_WRITE`、`*_CLEAR`、`RELEASE_AGING`、`LENS_CPU_FIRMUP`、`REGION_CODE n` 等）默认被工具拒绝生成。确实要用时需要加 `--allow-dangerous`。完整风险分级见 `notes/debug-script.zh-CN.md`。
+危险命令（`USR_DAT_CLEAR`、`*_WRITE`、`*_CLEAR`、`RELEASE_AGING`、`LENS_CPU_FIRMUP`、`REGION_CODE n` 等）默认被工具拒绝生成。确实要用时需要加 `--allow-dangerous`。完整风险分级见 [notes/debug-script.zh-CN.md](../notes/debug-script.zh-CN.md)。
 
 ## 3. 开启后可以用的功能
 
-### 3.1 开发菜单（需要 `SW_DEBUG_MENU EN`）
+### 3.1 开发菜单（`devmenu` 脚本）与版本画面（`SW_DEBUG_MENU EN`）
 
-开机时按住 **OK 和 DISP**（按键码 6 和 10），进入 Development Menu。用四向键选择，`[OK]` 执行，`[MENU]` 取消或返回。
+要进入 **Development Menu 1–5**，请使用 `devmenu` 预置脚本。实测在 K-5 IIs 1.07 上开启 `SW_DEBUG_MENU` 后，开机按住 **OK 和回放键（`DISP`）**（按键码 6 和 10）**不会**进入 Development Menu1，而是显示几秒钟黑底白字的四段式版本画面（`PENTAX K-5 II s` / `DSP VER: 1.07.24.16` / `CPU VER: 1.07.24.16`）后进入调试模式（期间按 `OK`/`MENU` 只会提前结束该画面）。菜单内用四向键选择，`[OK]` 执行，`[MENU]` 取消或返回。
 
 | 菜单 | 项目 | 建议 |
 | --- | --- | --- |
@@ -77,7 +80,7 @@ python3 tools/make_debug_card.py check /run/media/$USER/SDCARD/00077681.541 --em
 | Menu4 | LENS ROM DAT 互传，LENS ROM EDIT R/W，LENS CPU FWUP | 只用 `CAMERA=>SD`；**不要**编辑或升级镜头 |
 | Menu5 | BOARD VER、DSP CHIP VER、DUST REDUCTION TEST、MEDIA TEST、DISPLAY TEST、MEMORY TEST、LIVEVIEW TEST | 基本只读；MEDIA TEST 可能会写卡 |
 
-DISP 对应哪个物理键还没确认（K-5 IIs 的 INFO 键是另一个按键码 9）。如果 OK+DISP 不生效，改用 `devmenu` 预置脚本进入。
+K-5 IIs 1.07 `SWITCH TEST` 实测确认：**`DISP`（按键码 10）为回放键**，**`DOOR`（按键码 `0x1E`）为 SD 卡仓门打开**。
 
 ### 3.2 设置菜单里的 TEST MODE 页（需要 `DEBUG_MODE EN`）
 
@@ -91,7 +94,7 @@ DISP 对应哪个物理键还没确认（K-5 IIs 的 INFO 键是另一个按键�
 | Icon Test | 显示图标 | 只读，可以看 |
 | **DEBUG MODE DISABLE** | 弹出 `DISABLE DEBUG MODE ?`，选 `DISABLE` 关闭调试模式 | 备用退出方式，见第 4 节 |
 
-另外，工厂画面里的版本页会从 `VER x.yy` 变成 `DSP VER x.yy.zz.ww` 和 `CPU VER x.yy.zz.ww` 四段格式，这和 GR IV 调试模式下 Version 页的变化一致。固件里没有找到 GR IV 那种限时四键序列。详见 `notes/debug-mode-consumers.zh-CN.md`。
+另外，工厂画面里的版本页会从 `VER x.yy` 变成 `DSP VER x.yy.zz.ww` 和 `CPU VER x.yy.zz.ww` 四段格式，这和 GR IV 调试模式下 Version 页的变化一致。固件里没有找到 GR IV 那种限时四键序列。详见 [notes/debug-mode-consumers.zh-CN.md](../notes/debug-mode-consumers.zh-CN.md)。
 
 ### 3.3 SWITCH TEST 中显示的按键名
 
@@ -118,7 +121,7 @@ DISP 对应哪个物理键还没确认（K-5 IIs 的 INFO 键是另一个按键�
 
 预期效果：拍摄后显示快门释放的耗时。
 
-其余键名见 `notes/sd-file-entrypoints.zh-CN.md` 第三节。像 `DISABLENR` 和 `CAPTURE_ALL_PIXEL` 这类会改变出片的键，以及 `STORE*` 这类会把 RAW 中间数据写满卡的键，请在确认 lap-time 生效之后再逐个尝试。每次只改一个键。
+其余全部 93 个经 FrEmulator 验证的键名、对象偏移与 `make_sysparam.py` 校验方法见 [notes/sysparam.zh-CN.md](../notes/sysparam.zh-CN.md) 与 [notes/sd-file-entrypoints.zh-CN.md](../notes/sd-file-entrypoints.zh-CN.md)。像 `DISABLENR` 和 `CAPTURE_ALL_PIXEL` 这类会改变出片的键，以及 `STORE*` 这类会把 RAW 中间数据写满卡的键，请在确认 lap-time 生效之后再逐个尝试。每次只改一个键。
 
 ### 3.5 AUTORUN 脚本（需要 `SCRIPT_EN_MODE EN`，进阶）
 
@@ -145,18 +148,18 @@ DISP 对应哪个物理键还没确认（K-5 IIs 的 INFO 键是另一个按键�
 
 ## 6. 实机测试记录
 
+于 **2026-12-24** 在 **PENTAX K-5 IIs（固件 1.07）** 实机上配合 `tools/hw_test.py` 完成：
+
 | # | 操作 | 预期 | 实际 | 备注 |
 | --- | --- | --- | --- | --- |
-| 0 | `devmenu` 卡、门开着开机 | 直接出现 Development Menu1 | | 不出现就先排查卡门条件，不要继续后面的步骤 |
-| 1 | `enable` 卡、门开着开机 | 出现脚本界面，或无提示直接完成 | | 照片或描述 |
-| 2 | 删掉脚本、关门正常开机 | MENU 设置部分在 Setup 页之后多出 TEST MODE 页 | | 这是判断调试模式已开启最可靠的标志 |
-| 3 | 按住 OK+DISP 开机 | Development Menu1 | | 不行就试 OK+INFO，或用 `devmenu` 脚本 |
-| 4 | Menu2 → SWITCH TEST | 按键名随按键高亮 | | 记下 DISP 和 DOOR 对应的物理键 |
-| 5 | `camlog` 卡 | 显示 TOTAL COUNT（快门次数） | | |
-| 6 | `backup-cpu-rom`、`backup-dsp-rom`、`backup-adj`、`backup-camlog` | 卡上出现相应文件 | | 文件大小（不要分享文件本身） |
-| 7 | `sysparam-laptime`，在调试模式下拍一张 | 显示释放耗时 | | |
-| 8 | TEST MODE 页 → STRINGS DISP TEST / Icon Test | 显示字符串或图标列表 | | 只读 |
-| 9 | TEST MODE 页 → DEBUG MODE DISABLE → DISABLE | TEST MODE 页消失 | | 菜单退出方式；之后可用 `enable` 卡重新开启 |
-| 10 | `disable` 卡 | 恢复正常 | | 卡片退出方式 |
-
-请把这张表的结果反馈回来，导出文件只报告大小、不要发送文件本身，以便据此修正指南。
+| 0 | `devmenu` 卡、门开着开机 | 直接出现 Development Menu1 | **通过** — 直接进入 Development Menu1 | 验证了文件名、`DEVELOP.MOD` 与卡门开机分支 |
+| 1 | `enable` 卡、门开着开机 | 出现脚本界面，或无提示直接完成 | **通过（静默完成）** — 背光闪烁几次、卡读写灯亮起，随后熄灭疑似未开机 | 标志已静默提交；关机后先删脚本再做步骤 2 |
+| 2 | 删掉脚本、关门正常开机 | MENU 设置部分在 Setup 页之后多出 TEST MODE 页 | **通过** — 正常开机自动进入调试模式，多出 `TEST MODE` 页 | 确认 `DEBUG_MODE` 持久标志已生效 |
+| 3 | 按住 OK+DISP 开机 | Development Menu1 | **显示四段式版本画面**（黑底白字：`PENTAX K-5 II s` / `DSP VER: 1.07.24.16` / `CPU VER: 1.07.24.16`）数秒后进入调试模式 | 显示期间按 `OK`/`MENU` 只会结束显示；进入 Development Menu1 仍需 `devmenu` 脚本 |
+| 4 | Menu2 → SWITCH TEST | 按键名随按键高亮 | **通过** — `DISP` = **回放键**，`DOOR` = **SD 卡舱门打开** | 确认按键码 `10` 与 `0x1E` 对应的实体开关 |
+| 5 | `camlog` 卡 | 显示 TOTAL COUNT（快门次数） | **通过** — 直接显示快门计数等信息，左下角提示 `Menu Exit` | 在 `DEBUG_MODE` 开启时**关着卡门**即可触发 |
+| 6 | `backup-cpu-rom`、`backup-dsp-rom`、`backup-adj`、`backup-camlog` | 卡上出现相应文件 | **通过** — `KB541CPU.BIN`（524,288 B / `0x80000`）、`KB541DSP.BIN`（10,485,760 B / `0xA00000`）、`KB541.ADJ`（786,432 B / `0xC0000`）、`KB541CPU.ADJ`（16,384 B / `0x4000`）、`KB541CAM.LOG`（8,192 B / `0x2000`） | `CPU_ROM_STORE`/`DSP_ROM_STORE` 显示 `WAIT... → COMPLETE...` 后无退出提示（DSP 写入约 1 秒）；`ALL_ADJ_DAT_READ` 先后显示 `DSP ADJ COMPLETE...` / `CPU ADJ COMPLETE...`。全部仅本机 `0444` 只读归档 |
+| 7 | `sysparam-laptime`，在调试模式下拍一张 | 显示释放耗时 | **未见显示** — 普通单拍后 LCD 与肩屏均与平常相同 | `SysParam_get(0x58)`（`0x1052AE46`）在发事件 `0x00D00027` 前还检查 `obj->half[0xC34] == 1/2`，触发前提待进一步逆向 |
+| 8 | TEST MODE 页 → STRINGS DISP TEST / Icon Test | 显示字符串或图标列表 | **通过** — 两项均可正常点进并操作 | 只读 |
+| 9 | TEST MODE 页 → DEBUG MODE DISABLE → DISABLE | TEST MODE 页消失 | **通过** — 正常退出调试模式 | 免卡退出路径已验证 |
+| 10 | `disable` 卡 | 恢复正常 | 本次未复测 | 步骤 9 已验证菜单退出；SD 卡已用 `hw_test.py` 清理 |

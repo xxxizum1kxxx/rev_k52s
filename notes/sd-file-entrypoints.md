@@ -32,10 +32,12 @@ This is the same kind of mechanism as the "factory scripts" in the GR IV researc
 
 ## 3. SYSPARAM.TXT
 
+Full 93-key table, object offsets, arity, and FrEmulator verification results are in [sysparam.md](sysparam.md) (generated with `tools/fremu/K5SysParamHarness.java`, checked/built with `tools/make_sysparam.py`).
+
 Format rules:
 - Each entry is `[KEY]value1,value2@`; `@` ends an entry.
 - `#` or `0x1A` ends the file.
-- Spaces, CR and LF are ignored.
+- Spaces, CR and LF are ignored outside `[KEY]` (preserved inside `[KEY]`).
 - At most 0x400 bytes are read.
 
 Keys by category:

@@ -33,7 +33,7 @@ K-5 的容器只有前两段，`tools/pentax_fw.py` 已按文件大小选择分�
 
 ## 固件校验标记
 
-两个映像都在相同偏移处有 `0x10001 × 机型码` 后接 `A55A5AA5` 的标记（K-5 是 `0x01F901F9`）：`0x1F8`、`0xFFFF0`、`0x7FFFF8`、`0x800008`、`0x9FFFF8`、`0xA00070`、`0xA77FF8`、`0xA7FBF0`，K-5 IIs 另有副处理器段末尾的 `0xABFFF0`。详见 `firmware-checksum.zh-CN.md`。
+两个映像都在相同偏移处有 `0x10001 × 机型码` 后接 `A55A5AA5` 的标记（K-5 是 `0x01F901F9`）：`0x1F8`、`0xFFFF0`、`0x7FFFF8`、`0x800008`、`0x9FFFF8`、`0xA00070`、`0xA77FF8`、`0xA7FBF0`，K-5 IIs 另有副处理器段末尾的 `0xABFFF0`。详见 [firmware-checksum.zh-CN.md](firmware-checksum.zh-CN.md)。
 
 ## 函数命名迁移
 

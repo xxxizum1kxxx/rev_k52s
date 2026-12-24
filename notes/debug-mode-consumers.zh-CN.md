@@ -11,7 +11,7 @@
 | 函数 | 地址 | 说明 |
 | --- | --- | --- |
 | `SysFlags_is_debug_mode` | `0x10615F70` | 读 SysFlags 对象 +0x04。装载点：`104BB3A0`、`105DD3E8`、`1060D212`、`10610F6A`、`10611682`、`10611720`、`10618D1A/2A/36` |
-| `flags_is_debug_mode` | `0x10483F1C` | 持久存储层的读取。调用者是 `FUN_105EC2A2`（开机分类里用的包装，见 `debug-script.zh-CN.md` 第 2 节）和 `FUN_104840AE`（一次性读出所有标志到数组） |
+| `flags_is_debug_mode` | `0x10483F1C` | 持久存储层的读取。调用者是 `FUN_105EC2A2`（开机分类里用的包装，见 [debug-script.zh-CN.md](debug-script.zh-CN.md) 第 2 节）和 `FUN_104840AE`（一次性读出所有标志到数组） |
 | `flags_is_debug_mode_2` | `0x10483EF0` | 通过 `FUN_104F7936` 使用，读持久存储第 3 区 |
 
 同一组还有其他标志的读写函数：`FUN_10483F48/F74/FCC`、`FUN_10484012` 是读取，`FUN_10483F5C/FB4/ECA`、`FUN_10484018`、`FUN_1048400C` 是写入，`FUN_10484046` 用数组一次性写回全部标志。
@@ -28,7 +28,7 @@
 | `FUN_105DD34C` | 构造状态位图，调试模式是第 1 个字的 bit 0（推测供 USB/PC 通信查询） | — |
 | `FUN_1061167A` | 把所有标志快照到结构 +0x5E..+0x68，供 Development Menu1 显示和修改 | — |
 | `FUN_106116DE`（Development Menu1 画面） | 显示 `DEBUG MODE <EN>/<DIS>`、`CARDDOOR OPEN`、`WRITE CARD VNDR`、`SCRIPT EN MODE`、`AUTO TEST MODE`、`USR DAT CLEAR`、`REGION CODE`；确认后逐个写回标志 | GR IV 的工厂调试菜单 |
-| `ScriptMode_execute` `0x10610F6A`、`0x10610F96` | 脚本命令执行时的调试分支，见 `debug-script.zh-CN.md` | — |
+| `ScriptMode_execute` `0x10610F6A`、`0x10610F96` | 脚本命令执行时的调试分支，见 [debug-script.zh-CN.md](debug-script.zh-CN.md) | — |
 
 `FUN_106182D2(obj, mode, debug)` 的 mode：0 只显示 DSP 版本，1 只显示 CPU 版本，2 两者都显示，3 显示 DSP 芯片版本（Development Menu5 用）。第三个参数为真时使用四段格式。
 
@@ -93,4 +93,4 @@ BOARD TEST 列表（字符串 `0x10798790` 起，`COMMAND: %02X HEX`，测试 10
 
 ## 6. 隐藏按键序列
 
-GR IV 在 Debug 下可以用限时四键序列进入 `DevelopmentMenuController`。K-5 IIs 1.07 没有找到同类序列：所有调试模式读取点都已列在第 2 节，没有一处出现在按键事件计数或计时逻辑里。进入 Development Menu 的按键组合仍只有开机时按住 OK+DISP（需 `SW_DEBUG_MENU`），见 `debug-script.zh-CN.md` 第 2 节。
+GR IV 在 Debug 下可以用限时四键序列进入 `DevelopmentMenuController`。K-5 IIs 1.07 没有找到同类序列：所有调试模式读取点都已列在第 2 节，没有一处出现在按键事件计数或计时逻辑里。进入 Development Menu 的按键组合仍只有开机时按住 OK+DISP（需 `SW_DEBUG_MENU`），见 [debug-script.zh-CN.md](debug-script.zh-CN.md) 第 2 节。

@@ -23,7 +23,7 @@ import zipfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FW = ROOT / "fw"
 sys.path.insert(0, str(ROOT / "tools"))
-import pentax_fw  # noqa: E402
+import pentax_fw
 
 MAIN_SEC2_END = 0xA80000
 
@@ -77,7 +77,8 @@ def read_input(path):
     if zipfile.is_zipfile(io.BytesIO(raw)):
         h = sha256(raw)
         known = [k for k, t in TARGETS.items() if t["archive_sha256"] == h]
-        print(f"archive {p.name}: sha256 {h} ({'matches ' + known[0] if known else 'not a known archive hash'})")
+        match_note = f"matches {known[0]}" if known else "not a known archive hash"
+        print(f"archive {p.name}: sha256 {h} ({match_note})")
         with zipfile.ZipFile(io.BytesIO(raw)) as z:
             members = {n.lower().rsplit("/", 1)[-1]: n for n in z.namelist()}
             for t in TARGETS.values():

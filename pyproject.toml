@@ -1,0 +1,25 @@
+[project]
+name = "rev-k52s-tools"
+version = "0.1.0"
+description = "PENTAX K-5 IIs 1.07 factory debug mode research tools"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tools"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 110
+extend-exclude = [
+    "tools/ghidra-fr60",
+    "tools/ghidra-mcp",
+    "tools/nikon-firmware-tools",
+    "tools/pentax-firmware-tool",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "SIM", "EXE", "FURB", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tools/*.py" = ["E402"]

@@ -67,5 +67,5 @@ tools/fremu/build.sh "DEBUG_MODE EN" "REGION_CODE 3"
 ## 6. 建议
 
 1. 以后批量验证纯函数时优先用 FrEmulator，Ghidra P-code 留作交叉核对。
-2. 下一个值得移植的是 `SYSPARAM.TXT` 解析器 `FUN_104A5ED2`：给定文件内容，直接读出对象各字段，验证 `sd-file-entrypoints.zh-CN.md` 中的键名和偏移。
+2. **已完成**：`K5SysParamHarness.java` 已完成 `SysParam_load`（`0x104A5ED2`）及其尾部辅助函数（`0x104A7ABA`）模拟，提取全部 93 个键并写入 [fremulator_sysparam_all.txt](fremulator_sysparam_all.txt)（详见 [sysparam.zh-CN.md](sysparam.zh-CN.md) 与 `tools/make_sysparam.py`）。
 3. 如果将来要跑开机流程，可以借鉴它的 `Platform` / `IoListener` 结构，为 K-5 IIs 的 IO 地址写最小桩，但工作量较大，需要单独评估。

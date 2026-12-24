@@ -51,8 +51,9 @@ The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at
 - [firmware-checksum.md](firmware-checksum.md): updater model-marker check, zero word-sum rule, `pentax_fw.py checksum/fix`
 - [k5-vs-k5iis.md](k5-vs-k5iis.md): comparison with K-5 1.16 and function-name porting (`tools/port_names.py`)
 - [fremulator-eval.md](fremulator-eval.md), `fremulator_parse_all.txt`: running `parse_command` on Nikon FrEmulator (`tools/fremu/`)
+- [sysparam.md](sysparam.md), [fremulator_sysparam_all.txt](fremulator_sysparam_all.txt): all 93 `SYSPARAM.TXT` keys verified in FrEmulator
 - Tools:
-  - Card files and emulation: `tools/make_debug_card.py`, `tools/emulate_parse.py`
+  - Card files and emulation: `tools/make_debug_card.py`, `tools/make_sysparam.py`, `tools/hw_test.py`, `tools/emulate_parse.py`
   - Firmware handling: `tools/firmware_setup.py`, `tools/pentax_fw.py`
   - Analysis helpers: `tools/port_names.py`, `tools/containing.py`, `tools/dump_decomp.py`
   - FrEmulator build: `tools/fremu/build.sh`
@@ -66,7 +67,7 @@ Raw decompiler output (`notes/dec_*.c`) is derived from the copyrighted firmware
 
 ## Environment
 
-- Ghidra 12.1.4 with the `ghidra-fr60` extension (FR60 and FR81) and `GhidraMCP` 7.0.0, built from source for 12.1.4.
+- Ghidra 12.1.x / 12.2+ with the `ghidra-fr60` extension (FR60 and FR81) and `GhidraMCP` 7.0+, built from source against the installed Ghidra version (`tools/ghidra-mcp-headless.sh` and `tools/fremu/build.sh` auto-detect `GHIDRA_HOME` and JDK 21+ `JAVA_HOME` across macOS Homebrew and Linux paths).
 - The GhidraMCP source (`tools/ghidra-mcp`, tag v7.0.0-rc.3) has one local change in `build.gradle`: the Java 21 toolchain is replaced by `options.release = 21` so it builds with JDK 25. Keep that change when rebuilding.
 - Ghidra project: `ghidra/K5IIs.gpr`, program `fwdc218b_dec.bin`. The project embeds firmware bytes and is git-ignored.
 - AI integration (`.cursor/mcp.json` → `bridge-mcp-ghidra` → `127.0.0.1:8089`). Use one of:

@@ -8,6 +8,20 @@ nft="$root/tools/nikon-firmware-tools"
 emu="$nft/Java/Emulator"
 out=${FREMU_OUT:-/tmp/fremu}
 
+if [ -z "${JAVA_HOME:-}" ]; then
+    for candidate in /opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home \
+                     /opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home \
+                     /usr/local/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home \
+                     /usr/local/opt/openjdk/libexec/openjdk.jdk/Contents/Home; do
+        if [ -x "$candidate/bin/javac" ]; then JAVA_HOME="$candidate"; break; fi
+    done
+    if [ -z "${JAVA_HOME:-}" ] && [ -x /usr/libexec/java_home ]; then
+        JAVA_HOME=$(/usr/libexec/java_home 2>/dev/null || true)
+    fi
+fi
+JAVAC="${JAVA_HOME:+$JAVA_HOME/bin/}javac"
+JAVA="${JAVA_HOME:+$JAVA_HOME/bin/}java"
+
 [ -d "$nft" ] || git clone --depth 1 https://github.com/simeonpilgrim/nikon-firmware-tools "$nft"
 
 if [ ! -f "$out/classes/com/nikonhacker/emu/FrEmulator.class" ]; then
@@ -16,14 +30,26 @@ if [ ! -f "$out/classes/com/nikonhacker/emu/FrEmulator.class" ]; then
     sed 's/@[A-Za-z_.]*@/fremu/g' "$emu/src/template/com/nikonhacker/ApplicationInfo.java" \
         > "$out/gen/com/nikonhacker/ApplicationInfo.java"
     { find "$emu/src/main" -name '*.java'; echo "$out/gen/com/nikonhacker/ApplicationInfo.java"; } > "$out/srcs.txt"
-    javac -nowarn -encoding UTF-8 -source 8 -target 8 -cp "$emu/lib/*" -d "$out/classes" @"$out/srcs.txt"
+    "$JAVAC" -nowarn -encoding UTF-8 -source 8 -target 8 -cp "$emu/lib/*" -d "$out/classes" @"$out/srcs.txt"
     # Resources (instruction tables, icons) live next to the sources.
-    (cd "$emu/src/main" && find . -type f ! -name '*.java' -exec cp --parents {} "$out/classes" \;)
+    (cd "$emu/src/main" && find . -type f ! -name '*.java' | while IFS= read -r f; do
+        mkdir -p "$out/classes/$(dirname "$f")" && cp "$f" "$out/classes/$f"
+    done)
 fi
 
 mkdir -p "$out/harness"
-javac -nowarn -cp "$out/classes:$emu/lib/*" -d "$out/harness" "$here/K5ParseHarness.java"
+"$JAVAC" -nowarn -cp "$out/classes:$emu/lib/*" -d "$out/harness" \
+    "$here/K5ParseHarness.java" "$here/K5SysParamHarness.java"
 
 if [ $# -gt 0 ]; then
-    java -cp "$out/harness:$out/classes:$emu/lib/*" K5ParseHarness "$root/fw/fwdc218b_dec.bin" "$@"
+    if [ ! -f "$root/fw/fwdc218b_dec.bin" ]; then
+        echo "error: missing $root/fw/fwdc218b_dec.bin (run: python3 tools/firmware_setup.py import <k5_2s107.zip>)" >&2
+        exit 1
+    fi
+    if [ "$1" = "--sysparam" ]; then
+        shift
+        "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*" K5SysParamHarness "$root/fw/fwdc218b_dec.bin" "$@"
+    else
+        "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*" K5ParseHarness "$root/fw/fwdc218b_dec.bin" "$@"
+    fi
 fi

@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Emit function entry seeds for the decrypted K-5 IIs image.
+"""Emit function entry seeds for a decrypted FR80 firmware image.
 
 Seeds are targets of `LDI:32 #imm, Ri` immediately followed by
 `CALL @Ri` / `CALL:D @Ri`, filtered to addresses that start with a typical
 FR prologue (ST RP,@-R15 / ENTER / STM1).
+
+Usage: gen_seeds.py <decoded.bin> <out_seeds.txt>
 """
+import pathlib
 import re
 import struct
 import sys
@@ -12,10 +15,9 @@ import sys
 BASE = 0x10000000
 
 
-def main(path, out):
-    d = open(path, "rb").read()
+def extract_seeds(d: bytes) -> list[int]:
     seeds = set()
-    for m in re.finditer(rb"\x9f([\x80-\x8f])(....)([\x97\x9f])", d, re.S):
+    for m in re.finditer(rb"\x9f([\x80-\x8f])(....)([\x97\x9f])", d, re.DOTALL):
         o = m.start()
         if o % 2:
             continue
@@ -28,11 +30,17 @@ def main(path, out):
         b = d[t:t + 2]
         if b == b"\x17\x81" or b[0] in (0x0F, 0x8F):
             seeds.add(t + BASE)
-    with open(out, "w") as f:
-        for s in sorted(seeds):
-            f.write("%08x\n" % s)
-    print("%d seeds -> %s" % (len(seeds), out))
+    return sorted(seeds)
+
+
+def main(path, out):
+    d = pathlib.Path(path).read_bytes()
+    ordered = extract_seeds(d)
+    pathlib.Path(out).write_text("".join(f"{s:08x}\n" for s in ordered), encoding="ascii")
+    print(f"{len(ordered)} seeds -> {out}")
 
 
 if __name__ == "__main__":
+    if len(sys.argv) != 3 or sys.argv[1] in ("-h", "--help"):
+        raise SystemExit(__doc__)
     main(sys.argv[1], sys.argv[2])

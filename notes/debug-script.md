@@ -27,7 +27,7 @@ Re-check of `DEVELOP.MOD` (2026-10-21):
 When `Boot_classify` @ `0x105E815A` decides the power-on is not a "normal" one, it takes the special branch `Boot_special_poweron` @ `0x105E81D8`:
 
 ```
-if (SW_DEBUG_MENU && OK(6) + DISP(10) held)              -> Development Menu1..5
+if (SW_DEBUG_MENU && OK(6) + DISP(10) held)              -> 4-part version screen (boot mode 2/3, verified on hardware; use devmenu script for Development Menu1..5)
 else if (SCRIPT_EN_MODE || DEBUG_MODE || DOOR(0x1E) active):
     if (SCRIPT_EN_MODE && AUTORUN.541 on card)            -> AUTORUN self test
     else if (00077681.541 and DEVELOP.MOD both on card)   -> factory script mode (this document)
@@ -44,7 +44,7 @@ The key codes come from the SWITCH TEST draw function at `0x10614978`, which pai
 | 6 | 4WOK | OK in the 4-way pad |
 | 7 | MENU | MENU button |
 | 9 | INFO | INFO button |
-| 10 | DISP | DISP (physical button to be confirmed) |
+| 10 | DISP | Playback button (confirmed in `SWITCH TEST`) |
 | 0x11–0x14 | 4WU/4WD/4WR/4WL | 4-way pad |
 | 0x15 | AEL | AE-L |
 | 0x16 | GREEN | Green button |
@@ -140,7 +140,7 @@ Results go into an array `cmd[index]`: EN writes 1, DIS writes 2, and single-wor
   - All 56 command strings land in the expected slots; see `notes/emulate_parse_all.txt`.
   - All 4 negative cases are rejected: lower case, double space, trailing space and the empty string.
 - `tools/make_debug_card.py` self-checks generated files with a Python port of the firmware tokenizer. `check --emulate` then feeds the tokens to the emulator.
-- Pre-generated card files are in `sdcard/devmenu/`, `sdcard/enable/`, `sdcard/disable/` and `sdcard/camlog/`.
+- Pre-generated card files are in `sdcard/devmenu/`, `sdcard/enable/`, `sdcard/disable/`, `sdcard/camlog/` and `sdcard/backup-*/`.
 
 ## 5.2 Related bodies
 

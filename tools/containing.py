@@ -7,10 +7,11 @@ With --create, an address outside any function gets a function created at the
 nearest preceding FR prologue (ST RP,@-R15 / ENTER / STM1) within 0x2000 bytes.
 """
 import json
+import pathlib
 import sys
 
-sys.path.insert(0, __file__.rsplit("/", 1)[0])
-import gh  # noqa: E402
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import gh
 
 JAVA = """
 import ghidra.app.script.GhidraScript;

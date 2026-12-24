@@ -6,11 +6,16 @@ tools/pentax-firmware-tool/
 tools/ghidra-fr60/
 tools/ghidra-mcp/
 __pycache__/
+.venv/
+.ruff_cache/
+.pytest_cache/
 tools/nikon-firmware-tools/
 .cursor/
 notes/dec_*.c
 # camera dumps written by debug scripts / DEBUG_MODE (camera-unique data)
+backups/
 KB[0-9]*.BIN
+KB[0-9]*.CSV
 *.ADJ
 *.USR
 *.LNS

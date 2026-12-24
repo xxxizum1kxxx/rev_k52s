@@ -24,7 +24,7 @@
 开机分类函数 `Boot_classify` @ `0x105E815A` 判断这不是一次"正常开机"后，会走特殊开机分支 `Boot_special_poweron` @ `0x105E81D8`：
 
 ```
-if (SW_DEBUG_MENU && 按住 OK(6) + DISP(10))        -> 开发菜单（Development Menu1..5）
+if (SW_DEBUG_MENU && 按住 OK(6) + DISP(10))        -> 四段式版本画面（实测确认；进入 Development Menu1..5 需用 devmenu 脚本）
 else if (SCRIPT_EN_MODE || DEBUG_MODE || DOOR(0x1E) 处于触发状态):
     if (SCRIPT_EN_MODE && 卡上有 AUTORUN.541)       -> AUTORUN 自动测试
     else if (卡上同时有 00077681.541 和 DEVELOP.MOD) -> 工厂脚本模式（本文）
@@ -41,7 +41,7 @@ else if (SCRIPT_EN_MODE || DEBUG_MODE || DOOR(0x1E) 处于触发状态):
 | 6 | 4WOK | 四向键中间的 OK |
 | 7 | MENU | MENU 键 |
 | 9 | INFO | INFO 键 |
-| 10 | DISP | DISP（物理键待实机确认） |
+| 10 | DISP | 回放键（`SWITCH TEST` 实测确认） |
 | 0x11–0x14 | 4WU/4WD/4WR/4WL | 四向键 |
 | 0x15 | AEL | AE-L |
 | 0x16 | GREEN | 绿键 |
@@ -138,7 +138,7 @@ else if (SCRIPT_EN_MODE || DEBUG_MODE || DOOR(0x1E) 处于触发状态):
   - 全部 56 个命令字符串都落到预期的槽位，结果保存在 `notes/emulate_parse_all.txt`。
   - 4 个反例全部被拒绝：小写、双空格、末尾空格、空字符串。
 - `tools/make_debug_card.py` 生成的文件会先用 Python 移植的固件分词逻辑自检，`check --emulate` 再把分出的命令交给模拟器验证。
-- 预生成的卡文件放在 `sdcard/devmenu/`、`sdcard/enable/`、`sdcard/disable/`、`sdcard/camlog/`。
+- 预生成的卡文件放在 `sdcard/devmenu/`、`sdcard/enable/`、`sdcard/disable/`、`sdcard/camlog/` 和 `sdcard/backup-*/`。
 
 ## 5.2 同系机型对照
 
@@ -152,9 +152,9 @@ else if (SCRIPT_EN_MODE || DEBUG_MODE || DOOR(0x1E) 处于触发状态):
 | 进入条件 | 卡门打开时开机，或标志已开 | 按住 MENU 开机 |
 | Debug 标志 | 设置对象 `+0x04`，开 `0x5AA5A55A` / 关 `0xFFFFFFFF` | CameraModeData `+4`，取值完全相同 |
 | 自动运行脚本 | `AUTORUN.541`，类 BASIC，结果写 `CHKDAT.541` | `script/startup.ttl`，Tera Term 语言，带 `filecopy`，`C:` 为 SD 卡、`A:` 为机内资源 |
-| Debug 的界面消费者 | 版本页四段版本号、设置菜单多出 TEST MODE 页（含 `DEBUG MODE DISABLE`）；未找到隐藏按键序列。见 `debug-mode-consumers.zh-CN.md` | `Camera Mode` 文字、Version 页四段版本号、限时四键序列进入 `DevelopmentMenuController` |
+| Debug 的界面消费者 | 版本页四段版本号、设置菜单多出 TEST MODE 页（含 `DEBUG MODE DISABLE`）；未找到隐藏按键序列。见 [debug-mode-consumers.zh-CN.md](debug-mode-consumers.zh-CN.md) | `Camera Mode` 文字、Version 页四段版本号、限时四键序列进入 `DevelopmentMenuController` |
 
-同一家公司更早的 K-30 研究（[i-am-shodan/PHDK](https://github.com/i-am-shodan/PHDK)、[i-am-shodan/PentaxFirmwareTool](https://github.com/i-am-shodan/PentaxFirmwareTool)）在固件校验上也与 K-5 IIs 一致，见 `firmware-checksum.zh-CN.md`。
+同一家公司更早的 K-30 研究（[i-am-shodan/PHDK](https://github.com/i-am-shodan/PHDK)、[i-am-shodan/PentaxFirmwareTool](https://github.com/i-am-shodan/PentaxFirmwareTool)）在固件校验上也与 K-5 IIs 一致，见 [firmware-checksum.zh-CN.md](firmware-checksum.zh-CN.md)。
 
 ## 6. 推荐的第一次脚本
 
@@ -177,10 +177,10 @@ else if (SCRIPT_EN_MODE || DEBUG_MODE || DOOR(0x1E) 处于触发状态):
 ## 7. 开启后的效果（已确认的部分）
 
 - `DEBUG_MODE` 打开后：
-  - 拍摄管线初始化时会读取 `SYSPARAM.TXT`，键名见 `sd-file-entrypoints.zh-CN.md`。
+  - 拍摄管线初始化时会读取 `SYSPARAM.TXT`，键名见 [sd-file-entrypoints.zh-CN.md](sd-file-entrypoints.zh-CN.md)。
   - 设置菜单在 Setup 页（0x0C）之后多出 TEST MODE 页（0x0D）：CAPTURE/SYSTEM TEST、AF TEST、STRINGS DISP TEST、Icon Test、DEBUG MODE DISABLE。
   - 工厂画面的版本页从两段版本号变成 DSP/CPU 四段版本号。
-  - 详见 `debug-mode-consumers.zh-CN.md`。之前把 `0xC000468C` 当成 DEBUG 标签开关是错的，它只选择 `DEBUG MODE`/`PC VENDOR` 标签文字。
+  - 详见 [debug-mode-consumers.zh-CN.md](debug-mode-consumers.zh-CN.md)。之前把 `0xC000468C` 当成 DEBUG 标签开关是错的，它只选择 `DEBUG MODE`/`PC VENDOR` 标签文字。
 - `SW_DEBUG_MENU` 打开后：开机时按住 OK+DISP 进入 **Development Menu1–5**：
   - Menu1：标志开关、`USR DAT CLEAR`、`REGION CODE`
   - Menu2：`SWITCH TEST`、`RELEASE AGING`、`LENS COM CHECK`、`AF PINT DISP`、`CAMERA LOG DISP`
