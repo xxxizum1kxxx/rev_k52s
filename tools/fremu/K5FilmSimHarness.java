@@ -33,7 +33,8 @@ import java.util.regex.Pattern;
  *   - T2: Single ERASE opens 720x480 full-screen menu; modal swallow across all 4 key hooks
  *   - T3: Full R0..R3 & R6..R11 ABI sentinels, Q13 matmul vs PDCU-MOD (<= 2 LSB), 3-page captures
  *   - T4: Close via OK triggers widget_invalidate_all + ui_screen_request_redraw, same-tick
- *         key_is_falling swallowed by swallow_grace, badge strictly inside (col=10..20, row=7),
+ *         key_is_falling swallowed by swallow_grace, badge dynamically pixel-centered at
+ *         y=352 (x=[244..484) on 720x480; x=[204..444) on real 640x480 LCD),
  *         MUTED slot!=5 hides badge, LiveView (+0x9C->+0x14==1) + Movie (+0xD6==1) STILL active
  *   - T5: Abrupt exit (0x1070FF2C) while menu_open==1 clears state with needs_clear==0,
  *         INFO home screen 720x480 pattern 100% untouched, Playback ERASE returns 1, CCM stays active
@@ -248,11 +249,23 @@ public class K5FilmSimHarness {
     }
 
     static int countNonZeroPixels(DebuggableMemory mem, int y0, int y1, int x0, int x1) {
+        return countNonZeroPixelsPitch(mem, FB_W, y0, y1, x0, x1);
+    }
+
+    static int countNonZeroPixelsPitch(DebuggableMemory mem, int pitch, int y0, int y1, int x0, int x1) {
         int nz = 0;
         for (int y = y0; y < y1; y++) {
             for (int x = x0; x < x1; x++) {
-                if (mem.loadUnsigned8(FB_ADDR + y * FB_W + x) != 0) nz++;
+                if (mem.loadUnsigned8(FB_ADDR + y * pitch + x) != 0) nz++;
             }
+        }
+        return nz;
+    }
+
+    static int countNonZeroRange(DebuggableMemory mem, int len) {
+        int nz = 0;
+        for (int i = 0; i < len; i++) {
+            if (mem.loadUnsigned8(FB_ADDR + i) != 0) nz++;
         }
         return nz;
     }
@@ -597,17 +610,47 @@ public class K5FilmSimHarness {
             throw new AssertionError("T4: swallow_mask / swallow_grace did not clear next tick");
         }
 
-        // Badge placement strictly inside (col=10..20, row=7) => x=[240..480), y=[336..384)
+        // Badge placement strictly pixel-centered on 720x480: x_center=364, len=10 -> x=[244..484), y=[352..400)
         fillFb(mem, 0);
         call(emu, cpu, OSD_DMA_COMMIT, DISP_OBJ, FB_ADDR, 0, 0);
         int allBadgePx = countNonZeroPixels(mem, 0, FB_H, 0, FB_W);
-        int boxBadgePx = countNonZeroPixels(mem, 336, 384, 240, 480);
+        int boxBadgePx = countNonZeroPixels(mem, 352, 400, 244, 484);
         if (boxBadgePx == 0 || boxBadgePx != allBadgePx) {
             throw new AssertionError(String.format(
-                    "T4: Badge leaked outside (col=10..20, row=7): box=%d all=%d",
+                    "T4: Badge leaked outside 720x480 box (x=[244..484), y=[352..400)): box=%d all=%d",
                     boxBadgePx, allBadgePx));
         }
         captureLiveFbPng(mem, chromeR, outDir.resolve("filmsim_photo2_badge.png"));
+
+        // Explicit real-LCD 640x480 dynamic centering check:
+        //   [C-CHROME] (10 chars): x_center=324, half_w=120 -> x=[204..444), y=[352..400)
+        //   [KATEN]    (7 chars):  x_center=324, half_w=84  -> x=[240..408), y=[352..400)
+        mem.store16(LCD_OSD_WIDTH_REG, 640);
+        mem.store16(LCD_OSD_PITCH_REG, 640);
+        fillFb(mem, 0);
+        call(emu, cpu, OSD_DMA_COMMIT, DISP_OBJ, FB_ADDR, 0, 0);
+        int lcd640AllPx = countNonZeroRange(mem, 640 * 480);
+        int lcd640BoxPx = countNonZeroPixelsPitch(mem, 640, 352, 400, 204, 444);
+        if (lcd640BoxPx == 0 || lcd640BoxPx != lcd640AllPx || lcd640AllPx != allBadgePx) {
+            throw new AssertionError(String.format(
+                    "T4: 640x480 [C-CHROME] centering failed: box=%d all=%d exp=%d",
+                    lcd640BoxPx, lcd640AllPx, allBadgePx));
+        }
+        mem.store32(STATE_BASE + 0x08, 2); // KATEN (7 chars)
+        fillFb(mem, 0);
+        call(emu, cpu, OSD_DMA_COMMIT, DISP_OBJ, FB_ADDR, 0, 0);
+        int katenAllPx = countNonZeroRange(mem, 640 * 480);
+        int katenBoxPx = countNonZeroPixelsPitch(mem, 640, 352, 400, 240, 408);
+        if (katenBoxPx == 0 || katenBoxPx != katenAllPx) {
+            throw new AssertionError(String.format(
+                    "T4: 640x480 [KATEN] centering failed: box=%d all=%d",
+                    katenBoxPx, katenAllPx));
+        }
+        // Restore 720x480 & CLASSIC CHROME (id=8)
+        mem.store32(STATE_BASE + 0x08, 8);
+        mem.store16(LCD_OSD_WIDTH_REG, FB_W);
+        mem.store16(LCD_OSD_PITCH_REG, FB_W);
+        int lcd640Ok = 1;
 
         // MUTED slot gating: switch dial to Bright (slot 1) -> 0 pixels drawn
         mem.store16(CI_OBJ + 0xD8, 1);
@@ -626,7 +669,7 @@ public class K5FilmSimHarness {
         fillFb(mem, 0);
         call(emu, cpu, OSD_DMA_COMMIT, DISP_OBJ, FB_ADDR, 0, 0);
         int lvMoviePx = countNonZeroPixels(mem, 0, FB_H, 0, FB_W);
-        int lvMovieBoxPx = countNonZeroPixels(mem, 336, 384, 240, 480);
+        int lvMovieBoxPx = countNonZeroPixels(mem, 352, 400, 244, 484);
         if (lvMoviePx == 0 || lvMoviePx != lvMovieBoxPx || lvMoviePx != allBadgePx) {
             throw new AssertionError("T4: LiveView/Movie badge failed: px=" + lvMoviePx + " box=" + lvMovieBoxPx);
         }
@@ -669,7 +712,7 @@ public class K5FilmSimHarness {
         fillFb(mem, 0);
         call(emu, cpu, OSD_DMA_COMMIT, DISP_OBJ, FB_ADDR, 0, 0);
         int reenterPx = countNonZeroPixels(mem, 0, FB_H, 0, FB_W);
-        int reenterBoxPx = countNonZeroPixels(mem, 336, 384, 240, 480);
+        int reenterBoxPx = countNonZeroPixels(mem, 352, 400, 244, 484);
         if (reenterPx == 0 || reenterPx != reenterBoxPx || reenterPx != allBadgePx) {
             throw new AssertionError("T6: Badge missing on 2nd entry: px=" + reenterPx);
         }
@@ -701,11 +744,11 @@ public class K5FilmSimHarness {
         System.out.printf(
                 "FilmSim 720x480 patch=%dB@0x%08X state@0x%08X infoCold=%d greenReset=%d openEraseR=%d "
                         + "openPx=%d modal=(%d,%d,%d,%d) kyushuDiff=%d pdcuDiff=%d "
-                        + "inval=%d redraw=%d relOk=(%d,%d) badgePx=%d/%d otherSlotPx=%d lvMoviePx=%d "
+                        + "inval=%d redraw=%d relOk=(%d,%d) badgePx=%d/%d lcd640Ok=%d otherSlotPx=%d lvMoviePx=%d "
                         + "infoBadPx=%d pbEraseR=%d reenterPx=%d reexitBad=%d ccmAfterExit=0x%08X%n",
                 patch.length, org, STATE_BASE, infoEraseR, greenR, openEraseR,
                 openPixels, modalP, modalR, modalF, modalRp, kyushuDiff, pdcuDiff,
-                invalCount, redrawCount, relOkR, relOkF, boxBadgePx, allBadgePx, otherSlotPx, lvMoviePx,
+                invalCount, redrawCount, relOkR, relOkF, boxBadgePx, allBadgePx, lcd640Ok, otherSlotPx, lvMoviePx,
                 infoBadPx, pbEraseR, reenterPx, reexitBad, ccmAfterExit);
         System.out.println("PASS: Full native call-chain FilmSim (8 hooks, 720x480, Photo 2 scoped, T0-T6).");
     }

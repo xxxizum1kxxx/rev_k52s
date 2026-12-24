@@ -11,8 +11,8 @@
 //   - Native full-screen redraw on menu close via widget_invalidate_all (0x104FB81E) +
 //     ui_screen_request_redraw (0x10230018); 2-phase swallow_grace eliminates falling-edge leaks.
 //   - Edge-to-edge full-screen modal UI using live OSD geometry (0x400400C4 / 0x400400C6 / 0x400400CC).
-//   - Compact standby badge "[%s]" (<=10 chars) strictly inside Photo 2 at (col=10, row=7)
-//     above the bottom-center Check label; slot-gated; active in OVF, LiveView, and Movie (-MV).
+//   - Compact standby badge "[%s]" (<=10 chars) strictly inside Photo 2, dynamically centered
+//     at (x_center = live_w/2 + 4, y = 352) above Check; active in OVF, LiveView, and Movie (-MV).
 //   - Full R0..R3 ABI save/restore in filmsim_ccm_hook (0x104F04F8), active across shooting/LV.
 //   - 4-byte OSD DMA commit pointer hook at 0x104AF652 (replaces 0x1069D482 inside 0x104AF622).
 //
@@ -1129,7 +1129,7 @@ crc_done:
     RET
 
 // ---------------- OSD Renderer: filmsim_render_osd(R4 = fb_ptr) ----------------
-// Edge-to-edge full-screen menu (10 rows on 480 px) & Photo 2 badge at (col=10, row=7).
+// Edge-to-edge full-screen menu (10 rows on 480 px) & pixel-centered Photo 2 badge.
 filmsim_render_osd:
     ST RP, @-R15
     STM1 (R8,R9,R10,R11)
@@ -1144,7 +1144,10 @@ filmsim_render_osd:
     CMP #0x0, R0
     BNE ro_draw_menu
 
-    // Compact standby badge directly above Check label inside Photo 2: (col=10, row=7)
+    // Compact standby badge directly above Check label inside Photo 2:
+    //   x_center = (live_w >> 1) + 4  (324 on 640x480 real LCD, 364 on 720x480)
+    //   x_px     = x_center - len * 12  (204..444 for 10-char badges on 640x480)
+    //   y_px     = 352                  (cell 352..399: below hex 'C', above Check)
     LDI:8 #0x08, R13
     LD @(R13,R9), R4
     CMP #0x0, R4
@@ -1159,12 +1162,54 @@ filmsim_render_osd:
     LDI:32 #fmt_badge, R5       // "[%s]"
     LDI:32 #sprintf, R12
     CALL @R12
+
+    // Compute strlen(0x6A017880) -> R6
+    LDI:32 #0x6A017880, R1
+    LDI:8 #0x00, R6
+ro_badge_len_lp:
+    LDUB @R1, R0
+    CMP #0x0, R0
+    BEQ ro_badge_len_done
+    ADDN #1, R6
+    ADDN #1, R1
+    BRA ro_badge_len_lp
+ro_badge_len_done:
+    // half_w = len * 12 = (len << 3) + (len << 2) -> R7
+    MOV R6, R7
+    LSL #3, R7
+    LSL #2, R6
+    ADDN R6, R7
+
+    // x_center = (live_w >> 1) + 4 -> R2; x_px = x_center - half_w -> R2
+    LDI:8 #0x3C, R13
+    LD @(R13,R9), R2
+    LSR #15, R2
+    LSR #1, R2                  // live_w
+    LSR #1, R2                  // live_w >> 1
+    ADDN #4, R2                 // x_center = (live_w >> 1) + 4
+    SUB R7, R2                  // x_px
+
+    // y_offset = 352 * live_pitch = (p << 8) + (p << 6) + (p << 5) -> R1
+    LDI:8 #0x30, R13
+    LD @(R13,R9), R0            // live_pitch
+    MOV R0, R1
+    LSL #8, R1
+    MOV R0, R4
+    LSL #6, R4
+    ADDN R4, R1
+    LSL #5, R0
+    ADDN R0, R1
+    ADDN R2, R1                 // byte offset = 352 * live_pitch + x_px
+
+    ST R8, @-R15
+    ADDN R1, R8                 // offset fb_ptr safely (osd_draw_glyph uses byte stores)
     LDI:32 #0x6A017880, R5
-    LDI:8 #0x0A, R6             // col = 10 (240 px, directly above Check)
-    LDI:8 #0x07, R7             // row = 7 (336 px)
+    LDI:8 #0x00, R6             // x_cell = 0 (offset already baked into fb_ptr)
+    LDI:8 #0x00, R7             // y_cell = 0
     LDI:8 #0x14, R0             // yellow fg
     LDI:8 #0x7F, R1             // translucent dark pill bg
     CALL ro_draw_str
+    LD @R15+, R8
 ro_done_jmp:
     LDI:32 #ro_exit, R12
     JMP @R12
@@ -1396,7 +1441,7 @@ fmt_title:   .asciz " FILMSIM %d/3 [%-10s]"
 fmt_status:  .asciz " %-6s > %-14.14s"
 fmt_item:    .asciz " %c %02d %-14s %c"
 fmt_badge:   .asciz "[%s]"
-str_divider: .asciz " ----------------------------"
+str_divider: .asciz " ------------------------"
 str_muted:   .asciz "MUTED"
 str_global:  .asciz "GLOBAL"
 str_hint1:   .asciz " INF:MNT(MUTED/GLOBAL)"
@@ -1411,7 +1456,7 @@ bn_4:  .asciz "FUYUNO"
 bn_5:  .asciz "SATOBI"
 bn_6:  .asciz "FLAT"
 bn_7:  .asciz "GOLD"
-bn_8:  .asciz "C.CHROME"
+bn_8:  .asciz "C-CHROME"
 bn_9:  .asciz "VELVIA50"
 bn_10: .asciz "KODACH64"
 bn_11: .asciz "PORTRA"
