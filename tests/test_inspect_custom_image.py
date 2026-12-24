@@ -108,7 +108,7 @@ def test_fremu_filmsim_demo_integration(tmp_path: pathlib.Path) -> None:
     assert "modal=(0,0,0,0)" in proc.stdout
     assert "kyushuDiff=0 pdcuDiff=1" in proc.stdout
     assert "inval=1 redraw=1 relOk=(0,0)" in proc.stdout
-    assert "badgePx=8518/8518 otherSlotPx=0 prevPx=0" in proc.stdout
+    assert "badgePx=8518/8518 otherSlotPx=0 lvMoviePx=8518" in proc.stdout
     assert "infoBadPx=0 pbEraseR=1 ccmAfterExit=0x6A017840" in proc.stdout
     imgs = [
         tmp_path / "filmsim_page1_kyushu.png",

@@ -12,7 +12,7 @@
 //     ui_screen_request_redraw (0x10230018); 2-phase swallow_grace eliminates falling-edge leaks.
 //   - Edge-to-edge full-screen modal UI using live OSD geometry (0x400400C4 / 0x400400C6 / 0x400400CC).
 //   - Compact standby badge "[%s]" (<=10 chars) strictly inside Photo 2 at (col=10, row=7)
-//     above the bottom-center Check label; slot-gated & hidden during Digital Preview.
+//     above the bottom-center Check label; slot-gated; active in OVF, LiveView, and Movie (-MV).
 //   - Full R0..R3 ABI save/restore in filmsim_ccm_hook (0x104F04F8), active across shooting/LV.
 //   - 4-byte OSD DMA commit pointer hook at 0x104AF652 (replaces 0x1069D482 inside 0x104AF622).
 //
@@ -109,7 +109,9 @@ cix_tail:
     JMP @R12
 
 // ---------------- Shared Helper: filmsim_is_ci_ready() ----------------
-// Returns R4 = 1 iff inside Screen 0x0113 with Digital Preview inactive; else 0.
+// Returns R4 = 1 iff inside Screen 0x0113 (OVF, LiveView, or Movie -MV); else 0.
+// Note: +0xD6 is Movie mode (-MV) and *(*(ci_this+0x9C)+0x14) is LiveView active (1..6),
+// NOT Digital Preview! OVF Digital Preview exits Screen 0x0113 via 0xAD -> onExit (0x1070FF2C).
 // Clobbers only R0, R1, R4, R12, R13 (preserves R2, R3, R5..R11).
 filmsim_is_ci_ready:
     LDI:32 #0x6A017800, R1
@@ -122,19 +124,6 @@ filmsim_is_ci_ready:
     LD @(R13,R1), R1            // R1 = ci_this
     CMP #0x0, R1
     BEQ icr_no
-    LDI:8 #0xD6, R13
-    LDUB @(R13,R1), R0          // *(u8*)(ci_this + 0xD6) == 0
-    CMP #0x0, R0
-    BNE icr_no
-    LDI:8 #0x9C, R13
-    LD @(R13,R1), R1            // p9c = *(u32*)(ci_this + 0x9C)
-    CMP #0x0, R1
-    BEQ icr_yes
-    LDI:8 #0x14, R13
-    LD @(R13,R1), R0            // *(u32*)(p9c + 0x14) == 0
-    CMP #0x0, R0
-    BNE icr_no
-icr_yes:
     LDI:8 #0x01, R4
     RET
 icr_no:
@@ -603,7 +592,7 @@ filmsim_osd_commit_hook:
     CMP #0x0, R9
     BEQ oc_commit
 
-    // Strictly scoped to ready Screen 0x0113 (zero writes on INFO / LV / Playback / Preview)
+    // Strictly scoped to active Screen 0x0113 (zero writes on INFO / LV home / Playback)
     LDI:32 #filmsim_is_ci_ready, R12
     CALL @R12
     CMP #0x0, R4

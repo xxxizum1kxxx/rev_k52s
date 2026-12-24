@@ -47,7 +47,7 @@ python3 tools/build_filmsim_fw.py write-sd --stage s2-full --sd-root "/Volumes/K
 Controls on camera (8-hook build, strictly scoped to the Custom Image screen `Screen 0x0113`):
 - **INFO Home Screen / Playback / LiveView / Menus**: **100% untouched** — zero badge pixels drawn, zero screen wipes on exit, `ERASE` deletes photos in Playback normally, and `GREEN` works normally everywhere.
 - **Enter Custom Image (`FILM` / Muted slot, `Screen 0x0113`)**: press `►` or INFO → Custom Image.
-  - Standby badge (e.g. `[HARUBENI]`, `[KATEN]`, `[C.CHROME]`, `[VELVIA50]`, `[KODACH64]`, `[PORTRA]`) appears **only** in the empty space directly above `Check` (`col=10, row=7` on `720×480`), **only** when a simulated roll (`active_id != 0`) is selected on the `FILM` slot (`MUTED` mode) or any non-Monochrome slot (`GLOBAL` mode), and hides automatically during Digital Preview (`Check`).
+  - Standby badge (e.g. `[HARUBENI]`, `[KATEN]`, `[C.CHROME]`, `[VELVIA50]`, `[KODACH64]`, `[PORTRA]`) appears **only** in the empty space directly above `Check` (`col=10, row=7` on `720×480`), **only** when a simulated roll (`active_id != 0`) is selected on the `FILM` slot (`MUTED` mode) or any non-Monochrome slot (`GLOBAL` mode), works identically in **OVF, LiveView, and Movie (`-MV`)** modes, and exits cleanly during OVF Digital Preview (`Check` triggers `onExit` `0x1070FF2C`).
   - **`GREEN`**: remains stock Pentax slider reset when the FilmSim menu is closed.
   - **Single-press `ERASE` (🗑️)**: opens/closes the full-screen `720×480` Virtual Film Magazine menu (NO-OP in stock `Screen 0x0113`).
 - **Navigate inside menu**:

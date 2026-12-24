@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
  *   - T3: Full R0..R3 & R6..R11 ABI sentinels, Q13 matmul vs PDCU-MOD (<= 2 LSB), 3-page captures
  *   - T4: Close via OK triggers widget_invalidate_all + ui_screen_request_redraw, same-tick
  *         key_is_falling swallowed by swallow_grace, badge strictly inside (col=10..20, row=7),
- *         MUTED slot!=5 hides badge, Digital Preview (+0x9C -> +0x14 == 1) hides badge & passes ERASE
+ *         MUTED slot!=5 hides badge, LiveView (+0x9C->+0x14==1) + Movie (+0xD6==1) STILL active
  *   - T5: Abrupt exit (0x1070FF2C) while menu_open==1 clears state with needs_clear==0,
  *         INFO home screen 720x480 pattern 100% untouched, Playback ERASE returns 1, CCM stays active
  */
@@ -614,23 +614,22 @@ public class K5FilmSimHarness {
             throw new AssertionError("T4: Badge drawn on non-FILM slot in MUTED mode: px=" + otherSlotPx);
         }
 
-        // Digital Preview sub-state (+0x9C -> +0x14 == 1) on slot 5 -> 0 px & ERASE unswallowed
+        // Positive regression: LiveView ON (+0x9C -> +0x14 == 1) + Movie mode (-MV, +0xD6 == 1)
+        // on slot 5 MUST still show the badge and open FilmSim on single ERASE!
         mem.store16(CI_OBJ + 0xD8, 5);
         mem.store32(CI_PREVIEW_OBJ + 0x14, 1);
+        mem.store8(CI_OBJ + 0xD6, 1);
         fillFb(mem, 0);
         call(emu, cpu, OSD_DMA_COMMIT, DISP_OBJ, FB_ADDR, 0, 0);
-        int prevPx = countNonZeroPixels(mem, 0, FB_H, 0, FB_W);
-        pressKey(mem, KEY_ERASE, true);
-        int prevEraseR = call(emu, cpu, KEY_IS_RISING, KEYOBJ_ADDR, KEY_ERASE, 0, 0);
-        clearKeys(mem);
-        if (prevPx != 0 || prevEraseR != 1) {
-            throw new AssertionError("T4: Preview sub-state leak: px=" + prevPx + " eraseR=" + prevEraseR);
+        int lvMoviePx = countNonZeroPixels(mem, 0, FB_H, 0, FB_W);
+        int lvMovieBoxPx = countNonZeroPixels(mem, 336, 384, 240, 480);
+        if (lvMoviePx == 0 || lvMoviePx != lvMovieBoxPx || lvMoviePx != allBadgePx) {
+            throw new AssertionError("T4: LiveView/Movie badge failed: px=" + lvMoviePx + " box=" + lvMovieBoxPx);
         }
-        mem.store32(CI_PREVIEW_OBJ + 0x14, 0);
 
-        // T5: Re-open menu, then abruptly exit Photo 2 via vtable 0x1070FF2C
+        // T5: Re-open menu inside LiveView + Movie mode, then abruptly exit Photo 2 via vtable 0x1070FF2C
         tapKeyNative(emu, cpu, mem, KEY_ERASE);
-        if (mem.load32(STATE_BASE + 0x04) != 1) throw new AssertionError("T5: Expected menu re-open");
+        if (mem.load32(STATE_BASE + 0x04) != 1) throw new AssertionError("T5: Expected menu re-open in LV/Movie");
         call(emu, cpu, mem.load32(CI_EXIT_VTABLE_SITE), CI_OBJ, 0, 0, 0);
         if (mem.load32(STATE_BASE + 0x70) != 0 || mem.load32(STATE_BASE + 0x74) != 0
                 || mem.load32(STATE_BASE + 0x04) != 0 || mem.load32(STATE_BASE + 0x2C) != 0
@@ -655,11 +654,11 @@ public class K5FilmSimHarness {
         System.out.printf(
                 "FilmSim 720x480 patch=%dB@0x%08X state@0x%08X infoCold=%d greenReset=%d openEraseR=%d "
                         + "openPx=%d modal=(%d,%d,%d,%d) kyushuDiff=%d pdcuDiff=%d "
-                        + "inval=%d redraw=%d relOk=(%d,%d) badgePx=%d/%d otherSlotPx=%d prevPx=%d "
+                        + "inval=%d redraw=%d relOk=(%d,%d) badgePx=%d/%d otherSlotPx=%d lvMoviePx=%d "
                         + "infoBadPx=%d pbEraseR=%d ccmAfterExit=0x%08X%n",
                 patch.length, org, STATE_BASE, infoEraseR, greenR, openEraseR,
                 openPixels, modalP, modalR, modalF, modalRp, kyushuDiff, pdcuDiff,
-                invalCount, redrawCount, relOkR, relOkF, boxBadgePx, allBadgePx, otherSlotPx, prevPx,
+                invalCount, redrawCount, relOkR, relOkF, boxBadgePx, allBadgePx, otherSlotPx, lvMoviePx,
                 infoBadPx, pbEraseR, ccmAfterExit);
         System.out.println("PASS: Full native call-chain FilmSim (8 hooks, 720x480, Photo 2 scoped, T0-T5).");
     }
