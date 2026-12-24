@@ -8,17 +8,17 @@
 | --- | --- | --- | --- |
 | `0x000000–0x0000FF` | - | 明文头：魔数 `HOKKTKIYHTNTMU`、0x10 处的机型码 541（`0x21D`）、0x14 处的脚本编号 77681（`0x12F71`）、0x18 处的版本 BCD `01 07 18 10`、版权和机型字符串、0xFC 处的 `69FDABE0` | - |
 | `0x000100–0x9FFFFF` | 0x000000 | FR80 主固件 | 映射到 `0x10000000` |
-| `0xA00100–0xA7FFFF` | 0xA00000 | 第二段（升级代码中称作 C 段，大小 0x80000，写入偏移 0x500000×2） | - |
-| `0xA80000–0xABFF7F` | 0xABFF80 | **副处理器固件**：ARM Cortex-M，小端，Thumb 指令 | `fw/subcpu_arm.bin` |
+| `0xA00100–0xA7FFFF` | 0xA00000 | **机身控制 CPU**（C 段，512 KB，`KB541CPU.BIN`；魔数 `OIOSMUO`，`0x7FFFC` 复位向量 `0x0008B55C`；`0x78000–0x7BFFF` 为 16 KB `KB541CPU.ADJ`） | - |
+| `0xA80000–0xABFF7F` | 0xABFF80 | **SR / AH 副处理器固件**（S 段，256 KB）：富士通 FM3（`MB9BFxxx`），ARM Cortex-M3 小端 Thumb-2 | `fw/subcpu_arm.bin` |
 | `0xABFF80–0xABFFFF` | - | 第三段的 IV | - |
 
 解密和加密工具是 `tools/pentax_fw.py`（`decode` / `encode` / `selftest` / `extract-sub`）。
 解密后再加密能逐字节还原原文件（selftest 结果 `roundtrip identical: True`）；前两段的结果与 pfwtool 完全一致。
 完整解密映像 `fw/fwdc218b_full_dec.bin` 的 SHA-256 为 `a31b6c8e88fefc634280235a3540486475aa349927b93137f0cfdf287eb4f4d3`。
 
-副处理器固件开头是向量表：初始 SP 为 `0x200037B8`，复位向量为 `0x00000231`（Thumb）。
-字符串包括 `NBADC0-init.`、`MSHS:Lo in TxRx`、`DUST-0 end.`、`PH-OFF !!!`、`CPU-VER %d`，推测负责防抖（SR）和除尘。
-要分析时，在 Ghidra 中以 `ARM:LE:32:Cortex`、基址 0 导入即可，目前还没做。
+副处理器固件（`fw/subcpu_arm.bin`，富士通 FM3 Cortex-M3）开头是向量表：初始 SP 为 `0x200037B8`，复位向量为 `0x00000231`（Thumb）。
+负责防抖（SR）、除尘（`DUST-0/1 end.`）、电子水平仪/加速度计与天体追踪（`AhService_*`）。完整外设映射、23 项 IPC 命令表、Flash 布局与 Unicorn 验证（`tools/emulate_subcpu.py`）见 [subcpu-arm.zh-CN.md](subcpu-arm.zh-CN.md)。
+`KB541CPU.BIN`（512 KB）对应 C 段机身控制 CPU，**不是** ARM 副处理器；其 `0x10000–0x6FFFF` 与 C 段逐字节一致。
 
 升级加载函数（`fwup_load_image` @ `0x104B6A0E`）会校验文件大小：
 

@@ -58,4 +58,4 @@ exec "$JAVA" -Xmx${GHIDRA_MCP_XMX:-8g} -XX:+UseG1GC \
     -Dghidra.home="$GHIDRA_HOME" -Dapplication.name=GhidraMCP \
     -classpath "$CP" com.xebyte.headless.GhidraMCPHeadlessServer \
     --bind 127.0.0.1 --port 8089 \
-    --project "$ROOT/ghidra" --program fwdc218b_dec.bin "$@"
+    --project "$ROOT/ghidra/K5IIs.gpr" --program fwdc218b_dec.bin "$@"

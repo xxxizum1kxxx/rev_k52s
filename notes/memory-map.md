@@ -8,8 +8,8 @@ English | [简体中文](memory-map.zh-CN.md)
 | --- | --- | --- | --- |
 | `0x000000–0x0000FF` | - | Plain header: magic `HOKKTKIYHTNTMU`, model code 541 (`0x21D`) at 0x10, script id 77681 (`0x12F71`) at 0x14, version BCD `01 07 18 10` at 0x18, copyright and model strings, `69FDABE0` at 0xFC | - |
 | `0x000100–0x9FFFFF` | 0x000000 | FR80 main firmware | Mapped at `0x10000000` |
-| `0xA00100–0xA7FFFF` | 0xA00000 | Second section (called the C section in the updater, size 0x80000, written at offset 0x500000×2) | - |
-| `0xA80000–0xABFF7F` | 0xABFF80 | **Sub-CPU firmware**: ARM Cortex-M, little-endian, Thumb | `fw/subcpu_arm.bin` |
+| `0xA00100–0xA7FFFF` | 0xA00000 | **Body Control CPU** (C section, 512 KB, `KB541CPU.BIN`; magic `OIOSMUO`, reset vector `0x0008B55C` at `0x7FFFC`; `0x78000–0x7BFFF` is 16 KB `KB541CPU.ADJ`) | - |
+| `0xA80000–0xABFF7F` | 0xABFF80 | **SR / AH Sub-CPU firmware** (S section, 256 KB): Fujitsu FM3 (`MB9BFxxx`), ARM Cortex-M3 LE Thumb-2 | `fw/subcpu_arm.bin` |
 | `0xABFF80–0xABFFFF` | - | IV of the third section | - |
 
 `tools/pentax_fw.py` decodes and encodes the container (`decode` / `encode` / `selftest` / `extract-sub`).
@@ -17,9 +17,9 @@ English | [简体中文](memory-map.zh-CN.md)
 - The first two sections decode identically to pfwtool.
 - The full decoded image `fw/fwdc218b_full_dec.bin` has SHA-256 `a31b6c8e88fefc634280235a3540486475aa349927b93137f0cfdf287eb4f4d3`.
 
-The sub-CPU firmware starts with a vector table: initial SP `0x200037B8`, reset vector `0x00000231` (Thumb).
-- Its strings include `NBADC0-init.`, `MSHS:Lo in TxRx`, `DUST-0 end.`, `PH-OFF !!!` and `CPU-VER %d`, so it probably handles shake reduction (SR) and dust removal.
-- To analyse it, import it into Ghidra as `ARM:LE:32:Cortex` at base 0. This has not been done yet.
+The sub-CPU firmware (`fw/subcpu_arm.bin`, Fujitsu FM3 Cortex-M3) starts with a vector table: initial SP `0x200037B8`, reset vector `0x00000231` (Thumb).
+- It handles shake reduction (SR), dust removal (`DUST-0/1 end.`), electronic level / accelerometer, and Astrotracer (`AhService_*`). See [subcpu-arm.md](subcpu-arm.md) for the full peripheral map, 23-command IPC table, flash layout, and Unicorn verification (`tools/emulate_subcpu.py`).
+- `KB541CPU.BIN` (512 KB) corresponds to the C section (Body Control CPU), **not** the ARM sub-CPU; `0x10000–0x6FFFF` matches byte-for-byte.
 
 The update loader (`fwup_load_image` @ `0x104B6A0E`) checks file sizes:
 
