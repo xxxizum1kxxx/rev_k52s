@@ -18,8 +18,8 @@ import java.util.regex.Pattern;
  * Full native-call-chain Virtual Film Magazine verification inside Nikon FrEmulator (720x480).
  *
  * Installs ALL 8 real hooks strictly in emulator RAM:
- *   - Screen 0x0113 vtable +0x80 (0x1070FF24) -> filmsim_ci_enter_hook
- *   - Screen 0x0113 vtable +0x88 (0x1070FF2C) -> filmsim_ci_exit_hook
+ *   - Screen 0x0113 vtable +0x70 (0x1070FE6C) -> filmsim_ci_enter_hook (onShow)
+ *   - Screen 0x0113 vtable +0x78 (0x1070FE74) -> filmsim_ci_exit_hook  (onHide)
  *   - key_is_pressed (0x104B73A2)  -> filmsim_key_hook (strictly read-only!)
  *   - key_is_rising  (0x104B744E)  -> filmsim_rising_hook (sole UI-thread poller)
  *   - key_is_falling (0x104B747C)  -> filmsim_falling_hook
@@ -75,10 +75,11 @@ public class K5FilmSimHarness {
     static final int LCD_DMA_SET_OSD_ADDR = 0x1069D482;
     static final int OSD_COMMIT_STUB_A = 0x1051C72A;
     static final int OSD_COMMIT_STUB_B = 0x1069D15C;
-    static final int CI_ENTER_VTABLE_SITE = 0x1070FF24;
-    static final int CI_EXIT_VTABLE_SITE = 0x1070FF2C;
-    static final int CI_SCREEN_ON_ENTER = 0x10234392;
-    static final int UI_SCREEN_ON_EXIT = 0x10230228;
+    static final int CI_PRIMARY_VTABLE = 0x1070FDF8;
+    static final int CI_ENTER_VTABLE_SITE = 0x1070FE6C;
+    static final int CI_EXIT_VTABLE_SITE = 0x1070FE74;
+    static final int CI_SCREEN_ON_SHOW = 0x1023382A;
+    static final int CI_SCREEN_ON_HIDE = 0x10233DEA;
     static final int WIDGET_INVALIDATE_ALL = 0x104FB81E;
     static final int UI_SCREEN_REQUEST_REDRAW = 0x10230018;
     static final int CCM_INIT = 0x106360BC;
@@ -381,32 +382,35 @@ public class K5FilmSimHarness {
         mem.store32(LCD_OSD_ADDR_REG, 0);
         mem.store32(DISP_OBJ + 0x38, HW_DISP_OBJ);
 
-        // Simulated Screen 0x0113 object
+        // Simulated Screen 0x0113 object (real primary vptr @ 0x1070FDF8, m_isShown @ +0x49)
+        mem.store32(CI_OBJ + 0x00, CI_PRIMARY_VTABLE);
+        mem.store8(CI_OBJ + 0x49, 0);
         mem.store32(CI_OBJ + 0x54, CI_ROOT_WIDGET);
+        mem.store8(CI_OBJ + 0x8C, 0);
         mem.store32(CI_OBJ + 0x9C, CI_PREVIEW_OBJ);
         mem.store8(CI_OBJ + 0xD6, 0);
         mem.store16(CI_OBJ + 0xD8, 5); // FILM (Muted) slot
-        mem.store32(CI_PREVIEW_OBJ + 0x14, 0); // Digital Preview off
+        mem.store32(CI_PREVIEW_OBJ + 0x14, 0);
 
         // Verify stock pointer sites BEFORE patching
         if (mem.load32(OSD_COMMIT_PTR_SITE) != LCD_DMA_SET_OSD_ADDR) {
             throw new AssertionError("Unexpected pointer at OSD_COMMIT_PTR_SITE");
         }
-        if (mem.load32(CI_ENTER_VTABLE_SITE) != CI_SCREEN_ON_ENTER) {
+        if (mem.load32(CI_ENTER_VTABLE_SITE) != CI_SCREEN_ON_SHOW) {
             throw new AssertionError("Unexpected vtable pointer at CI_ENTER_VTABLE_SITE");
         }
-        if (mem.load32(CI_EXIT_VTABLE_SITE) != UI_SCREEN_ON_EXIT) {
+        if (mem.load32(CI_EXIT_VTABLE_SITE) != CI_SCREEN_ON_HIDE) {
             throw new AssertionError("Unexpected vtable pointer at CI_EXIT_VTABLE_SITE");
         }
 
         // Stub out external RTOS/UI-manager calls in emulator RAM
-        for (int stubAddr : new int[]{
-            CPP_ATEXIT, OSD_COMMIT_STUB_A, OSD_COMMIT_STUB_B,
-            CI_SCREEN_ON_ENTER, UI_SCREEN_ON_EXIT
-        }) {
+        for (int stubAddr : new int[]{CPP_ATEXIT, OSD_COMMIT_STUB_A, OSD_COMMIT_STUB_B}) {
             mem.store8(stubAddr, 0x97);
             mem.store8(stubAddr + 1, 0x20);
         }
+        // Realistic onShow (sets +0x49=1, +0x8C=1) and onHide (sets +0x49=0) stubs
+        writeBytes(mem, CI_SCREEN_ON_SHOW, "c010c49d1240c8cd12409720");
+        writeBytes(mem, CI_SCREEN_ON_HIDE, "c000c49d12409720");
         // Counter stubs: widget_invalidate_all (0xC0900600, R4->+0x08),
         // ui_screen_request_redraw (0xC0900604, R4->+0x08, R5->+0x0C)
         writeBytes(mem, WIDGET_INVALIDATE_ALL, "9f81c09006000410a0101410c08d10149720");
@@ -651,15 +655,58 @@ public class K5FilmSimHarness {
                     infoBadPx, pbEraseR, ccmAfterExit));
         }
 
+        // T6: Multi-entry round-trip! Re-enter Photo 2 a 2nd time (with +0x8C already 1!),
+        // verify badge draws immediately AND ERASE opens menu, switch to VELVIA 50 (9),
+        // exit via onHide, and verify 0 badge pixels on INFO home screen!
+        if (mem.loadUnsigned8(CI_OBJ + 0x8C) != 1 || mem.loadUnsigned8(CI_OBJ + 0x49) != 0) {
+            throw new AssertionError("T6: Unexpected pre-reentry flags (+0x8C/+0x49)");
+        }
+        call(emu, cpu, mem.load32(CI_ENTER_VTABLE_SITE), CI_OBJ, 0, 0, 0);
+        if (mem.load32(STATE_BASE + 0x70) != CISC_SENTINEL
+                || mem.loadUnsigned8(CI_OBJ + 0x49) != 1) {
+            throw new AssertionError("T6: 2nd onShow failed to re-publish CISC / +0x49");
+        }
+        fillFb(mem, 0);
+        call(emu, cpu, OSD_DMA_COMMIT, DISP_OBJ, FB_ADDR, 0, 0);
+        int reenterPx = countNonZeroPixels(mem, 0, FB_H, 0, FB_W);
+        int reenterBoxPx = countNonZeroPixels(mem, 336, 384, 240, 480);
+        if (reenterPx == 0 || reenterPx != reenterBoxPx || reenterPx != allBadgePx) {
+            throw new AssertionError("T6: Badge missing on 2nd entry: px=" + reenterPx);
+        }
+        // Belt-and-suspenders: if m_isShown (+0x49) drops to 0 without onHide, badge & ERASE disable
+        mem.store8(CI_OBJ + 0x49, 0);
+        fillFb(mem, 0);
+        call(emu, cpu, OSD_DMA_COMMIT, DISP_OBJ, FB_ADDR, 0, 0);
+        if (countNonZeroPixels(mem, 0, FB_H, 0, FB_W) != 0) {
+            throw new AssertionError("T6: +0x49 m_isShown=0 belt-and-suspenders failed");
+        }
+        mem.store8(CI_OBJ + 0x49, 1);
+        // Summon menu on 2nd entry, pick VELVIA 50 (id=9), close via OK, then exit Photo 2
+        tapKeyNative(emu, cpu, mem, KEY_ERASE);
+        if (mem.load32(STATE_BASE + 0x04) != 1) {
+            throw new AssertionError("T6: Single ERASE failed to summon menu on 2nd entry");
+        }
+        tapKeyNative(emu, cpu, mem, KEY_4WD);
+        if (mem.load32(STATE_BASE + 0x08) != 9) throw new AssertionError("T6: Expected VELVIA 50 (9)");
+        tapKeyNative(emu, cpu, mem, KEY_OK);
+        call(emu, cpu, KEY_IS_RISING, KEYOBJ_ADDR, KEY_OK, 0, 0);
+        call(emu, cpu, mem.load32(CI_EXIT_VTABLE_SITE), CI_OBJ, 0, 0, 0);
+        fillFb(mem, 0x55);
+        call(emu, cpu, OSD_DMA_COMMIT, DISP_OBJ, FB_ADDR, 0, 0);
+        int reexitBad = countNotEqual(mem, 0x55);
+        if (reexitBad != 0 || callCcmWithSentinels(emu, cpu, 5, "post-2nd-exit-VELVIA") != VIRT_DESC) {
+            throw new AssertionError("T6: 2nd exit leaked pixels or lost CCM: bad=" + reexitBad);
+        }
+
         System.out.printf(
                 "FilmSim 720x480 patch=%dB@0x%08X state@0x%08X infoCold=%d greenReset=%d openEraseR=%d "
                         + "openPx=%d modal=(%d,%d,%d,%d) kyushuDiff=%d pdcuDiff=%d "
                         + "inval=%d redraw=%d relOk=(%d,%d) badgePx=%d/%d otherSlotPx=%d lvMoviePx=%d "
-                        + "infoBadPx=%d pbEraseR=%d ccmAfterExit=0x%08X%n",
+                        + "infoBadPx=%d pbEraseR=%d reenterPx=%d reexitBad=%d ccmAfterExit=0x%08X%n",
                 patch.length, org, STATE_BASE, infoEraseR, greenR, openEraseR,
                 openPixels, modalP, modalR, modalF, modalRp, kyushuDiff, pdcuDiff,
                 invalCount, redrawCount, relOkR, relOkF, boxBadgePx, allBadgePx, otherSlotPx, lvMoviePx,
-                infoBadPx, pbEraseR, ccmAfterExit);
-        System.out.println("PASS: Full native call-chain FilmSim (8 hooks, 720x480, Photo 2 scoped, T0-T5).");
+                infoBadPx, pbEraseR, reenterPx, reexitBad, ccmAfterExit);
+        System.out.println("PASS: Full native call-chain FilmSim (8 hooks, 720x480, Photo 2 scoped, T0-T6).");
     }
 }

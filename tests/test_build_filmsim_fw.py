@@ -100,17 +100,16 @@ def test_s2_full_whitelist_and_protected_regions() -> None:
         struct.unpack_from(">I", dec, bfw.STR_ROW_619_OFF + 9 * 4)[0]
         == struct.unpack_from(">I", stock_dec, bfw.STR_ROW_619_OFF + 9 * 4)[0]
     )
-    # Screen 0x0113 vtable pointers redirected into ROM cave; all other 133 refs untouched
+    # Screen 0x0113 real onShow/onHide vtable pointers redirected; 0x70FF24/0x70FF2C & all 134 refs untouched
     ci_enter_ptr = struct.unpack_from(">I", dec, bfw.HOOK_CI_ENTER_PTR_OFF)[0]
     ci_exit_ptr = struct.unpack_from(">I", dec, bfw.HOOK_CI_EXIT_PTR_OFF)[0]
     assert bfw.BASE + bfw.CAVE_START <= ci_enter_ptr < bfw.BASE + bfw.I18N_CAVE_OFF
     assert bfw.BASE + bfw.CAVE_START <= ci_exit_ptr < bfw.BASE + bfw.I18N_CAVE_OFF
-    other_exit_refs = 0
+    assert struct.unpack_from(">I", dec, 0x70FF24)[0] == 0x10234392
+    exit_refs = 0
     for off in range(0x6E0000, 0x760000, 4):
-        if off == bfw.HOOK_CI_EXIT_PTR_OFF:
-            continue
-        if struct.unpack_from(">I", stock_dec, off)[0] == bfw.EXPECTED_CI_EXIT_PTR:
-            assert struct.unpack_from(">I", dec, off)[0] == bfw.EXPECTED_CI_EXIT_PTR
-            other_exit_refs += 1
-    assert other_exit_refs == 133
+        if struct.unpack_from(">I", stock_dec, off)[0] == 0x10230228:
+            assert struct.unpack_from(">I", dec, off)[0] == 0x10230228
+            exit_refs += 1
+    assert exit_refs == 134
     assert hashlib.sha256(bfw.STOCK_DEC.read_bytes()).hexdigest() == bfw.STOCK_DEC_SHA256

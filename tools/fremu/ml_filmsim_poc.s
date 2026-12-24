@@ -1,7 +1,7 @@
 // Virtual Film Magazine (12-slot Custom Image / Four-Seasons / Film Sim) for PENTAX K-5 IIs 1.07.
 // Screen 0x0113 (Custom Image / Photo 2) scoped build — 8 hooks, zero INFO home screen impact:
-//   - Screen 0x0113 vtable +0x80 (0x1070FF24, stock 0x10234392) -> filmsim_ci_enter_hook
-//   - Screen 0x0113 vtable +0x88 (0x1070FF2C, stock 0x10230228) -> filmsim_ci_exit_hook
+//   - Screen 0x0113 vtable +0x70 (0x1070FE6C, stock 0x1023382A) -> filmsim_ci_enter_hook (onShow)
+//   - Screen 0x0113 vtable +0x78 (0x1070FE74, stock 0x10233DEA) -> filmsim_ci_exit_hook  (onHide)
 //   - Full 4-hook key isolation (key_is_pressed 0x104B73A2, key_is_rising 0x104B744E,
 //     key_is_falling 0x104B747C, key_is_repeat 0x104B74AA); polling runs ONLY in UI-thread
 //     key_is_rising (0x104B744E), while key_is_pressed is strictly read-only.
@@ -55,14 +55,16 @@ orig_key_is_pressed:
     LDI:32 #0x104B73AA, R12
     JMP @R12
 
-// ---------------- Screen 0x0113 Vtable Hooks (0x1070FF24 / 0x1070FF2C) ----------------
-// onEnter: construct stock widgets FIRST, then publish ci_this & "CISC" sentinel.
+// ---------------- Screen 0x0113 Vtable Hooks (0x1070FE6C / 0x1070FE74) ----------------
+// Real CustomImageScreen primary vtable is 0x1070FDF8:
+//   +0x070 (0x1070FE6C) -> ci_screen_on_show (0x1023382A): called EVERY entry (1st & re-entry)
+//   +0x078 (0x1070FE74) -> ci_screen_on_hide (0x10233DEA): called EVERY exit (OK/MENU/SWS/LV/etc.)
 filmsim_ci_enter_hook:
     ST RP, @-R15
     ST R8, @-R15
     MOV R4, R8
-    LDI:32 #ci_screen_on_enter, R12
-    CALL @R12                   // 0x10234392(ci_this)
+    LDI:32 #ci_screen_on_show, R12
+    CALL @R12                   // 0x1023382A(ci_this, ctx) -> sets +0x49=1, +0xD8=slot, queues #0x02
     LDI:32 #0x6A017800, R1
     LDI:8 #0x74, R13
     ST R8, @(R13,R1)            // ci_this = R8
@@ -73,18 +75,16 @@ filmsim_ci_enter_hook:
     LDI:32 #0x464C4D31, R12
     CMP R12, R0
     BNE cie_done
+    LDI:8 #0x00, R0
     LDI:8 #0x1C, R13
-    LD @(R13,R1), R0            // prev_keys
-    LDI:8 #0x01, R12            // mask ERASE bit so held ERASE on entry cannot false-trigger
-    OR R12, R0
-    ST R0, @(R13,R1)
+    ST R0, @(R13,R1)            // clear stale prev_keys on every entry
 cie_done:
     LD @R15+, R8
     LD @R15+, RP
     RET
 
-// onExit: clear "CISC" & modal state BEFORE stock widget destruction; NEVER set needs_clear=1.
-// Preserves R4..R11 & RP for tail-jump to shared ui_screen_on_exit (0x10230228).
+// onHide: clear "CISC" & modal state BEFORE stock hide; NEVER set needs_clear=1.
+// Preserves R4..R11 & RP for tail-jump to dedicated ci_screen_on_hide (0x10233DEA).
 filmsim_ci_exit_hook:
     LDI:32 #0x6A017800, R1
     LDI:8 #0x00, R0
@@ -98,20 +98,22 @@ filmsim_ci_exit_hook:
     BNE cix_tail
     LDI:8 #0x04, R13
     ST R0, @(R13,R1)            // menu_open = 0
+    LDI:8 #0x1C, R13
+    ST R0, @(R13,R1)            // prev_keys = 0
     LDI:8 #0x2C, R13
-    ST R0, @(R13,R1)            // needs_clear = 0 (NEVER wipe INFO home screen!)
+    ST R0, @(R13,R1)            // needs_clear = 0 (NEVER wipe next screen!)
     LDI:8 #0x38, R13
     ST R0, @(R13,R1)            // swallow_mask = 0
     LDI:8 #0x78, R13
     ST R0, @(R13,R1)            // swallow_grace = 0
 cix_tail:
-    LDI:32 #ui_screen_on_exit, R12
+    LDI:32 #ci_screen_on_hide, R12
     JMP @R12
 
 // ---------------- Shared Helper: filmsim_is_ci_ready() ----------------
-// Returns R4 = 1 iff inside Screen 0x0113 (OVF, LiveView, or Movie -MV); else 0.
-// Note: +0xD6 is Movie mode (-MV) and *(*(ci_this+0x9C)+0x14) is LiveView active (1..6),
-// NOT Digital Preview! OVF Digital Preview exits Screen 0x0113 via 0xAD -> onExit (0x1070FF2C).
+// Returns R4 = 1 iff inside live, currently-shown Screen 0x0113 (OVF, LiveView, or Movie -MV).
+// Belt-and-suspenders: also verifies live vptr (*ci_this == 0x1070FDF8) and
+// UiHostClient::m_isShown (*(u8*)(ci_this + 0x49) != 0).
 // Clobbers only R0, R1, R4, R12, R13 (preserves R2, R3, R5..R11).
 filmsim_is_ci_ready:
     LDI:32 #0x6A017800, R1
@@ -123,6 +125,14 @@ filmsim_is_ci_ready:
     LDI:8 #0x74, R13
     LD @(R13,R1), R1            // R1 = ci_this
     CMP #0x0, R1
+    BEQ icr_no
+    LD @R1, R0                  // *(u32*)ci_this == 0x1070FDF8
+    LDI:32 #0x1070FDF8, R12
+    CMP R12, R0
+    BNE icr_no
+    LDI:8 #0x49, R13
+    LDUB @(R13,R1), R0          // UiHostClient::m_isShown (*(u8*)(ci_this + 0x49) != 0)
+    CMP #0x0, R0
     BEQ icr_no
     LDI:8 #0x01, R4
     RET

@@ -47,7 +47,7 @@ python3 tools/build_filmsim_fw.py write-sd --stage s2-full --sd-root "/Volumes/K
 实机按键操作（8-hook 架构，严格限定在「自定义影像」设置界面 `Screen 0x0113`）：
 - **INFO 主页 / 回放 / LiveView / 其他菜单**：**100% 零影响**——不绘制任何角标、退出时绝不清屏抹黑、回放单按 `ERASE` 删片与 `GREEN` 绿键均 100% 原厂可用。
 - **进入自定义影像设置界面（`FILM` 槽位，`Screen 0x0113`）**：按右键 `►` 或 INFO → 自定义影像。
-  - 状态角标（如 `[HARUBENI]`、`[KATEN]`、`[C.CHROME]`、`[VELVIA50]`、`[KODACH64]`、`[PORTRA]`）**仅**显示在「检查」正上方的纯黑空位（实机 `720×480` 网格 `col=10, row=7`），**仅**在已选模拟胶片（`active_id != 0`）且停留在 `FILM` 槽位（`MUTED` 模式）或非单色槽位（`GLOBAL` 模式）时显示；在 **OVF、LiveView 与视频模式（`-MV`）** 下均完整可用，拨动 OVF「检查」数码预览时随原厂 `onExit`（`0x1070FF2C`）自动退出并隐藏。
+  - 状态角标（如 `[HARUBENI]`、`[KATEN]`、`[C.CHROME]`、`[VELVIA50]`、`[KODACH64]`、`[PORTRA]`）**仅**显示在「检查」正上方的纯黑空位（实机 `720×480` 网格 `col=10, row=7`），**仅**在已选模拟胶片（`active_id != 0`）且停留在 `FILM` 槽位（`MUTED` 模式）或非单色槽位（`GLOBAL` 模式）时显示；在 **OVF、LiveView 与视频模式（`-MV`）** 下反复进出均稳定可用，拨动 OVF「检查」数码预览或半按快门退出时随原厂 `onHide`（`0x1070FE74`）立即清除状态。
   - **`GREEN`（绿键）**：菜单关闭时 100% 保留原厂滑块归零功能。
   - **单按 `🗑️`（`ERASE` 删除键）**：一键呼出/关闭全屏 `720×480` 胶片仓菜单（`Screen 0x0113` 原厂为空操作 NO-OP）。
 - **菜单内操作**：
