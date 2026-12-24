@@ -94,11 +94,17 @@ Both `ml_menu_page0.png` (`ML-K5IIs 1/2 [INFO]`, `>MODEL:541 FR80`) and `ml_menu
    - For section `0` (main FR80), packs current and file BCD versions, masks off the minor byte (`& 0xFFFF00FF`), and performs an unsigned compare `CMP R1, R12; BC fail` — meaning **`file_ver >= cur_ver` (including `1.07 → 1.07` same-version re-flash) is accepted**.
    - Sections `1` (Body CPU) and `4` (Sub-CPU) unconditionally return `1`.
    - Any byte edit requires restoring the big-endian zero word-sum at `0x9FFFEC` (`tools/pentax_fw.py fix`).
-3. **UI-thread safe OSD commit hook point**:
-   - `lcd_dma_set_osd_addr` (`0x1069D482`, register `0x400400C8`) has a single direct caller at **`0x104AF650`** (inside the UI compositor frame-commit function ending at `0x104AF660`), taking the active 8-bpp OSD framebuffer pointer in `R5` (`R9`).
-   - This is the cleanest tear-free hook point on hardware (outside ISRs) to call `filmsim_render_osd(fb_ptr)` right before the DMA address is latched.
-4. **Non-flash RAM write / `KB541.USR` audit**:
+3. **UI-thread safe OSD commit hook point & live pitch register**:
+   - `lcd_dma_set_osd_addr` (`0x1069D482`, register `0x400400C8`) has a single direct caller at **`0x104AF650`** inside `osd_dma_commit` (`0x104AF622..0x104AF660`), taking `(R4=hw_disp, R5=fb_ptr)`.
+   - Replacing only the 4-byte immediate operand at **`0x104AF652`** (`0x1069D482` → `filmsim_osd_commit_hook`) intercepts every UI frame commit cleanly without touching instruction boundaries or ISRs.
+   - Hardware OSD pitch is read via `lcd_dma_get_osd_pitch` (`0x1069D5B8`, `*(u16*)0x400400CC & 0x3FF0`).
+   - Verified real-camera 8-bpp CLUT indices (from `0x10401BCC..0x10401BDA` & `0x100F315E..0x100F3180`): **`0x00`** (transparent), **`0x7F`** (translucent dark OSD bg), **`0x2E`** (dark header bar), **`0xFF`** (crisp white text), **`0x14`** (highlight yellow text).
+4. **Main flasher sector map (`fwup_ram_flasher_main` @ `0x100F32B8`, sector loop `fwup_ram_flash_sectors` @ `0x100F3488`)**:
+   - Explicitly **skips** `0x10002000..0x10003FFF` (factory identity) and `0x10030000..0x100EFFFF` (`R8=0x0A..0x15`, `ADJ` calibration, shutter count, and logs).
+   - Writes `0x10000000`, `0x10004000..0x1000FFFF`, and `0x100F0000..0x100FFFFF` in Bank 0 tail (`0x100F3730..0x100F37EA`): patches MUST leave `0x000000..0x0FFFFF` and `0xA00000..0xAC0000` (Body/Sub-CPU) **100% unmodified** and always flash on a full battery.
+5. **Non-flash RAM write / `KB541.USR` audit**:
    - `ScriptMode_load_script` (`0x1060F700`) allocates its `0x400` and `0x80` line buffers on the heap via `op_new_array` (`0x101F55F0`), not on the stack.
    - `DSP_USR_DAT_WRITE` (`0x10618D80`, string `0x107A0184`) and `PC VENDOR` handlers expose no raw arbitrary-memory `poke` command; `"KB541.USR"` is not stored as a literal string in the FR80 image.
-5. **Virtual Film Magazine hardware readiness**:
-   - `tools/fremu/ml_filmsim_poc.s` (`1,904 B @ 0x107CD800`, state `@ 0x6A017800`) is already compiled with real ROM/SRAM addresses and verified end-to-end inside FrEmulator (`--filmsim-demo`); see [custom-image-and-filmsim.md](custom-image-and-filmsim.md).
+6. **Real-hardware hardened Virtual Film Magazine (`Tracks H1–H5`)**:
+   - `tools/fremu/ml_filmsim_poc.s` (`2,344 B @ 0x107CD800`, SRAM state `@ 0x6A017800`) saves/restores `R0..R3` in `filmsim_ccm_hook`, activates lazily on `GREEN(0x16)+ERASE(0x26)` (leaving Playback single `ERASE` untouched), bypasses hooks on `MENU+Power-ON`, hooks `0x104AF652` with dynamic pitch & CLUT colors, and passes the full native call-chain test in FrEmulator (`--filmsim-demo`).
+   - Packaged safely outside `fw/` by `tools/build_filmsim_fw.py` with byte-diff whitelist, zero-sum checksum, emulator, and SD read-back gates; see [filmsim-hw-test-guide.md](../docs/filmsim-hw-test-guide.md) and [custom-image-and-filmsim.md](custom-image-and-filmsim.md).

@@ -1,0 +1,57 @@
+# K-5 IIs (1.07) 虚拟胶片仓实机 SD 卡分阶段测试手册
+
+[English](filmsim-hw-test-guide.md)
+
+本手册说明如何使用 `tools/build_filmsim_fw.py` 安全地为 PENTAX K-5 IIs (1.07) 构建并分阶段刷写「虚拟胶片仓」测试固件。仓库内 `fw/` 原厂固件全程只读、绝不被修改。
+
+## 刷机安全铁律
+
+1. **必须满电刷机**：每次刷机前确保电池充满，进度条期间严禁关机或拔卡。
+2. **妥善保管 Stage S0 本机备份**：确认 `KB541CPU.BIN`、`KB541DSP.BIN`、`KB541.ADJ`、`KB541CPU.ADJ`、`KB541CAM.LOG` 已完整保存在本地 `backups/`（已被 `.gitignore` 忽略）。
+3. **严禁触碰 Bootloader 与协处理器区**：`tools/build_filmsim_fw.py` 强制校验 `0x000000..0x0FFFFF` 与 `0xA00000..0xAC0000` 为 **0 字节差异**，并强制通过 `pentax_fw.py checksum` 零字和检验。
+4. **刷完立即删除卡根目录 `FWDC218B.BIN`**。
+5. **`MENU + 开机` 一键回退保险**：Stage S2 采用冷启动懒激活及 `MENU + 开机` 直通保护。如遇任何异常，关机后按住 **`MENU`** 开机即可直接进入官方升级界面刷回原厂 `1.07`（`s0-stock`）。
+
+## 三阶段渐进验证流程
+
+### Stage S0 — 零刷机预检与原厂 1.07 回退通道确认
+
+1. 确认已通过 `tools/hw_test.py` 完成 `6a..6d` 全量备份存档。
+2. （建议首次执行一次）写入未修改的原厂 1.07 验证按住 `MENU` 开机可正常进入 `Ver:1.07 -> Ver:1.07` 升级界面：
+   ```bash
+   python3 tools/build_filmsim_fw.py write-sd --stage s0-stock --sd-root "/Volumes/K-5 II s"
+   ```
+
+### Stage S1 — 零代码 18 字节纯数据首刷测试（最低风险）
+
+**仅替换**原厂「淡雅（Muted）」槽位位于 `0x107AE932` 的 18 字节 Q13 风格矩阵及 `0x9FFFEC` 处的 4 字节零字和校验字（全镜像最多 22 字节差异），**0 条指令改动**。
+
+```bash
+python3 tools/build_filmsim_fw.py write-sd --stage s1-data-only --preset KYUSHU --sd-root "/Volumes/K-5 II s"
+```
+
+可选预设（`python3 tools/build_filmsim_fw.py presets` 查看全部）：`HARUBENI`（春紅）、`KATEN`（夏茜）、`KYUSHU`（九秋）、`FUYUNO`（冬野）、`SATOBI`（里び）、`FLAT`、`GOLD`、`CLASSIC CHROME`、`VELVIA 50`、`KODACHROME 64`、`PORTRA 400`。
+
+实机操作：
+1. 满电按住 **`MENU`** 开机确认升级，看到 `COMPLETE` 后关机拔卡并删除 `FWDC218B.BIN`。
+2. 正常开机，在原厂「自定义影像」中切换至 **「淡雅（Muted）」** 拍摄 JPEG / DNG 或开启 Live View，对比「自然 / 鲜明」验证直出色彩。
+
+### Stage S2 — 完整 12 槽交互式「虚拟胶片仓」
+
+Stage S1 实机验证成功后，运行以下命令自动通过模拟器全原生调用链门禁、白名单字节差分、校验和及 SD 卡写后回读校验后写入 SD 卡：
+
+```bash
+python3 tools/build_filmsim_fw.py write-sd --stage s2-full --sd-root "/Volumes/K-5 II s"
+```
+
+实机按键操作：
+- **待机 / 回放**：单按 `ERASE` 删片、单按 `4WD` 闪光灯菜单均 **100% 原生可用**。
+- **呼出胶片仓**：按住 **`GREEN`（绿键）+ 按下 `ERASE`（删除键）**。
+- **菜单内操作**：
+  - `▲` / `▼`（`4WU` / `4WD`）：选择预设（`▼` 键已隔离，不会弹出闪光灯菜单）。
+  - `◄` / `►`（`4WL` / `4WR`）：切换分页（`1/3 4-SEASONS` / `2/3 PENTAX EXT` / `3/3 FILM SIM`）。
+  - `INFO`：切换挂载模式（`MUTED` 宿主槽 / `GLOBAL` 全局覆盖）。
+  - `GREEN`：一键原厂 / 当前胶片 A/B 对比切换。
+  - `OK` / `MENU` / `ERASE`：关闭菜单并透明清除 OSD 面板（`0x00`）。
+  - **半按快门（`SWS`）**：瞬时关闭菜单、清除叠加层并无缝进入测光对焦抓拍。
+- **紧急回退**：关机 → 用原厂 `FWDC218B.BIN`（`s0-stock`）按住 **`MENU`** 开机刷回即可。

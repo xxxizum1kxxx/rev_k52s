@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""Offline K-5 IIs (1.07) FilmSim firmware packager and safe SD-card writer.
+
+Strictly read-only against fw/fwdc218b.bin and fw/fwdc218b_dec.bin:
+  - Refuses to write inside fw/ or overwrite any git-tracked file.
+  - Verifies stock fw/fwdc218b_dec.bin SHA-256 before and after every operation.
+  - Enforces exact byte-diff whitelists (0 diffs in BootROM/recovery 0x000000..0x0FFFFF
+    and Body/Sub-CPU 0xA00000..0xAC0000).
+  - Recomputes 0x9FFFEC zero word-sum compensation and verifies pentax_fw.py checksum.
+  - For s2-full, optionally runs the FrEmulator full native-call-chain check before writing.
+  - For write-sd, writes only <sd_root>/FWDC218B.BIN, removes ._FWDC218B.BIN, and reads back
+    the entire file to verify SHA-256 + container checksum.
+
+Subcommands:
+  build_filmsim_fw.py presets
+  build_filmsim_fw.py build --stage s0-stock|s1-data-only|s2-full --out PATH \
+    [--preset KYUSHU] [--skip-emu]
+  build_filmsim_fw.py write-sd --stage s0-stock|s1-data-only|s2-full --sd-root DIR \
+    [--preset KYUSHU] [--skip-emu]
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import pathlib
+import struct
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import fr80_asm as fasm
+import inspect_custom_image as ici
+import pentax_fw as pfw
+
+STOCK_ENC = ROOT / "fw" / "fwdc218b.bin"
+STOCK_DEC = ROOT / "fw" / "fwdc218b_dec.bin"
+STOCK_DEC_SHA256 = "8379b15c058dfa6cb597ef159b3920c50722c033c7e83a0e8a55a46a91ffecd1"
+
+STUBS_H = ROOT / "notes" / "k5iis_107_stubs.h"
+FILMSIM_ASM = ROOT / "tools" / "fremu" / "ml_filmsim_poc.s"
+BUILD_SH = ROOT / "tools" / "fremu" / "build.sh"
+
+BASE = 0x10000000
+MUTED_MAT_OFF = 0x7AE932
+MUTED_MAT_LEN = 18
+COMP_WORD_OFF = 0x9FFFEC
+COMP_WORD_LEN = 4
+
+CAVE_START = 0x7CD800
+CAVE_END = 0x7CF000
+
+HOOK_KEY_OFF = 0x4B73A2
+HOOK_CCM_OFF = 0x4F04F8
+HOOK_OSD_PTR_OFF = 0x4AF652
+EXPECTED_OSD_PTR = 0x1069D482
+
+PROTECTED_RANGES = (
+    (0x000000, 0x100000, "BootROM/recovery/factory/ADJ"),
+    (0xA00000, 0xAC0000, "Body-CPU/Sub-CPU"),
+)
+
+SD_FW_NAME = "FWDC218B.BIN"
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _verify_stock_files() -> tuple[bytes, bytes]:
+    if not STOCK_ENC.is_file() or not STOCK_DEC.is_file():
+        raise SystemExit(f"Missing stock firmware files under {ROOT / 'fw'}")
+    enc = STOCK_ENC.read_bytes()
+    repo_dec = STOCK_DEC.read_bytes()
+    got = _sha256(repo_dec)
+    if got != STOCK_DEC_SHA256:
+        raise SystemExit(
+            f"Stock fw/fwdc218b_dec.bin SHA-256 mismatch: got {got}, expected {STOCK_DEC_SHA256}"
+        )
+    if len(enc) != pfw.SIZE or len(repo_dec) != pfw.SIZE:
+        raise SystemExit(
+            f"Unexpected firmware container size: enc={len(enc):#x} dec={len(repo_dec):#x}"
+        )
+    # Decode all 3 sections (main, sec2, sub) directly from fw/fwdc218b.bin;
+    # fw/fwdc218b_dec.bin (pfwtool legacy) leaves sub [0xA80000, 0xABFF80) encoded.
+    full_dec = pfw.transform(enc)
+    if not pfw.cmd_checksum(enc):
+        raise SystemExit("Stock fw/fwdc218b.bin failed pentax_fw.py checksum")
+    return enc, full_dec
+
+
+def _check_safe_output_path(out_path: pathlib.Path) -> pathlib.Path:
+    resolved = out_path.resolve()
+    fw_dir = (ROOT / "fw").resolve()
+    if resolved == fw_dir or fw_dir in resolved.parents:
+        raise SystemExit(f"Refusing to write inside protected fw/ directory: {resolved}")
+    if (ROOT / ".git").exists():
+        try:
+            rel = resolved.relative_to(ROOT.resolve())
+        except ValueError:
+            rel = None
+        if rel is not None:
+            r = subprocess.run(
+                ["git", "-C", str(ROOT), "ls-files", "--error-unmatch", str(rel)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+            if r.returncode == 0:
+                raise SystemExit(f"Refusing to overwrite git-tracked file: {rel}")
+    return resolved
+
+
+def get_profile_map() -> dict[str, dict]:
+    return {p["name"].upper(): p for p in ici.FILM_PROFILES}
+
+
+def _jump_stub(target: int) -> bytes:
+    # FR80: LDI:32 #target, R12 (9F 8C xx xx xx xx); JMP @R12 (97 0C)
+    return b"\x9f\x8c" + struct.pack(">I", target) + b"\x97\x0c"
+
+
+def _diff_offsets(stock_dec: bytes, patched_dec: bytes) -> list[int]:
+    if len(stock_dec) != len(patched_dec):
+        raise SystemExit(
+            f"Decoded length mismatch: stock={len(stock_dec):#x} patched={len(patched_dec):#x}"
+        )
+    return [i for i, (a, b) in enumerate(zip(stock_dec, patched_dec, strict=True)) if a != b]
+
+
+def _in_ranges(off: int, ranges: list[tuple[int, int]]) -> bool:
+    return any(lo <= off < hi for lo, hi in ranges)
+
+
+def _fix_main_sum_in_memory(dec: bytearray) -> None:
+    start, end, at = pfw.SUMS["main"]
+    old = struct.unpack_from(">I", dec, at)[0]
+    s = pfw.word_sum(dec, start, end)
+    struct.pack_into(">I", dec, at, (old - s) & pfw.M)
+    if pfw.word_sum(dec, start, end) != 0:
+        raise SystemExit("Internal error: main section word sum did not converge to 0")
+
+
+def _verify_container_checksum(enc: bytes) -> None:
+    if not pfw.cmd_checksum(enc):
+        raise SystemExit("pentax_fw.py checksum gate FAILED")
+
+
+def _verify_whitelist_and_protected(
+    stage: str,
+    stock_dec: bytes,
+    patched_dec: bytes,
+    whitelist: list[tuple[int, int]],
+) -> list[int]:
+    diffs = _diff_offsets(stock_dec, patched_dec)
+    for lo, hi, desc in PROTECTED_RANGES:
+        bad = [o for o in diffs if lo <= o < hi]
+        if bad:
+            raise SystemExit(
+                f"SAFETY GATE FAILED ({stage}): {len(bad)} bytes modified in protected {desc} "
+                f"[{lo:#x}, {hi:#x}), first={bad[0]:#x}"
+            )
+    outside = [o for o in diffs if not _in_ranges(o, whitelist)]
+    if outside:
+        raise SystemExit(
+            f"SAFETY GATE FAILED ({stage}): {len(outside)} bytes modified outside whitelist, "
+            f"first={outside[0]:#x}"
+        )
+    if stage == "s0-stock" and diffs:
+        raise SystemExit(f"SAFETY GATE FAILED (s0-stock): expected 0 diffs, got {len(diffs)}")
+    if stage == "s1-data-only" and len(diffs) > MUTED_MAT_LEN + COMP_WORD_LEN:
+        raise SystemExit(
+            f"SAFETY GATE FAILED (s1-data-only): expected <= 22 byte diffs, got {len(diffs)}"
+        )
+    return diffs
+
+
+def build_stage_bytes(
+    stage: str,
+    preset: str = "KYUSHU",
+    skip_emu: bool = False,
+) -> dict:
+    stock_enc, stock_dec = _verify_stock_files()
+    whitelist: list[tuple[int, int]] = []
+    meta: dict = {"stage": stage}
+
+    if stage == "s0-stock":
+        out_enc = stock_enc
+        whitelist = []
+        meta["preset"] = "STOCK"
+    elif stage == "s1-data-only":
+        profiles = get_profile_map()
+        key = preset.strip().upper()
+        if key not in profiles:
+            raise SystemExit(
+                f"Unknown preset {preset!r}; choose one of: {', '.join(profiles)}"
+            )
+        prof = profiles[key]
+        r_style = prof["r_style"]
+        for row_i in range(3):
+            rsum = sum(r_style[row_i * 3 : row_i * 3 + 3])
+            if rsum != ici.Q13:
+                raise SystemExit(f"Preset {key} row {row_i} sum={rsum} != {ici.Q13}")
+        dec = bytearray(stock_dec)
+        mat_bytes = struct.pack(">9h", *r_style)
+        dec[MUTED_MAT_OFF : MUTED_MAT_OFF + MUTED_MAT_LEN] = mat_bytes
+        _fix_main_sum_in_memory(dec)
+        out_enc = pfw.transform(bytes(dec))
+        whitelist = [
+            (MUTED_MAT_OFF, MUTED_MAT_OFF + MUTED_MAT_LEN),
+            (COMP_WORD_OFF, COMP_WORD_OFF + COMP_WORD_LEN),
+        ]
+        meta["preset"] = prof["name"]
+        meta["r_style"] = list(r_style)
+    elif stage == "s2-full":
+        syms = fasm.load_symbols_from_stubs(STUBS_H)
+        bundle = fasm.assemble(FILMSIM_ASM.read_text(encoding="utf-8"), syms)
+        org = int(bundle["org"], 16)
+        blob = bytes.fromhex(bundle["bytes_hex"])
+        cave_off = org - BASE
+        if cave_off != CAVE_START or cave_off + len(blob) > CAVE_END:
+            raise SystemExit(
+                f"FilmSim blob [{cave_off:#x}, {cave_off + len(blob):#x}) outside cave "
+                f"[{CAVE_START:#x}, {CAVE_END:#x})"
+            )
+        if not all(b == 0xFF for b in stock_dec[cave_off : cave_off + len(blob)]):
+            raise SystemExit("ROM cave slice is not all 0xFF in stock firmware")
+        orig_ptr = struct.unpack_from(">I", stock_dec, HOOK_OSD_PTR_OFF)[0]
+        if orig_ptr != EXPECTED_OSD_PTR:
+            raise SystemExit(
+                f"Unexpected pointer at {BASE + HOOK_OSD_PTR_OFF:#x}: "
+                f"{orig_ptr:#x} != {EXPECTED_OSD_PTR:#x}"
+            )
+        labels = bundle["labels"]
+        key_hook = int(labels["filmsim_key_hook"], 16)
+        ccm_hook = int(labels["filmsim_ccm_hook"], 16)
+        osd_hook = int(labels["filmsim_osd_commit_hook"], 16)
+
+        if not skip_emu:
+            r = subprocess.run(["bash", str(BUILD_SH), "--filmsim-demo"], cwd=str(ROOT), check=False)
+            if r.returncode != 0:
+                raise SystemExit("FrEmulator full native-call-chain gate FAILED")
+
+        dec = bytearray(stock_dec)
+        dec[cave_off : cave_off + len(blob)] = blob
+        dec[HOOK_KEY_OFF : HOOK_KEY_OFF + 8] = _jump_stub(key_hook)
+        dec[HOOK_CCM_OFF : HOOK_CCM_OFF + 8] = _jump_stub(ccm_hook)
+        struct.pack_into(">I", dec, HOOK_OSD_PTR_OFF, osd_hook)
+        _fix_main_sum_in_memory(dec)
+        out_enc = pfw.transform(bytes(dec))
+        whitelist = [
+            (HOOK_KEY_OFF, HOOK_KEY_OFF + 8),
+            (HOOK_CCM_OFF, HOOK_CCM_OFF + 8),
+            (HOOK_OSD_PTR_OFF, HOOK_OSD_PTR_OFF + 4),
+            (cave_off, cave_off + len(blob)),
+            (COMP_WORD_OFF, COMP_WORD_OFF + COMP_WORD_LEN),
+        ]
+        meta["blob_size"] = len(blob)
+        meta["hooks"] = {
+            "key": hex(key_hook),
+            "ccm": hex(ccm_hook),
+            "osd_commit": hex(osd_hook),
+        }
+    else:
+        raise SystemExit(f"Unknown stage {stage!r}")
+
+    # Mandatory round-trip decode + whitelist + checksum gates
+    rt_dec = pfw.transform(out_enc)
+    diffs = _verify_whitelist_and_protected(stage, stock_dec, rt_dec, whitelist)
+    _verify_container_checksum(out_enc)
+
+    # Re-verify stock file untouched
+    _verify_stock_files()
+
+    meta["diff_bytes"] = len(diffs)
+    meta["sha256"] = _sha256(out_enc)
+    meta["bytes"] = out_enc
+    return meta
+
+
+def cmd_presets(_args: argparse.Namespace) -> None:
+    for p in ici.FILM_PROFILES:
+        print(f"{p['id']:02d}  {p['name']:<16}  {p['group']:<11}  r_style={p['r_style']}")
+
+
+def cmd_build(args: argparse.Namespace) -> None:
+    out_path = _check_safe_output_path(pathlib.Path(args.out))
+    res = build_stage_bytes(args.stage, preset=args.preset, skip_emu=args.skip_emu)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(res["bytes"])
+    print(
+        f"BUILT {args.stage} -> {out_path} ({len(res['bytes'])} B, "
+        f"diff={res['diff_bytes']} B, sha256={res['sha256']})"
+    )
+
+
+def cmd_write_sd(args: argparse.Namespace) -> None:
+    sd_root = pathlib.Path(args.sd_root)
+    if not sd_root.is_dir():
+        raise SystemExit(f"SD card root not found: {sd_root}")
+    target = _check_safe_output_path(sd_root / SD_FW_NAME)
+    res = build_stage_bytes(args.stage, preset=args.preset, skip_emu=args.skip_emu)
+    target.write_bytes(res["bytes"])
+    # Clean macOS AppleDouble sidecar if created
+    sidecar = sd_root / f"._{SD_FW_NAME}"
+    if sidecar.exists() or sidecar.is_symlink():
+        sidecar.unlink()
+    # Read-back verification directly from SD card
+    readback = target.read_bytes()
+    rb_sha = _sha256(readback)
+    if rb_sha != res["sha256"]:
+        raise SystemExit(
+            f"SD READ-BACK SHA-256 MISMATCH: wrote {res['sha256']}, read {rb_sha}"
+        )
+    _verify_container_checksum(readback)
+    print(
+        f"WROTE SD {args.stage} -> {target} ({len(readback)} B, "
+        f"diff={res['diff_bytes']} B, sha256={rb_sha}, readback=OK)"
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_pre = sub.add_parser("presets", help="List available Stage S1 film presets")
+    p_pre.set_defaults(func=cmd_presets)
+
+    for name, fn in (("build", cmd_build), ("write-sd", cmd_write_sd)):
+        p = sub.add_parser(name)
+        p.add_argument(
+            "--stage",
+            choices=("s0-stock", "s1-data-only", "s2-full"),
+            required=True,
+        )
+        p.add_argument("--preset", default="KYUSHU")
+        p.add_argument("--skip-emu", action="store_true")
+        if name == "build":
+            p.add_argument("--out", required=True)
+        else:
+            p.add_argument("--sd-root", required=True)
+        p.set_defaults(func=fn)
+
+    args = parser.parse_args(argv)
+    args.func(args)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

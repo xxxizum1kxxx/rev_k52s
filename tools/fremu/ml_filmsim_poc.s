@@ -1,28 +1,40 @@
 // Virtual Film Magazine (12-slot Custom Image / Four-Seasons / Film Sim) for PENTAX K-5 IIs 1.07.
-// Target real-hardware layout:
-//   Code & read-only preset tables : ROM cave 0x107CD800 (inside 204.1 KiB 0xFF cave 0x107CCF7E..0x107FFFF7)
+// Real-hardware hardened build (Tracks H1-H3):
+//   - H1: Full R0..R3 ABI save/restore in filmsim_ccm_hook (0x104F04F8).
+//   - H2: Self-driving input poller inside key_is_pressed (0x104B73A2), lazy cold-boot activation,
+//         GREEN(0x16)+ERASE(0x26) zero-conflict modal chord (single ERASE in Playback untouched!),
+//         and MENU+Power-ON kill-switch so official firmware recovery always bypasses hooks.
+//   - H3: 4-byte OSD DMA commit pointer hook at 0x104AF652 (replaces 0x1069D482 inside 0x104AF622),
+//         dynamic hardware pitch via lcd_dma_get_osd_pitch (0x1069D5B8 -> 0x400400CC),
+//         verified K-5 IIs 8-bpp CLUT indices (0x00/0x7F/0x2E/0xFF/0x14), and transparent box clear.
+//
+// Memory layout:
+//   Code & read-only preset tables : ROM cave 0x107CD800 (inside 204.1 KiB 0xFF run 0x107CCF7E..0x107FFFF7)
 //   Mutable state, desc & line_buf : on-chip SRAM 0x6A017800..0x6A0178FF (zero FW refs > 0x6A017000)
 //
-// In this repository, loaded strictly into Nikon FrEmulator RAM (never modifies fw/* on disk).
-//
 // SRAM state layout @ 0x6A017800 (STATE_BASE):
-//   +0x00 magic      = 0x464C4D31 ("FLM1")
-//   +0x04 menu_open  (0 = standby, 1 = modal menu active)
-//   +0x08 active_id  (0 = NATIVE, 1..11 = film preset index)
-//   +0x0C saved_id   (remembered roll for GREEN A/B compare)
-//   +0x10 page       (0..2)
-//   +0x14 cursor     (0..3 within current page)
-//   +0x18 mount_mode (0 = MUTED carrier slot idx=5, 1 = GLOBAL override)
-//   +0x1C prev_keys  (debounced raw key bitmask)
+//   +0x00 magic        = 0x464C4D31 ("FLM1", zero at cold boot until GREEN+ERASE chord)
+//   +0x04 menu_open    (0 = standby, 1 = modal menu active)
+//   +0x08 active_id    (0 = NATIVE, 1..11 = film preset index)
+//   +0x0C saved_id     (remembered roll for GREEN A/B compare; default 3 = KYUSHU)
+//   +0x10 page         (0..2)
+//   +0x14 cursor       (0..3 within current page)
+//   +0x18 mount_mode   (0 = MUTED carrier slot idx=5, 1 = GLOBAL override)
+//   +0x1C prev_keys    (10-bit debounced raw button bitmask)
+//   +0x20 last_hw_disp (cached R4 passed to lcd_dma_set_osd_addr)
+//   +0x24 last_fb_ptr  (cached R5 passed to lcd_dma_set_osd_addr)
+//   +0x28 in_poll      (re-entrancy guard 0/1)
+//   +0x2C needs_clear  (1 after menu close -> clears rows 0..6 to 0x00 transparent)
+//   +0x30 live_stride  (cached OSD stride >= 640 during render)
 //   +0x40 virtual_ccm_desc (0x2C bytes copied from Muted descriptor 0xC006CBD4)
-//   +0x80 line_buf   (64 bytes scratch buffer for firmware sprintf)
+//   +0x80 line_buf     (64 bytes scratch buffer for firmware sprintf)
 //
 // Film table entry stride = 48 (0x30) bytes:
 //   +0x00 name[20]   (NUL-terminated ASCII, padded)
 //   +0x14 r_style[9] (9 x big-endian signed int16 Q13, row-sum == 8192) = 18 B
 //   +0x26 mode_id    (u16)
 //   +0x28 group_id   (u16: 0=4-SEASONS, 1=PENTAX EXT, 2=FILM SIM)
-//   +0x2A pad        (u16) + 4B = 0x30 total -> let's keep exact: 20 + 18 + 2 + 2 + 6 = 48 (0x30)
+//   +0x2A pad[6]     (3 x u16) -> 48 (0x30) bytes total
 
 .org 0x107CD800
 
@@ -37,10 +49,11 @@ orig_key_is_pressed:
     JMP @R12
 
 // ---------------- HOOK 1: key_is_pressed (0x104B73A2) ----------------
-// Modal key swallowing & instant shutter escape:
-//   - If SWS (0x00) or SWR (0x01) pressed while menu_open==1 -> auto-close menu & pass through 1.
-//   - While menu_open==0: ERASE (0x26) is swallowed only if transitioning to open; all others pass through.
-//   - While menu_open==1: swallow navigation/menu keys (return 0 so Down never opens Flash!).
+// Self-driving modal key hook with lazy cold-boot activation & MENU+Power-ON kill-switch:
+//   - Re-entrancy guard via in_poll (STATE_BASE + 0x28).
+//   - If magic != "FLM1": check MENU(0x07) kill-switch first; activate ONLY on GREEN(0x16)+ERASE(0x26).
+//   - Single ERASE(0x26) in Playback/QuickView and single 4WD(0x12) in Standby pass through untouched.
+//   - While menu_open==1: swallow UI/nav keys (return 0 so Down never opens Flash!) and escape on SWS/SWR.
 filmsim_key_hook:
     ST RP, @-R15
     STM1 (R8,R9,R10)
@@ -48,13 +61,102 @@ filmsim_key_hook:
     MOV R5, R9                  // R9 = key_code
     LDI:32 #0x6A017800, R10     // R10 = STATE_BASE
 
-    // Verify magic
+    // Re-entrancy guard
+    LDI:8 #0x28, R13
+    LD @(R13,R10), R0
+    CMP #0x0, R0
+    BEQ kh_not_reent
+    LDI:32 #kh_passthrough, R12
+    JMP @R12
+
+kh_not_reent:
+    // Verify magic ("FLM1" = 0x464C4D31)
     LD @R10, R0
     LDI:32 #0x464C4D31, R1
     CMP R1, R0
-    BNE kh_passthrough
+    BEQ kh_active
 
-    // Call raw key_is_pressed(key_obj, key_code)
+    // --- Cold-boot / Lazy Activation Path (magic != "FLM1") ---
+    LDI:8 #0x01, R0
+    LDI:8 #0x28, R13
+    ST R0, @(R13,R10)           // in_poll = 1
+
+    // Kill-switch: if MENU (0x07) is held (e.g. MENU + Power-ON updater), never activate
+    MOV R8, R4
+    LDI:8 #0x07, R5
+    CALL orig_key_is_pressed
+    CMP #0x0, R4
+    BNE kh_lazy_bail
+
+    // Activation chord: GREEN (0x16) held AND ERASE (0x26) held
+    MOV R8, R4
+    LDI:8 #0x16, R5
+    CALL orig_key_is_pressed
+    CMP #0x0, R4
+    BEQ kh_lazy_bail
+
+    MOV R8, R4
+    LDI:8 #0x26, R5
+    CALL orig_key_is_pressed
+    CMP #0x0, R4
+    BEQ kh_lazy_bail
+
+    // Initialize SRAM state (preserve +0x20 last_hw_disp & +0x24 last_fb_ptr!)
+    LDI:32 #0x464C4D31, R0
+    ST R0, @R10                 // magic = "FLM1"
+    LDI:8 #0x01, R0
+    LDI:8 #0x04, R13
+    ST R0, @(R13,R10)           // menu_open = 1
+    LDI:8 #0x00, R0
+    LDI:8 #0x08, R13
+    ST R0, @(R13,R10)           // active_id = 0 (NATIVE)
+    LDI:8 #0x03, R0
+    LDI:8 #0x0C, R13
+    ST R0, @(R13,R10)           // saved_id = 3 (KYUSHU for instant GREEN A/B)
+    LDI:8 #0x00, R0
+    LDI:8 #0x10, R13
+    ST R0, @(R13,R10)           // page = 0
+    LDI:8 #0x14, R13
+    ST R0, @(R13,R10)           // cursor = 0
+    LDI:8 #0x18, R13
+    ST R0, @(R13,R10)           // mount_mode = 0 (MUTED carrier slot)
+    LDI:20 #0x00201, R0         // prev_keys = ERASE(bit0) | GREEN(bit9)
+    LDI:8 #0x1C, R13
+    ST R0, @(R13,R10)
+    LDI:8 #0x00, R0
+    LDI:8 #0x2C, R13
+    ST R0, @(R13,R10)           // needs_clear = 0
+
+    // Immediately redraw live OSD if fb_ptr has been captured
+    LDI:32 #filmsim_refresh_live_osd, R12
+    CALL @R12
+
+    LDI:8 #0x00, R0
+    LDI:8 #0x28, R13
+    ST R0, @(R13,R10)           // in_poll = 0
+    LDI:32 #kh_check_swallow, R12
+    JMP @R12
+
+kh_lazy_bail:
+    LDI:8 #0x00, R0
+    LDI:8 #0x28, R13
+    ST R0, @(R13,R10)           // in_poll = 0
+    LDI:32 #kh_passthrough, R12
+    JMP @R12
+
+kh_active:
+    // Drive rising-edge state machine directly from firmware UI key polling
+    LDI:8 #0x01, R0
+    LDI:8 #0x28, R13
+    ST R0, @(R13,R10)           // in_poll = 1
+    MOV R8, R4
+    LDI:32 #filmsim_poll_input, R12
+    CALL @R12
+    LDI:8 #0x00, R0
+    LDI:8 #0x28, R13
+    ST R0, @(R13,R10)           // in_poll = 0
+
+    // Read raw pressed state of the queried key_code
     MOV R8, R4
     MOV R9, R5
     CALL orig_key_is_pressed
@@ -66,7 +168,7 @@ filmsim_key_hook:
     CMP #0x0, R1
     BEQ kh_closed
 
-    // menu_open == 1: shutter escape on SWS (0x00) or SWR (0x01)
+    // menu_open == 1: instant shutter escape on SWS (0x00) or SWR (0x01)
     CMP #0x00, R9
     BEQ kh_shutter
     CMP #0x01, R9
@@ -76,10 +178,15 @@ filmsim_key_hook:
 kh_shutter:
     CMP #0x0, R0
     BEQ kh_ret_raw
-    // Close menu immediately on shutter press and pass through 1!
+    // Close menu immediately, mark transparent clear, refresh live OSD, pass through 1
     LDI:8 #0x00, R2
     LDI:8 #0x04, R13
-    ST R2, @(R13,R10)
+    ST R2, @(R13,R10)           // menu_open = 0
+    LDI:8 #0x01, R2
+    LDI:8 #0x2C, R13
+    ST R2, @(R13,R10)           // needs_clear = 1
+    LDI:32 #filmsim_refresh_live_osd, R12
+    CALL @R12
     LDI:8 #0x01, R4
     BRA kh_done
 
@@ -118,15 +225,23 @@ kh_check_swallow:
     BRA kh_ret_raw
 
 kh_closed:
-    // When menu is closed, pass through every key (including 4WD Down!) unchanged.
-    BRA kh_ret_raw
-
-kh_swallow:
-    LDI:8 #0x00, R4
-    BRA kh_done
+    // Prevent leaking ERASE if GREEN is still held right after closing via chord
+    LDI:8 #0x26, R12
+    CMP R12, R9
+    BNE kh_ret_raw
+    LDI:8 #0x1C, R13
+    LD @(R13,R10), R1           // prev_keys
+    LDI:20 #0x00200, R12        // GREEN bit (bit 9)
+    AND R12, R1
+    CMP #0x0, R1
+    BNE kh_swallow
 
 kh_ret_raw:
     MOV R0, R4
+    BRA kh_done
+
+kh_swallow:
+    LDI:8 #0x00, R4
     BRA kh_done
 
 kh_passthrough:
@@ -140,10 +255,15 @@ kh_done:
     RET
 
 // ---------------- HOOK 2: custom_image_get_ccm_desc (0x104F04F8) ----------------
+// Track H1: preserves R0..R3 (stock leaf only clobbers R4/R12/R13) and never alters R5.
 // Returns virtual SRAM descriptor (0x6A017840) when active_id != 0 AND
 // (mount_mode == GLOBAL || mode_idx == 5 [Muted carrier slot]).
-// Otherwise replays the original 0x104F04F8 jump-table logic cleanly.
 filmsim_ccm_hook:
+    ST R0, @-R15
+    ST R1, @-R15
+    ST R2, @-R15
+    ST R3, @-R15
+
     LDI:32 #0x6A017800, R0
     LD @R0, R12
     LDI:32 #0x464C4D31, R1
@@ -189,16 +309,25 @@ ccm_patch_ptrs:
     MOV R1, R2
     LSL #5, R1                  // active_id * 32
     LSL #4, R2                  // active_id * 16
-    ADDN R2, R1                 // active_id * 48 (no flags needed)
+    ADDN R2, R1                 // active_id * 48
     LDI:32 #film_table, R12
     ADDN R1, R12
     LDI:8 #0x14, R13            // offset to r_style[9]
     ADDN R13, R12
     LDI:8 #0x04, R13
     ST R12, @(R13,R4)           // virtual_ccm_desc->r_style = &entry.r_style
+
+    LD @R15+, R3
+    LD @R15+, R2
+    LD @R15+, R1
+    LD @R15+, R0
     RET
 
 ccm_orig:
+    LD @R15+, R3
+    LD @R15+, R2
+    LD @R15+, R1
+    LD @R15+, R0
     // Replay original 0x104F04F8: CMP #0x9,R5; BNC 0x104F0548; LDI:32 #0x10789160,R13; JMP 0x104F0502
     CMP #0x9, R5
     BNC ccm_orig_nat
@@ -209,38 +338,138 @@ ccm_orig_nat:
     LDI:32 #0x104F0548, R12
     JMP @R12
 
+// ---------------- HOOK 3: filmsim_osd_commit_hook (4-byte ptr @ 0x104AF652) ----------------
+// Replaces the LDI:32 immediate operand 0x1069D482 inside osd_dma_commit (0x104AF622).
+// Entry: R4 = hw_disp, R5 = fb_ptr.
+// Captures live (hw_disp, fb_ptr), renders overlay or clears transparent box, then tail-jumps to 0x1069D482.
+filmsim_osd_commit_hook:
+    ST RP, @-R15
+    STM1 (R8,R9,R10)
+    MOV R4, R8                  // R8 = hw_disp
+    MOV R5, R9                  // R9 = fb_ptr
+    LDI:32 #0x6A017800, R10     // R10 = STATE_BASE
+
+    // Always capture live OSD DMA handles for static-screen refreshes
+    LDI:8 #0x20, R13
+    ST R8, @(R13,R10)           // last_hw_disp
+    LDI:8 #0x24, R13
+    ST R9, @(R13,R10)           // last_fb_ptr
+
+    // Fast-path when not activated yet
+    LD @R10, R0
+    LDI:32 #0x464C4D31, R1
+    CMP R1, R0
+    BNE oc_commit
+
+    // If fb_ptr == 0, never write memory
+    CMP #0x0, R9
+    BEQ oc_commit
+
+    // menu_open == 1 -> render full modal menu
+    LDI:8 #0x04, R13
+    LD @(R13,R10), R0
+    CMP #0x0, R0
+    BEQ oc_chk_clear
+    MOV R9, R4
+    LDI:32 #filmsim_render_osd, R12
+    CALL @R12
+    BRA oc_commit
+
+oc_chk_clear:
+    // needs_clear == 1 -> wipe rows 0..6 back to 0x00 (transparent)
+    LDI:8 #0x2C, R13
+    LD @(R13,R10), R0
+    CMP #0x0, R0
+    BEQ oc_chk_badge
+    LDI:8 #0x00, R0
+    ST R0, @(R13,R10)           // needs_clear = 0
+    MOV R9, R4
+    LDI:32 #filmsim_clear_osd_box, R12
+    CALL @R12
+
+oc_chk_badge:
+    // If active_id != 0, draw compact standby badge
+    LDI:8 #0x08, R13
+    LD @(R13,R10), R0
+    CMP #0x0, R0
+    BEQ oc_commit
+    MOV R9, R4
+    LDI:32 #filmsim_render_osd, R12
+    CALL @R12
+
+oc_commit:
+    MOV R8, R4                  // restore R4 = hw_disp
+    MOV R9, R5                  // restore R5 = fb_ptr
+    LDM1 (R8,R9,R10)
+    LD @R15+, RP
+    LDI:32 #lcd_dma_set_osd_addr, R12
+    JMP @R12
+
+// Helper: refresh live OSD immediately if last_fb_ptr != 0
+filmsim_refresh_live_osd:
+    ST RP, @-R15
+    LDI:32 #0x6A017800, R1
+    LDI:8 #0x24, R13
+    LD @(R13,R1), R5            // last_fb_ptr
+    CMP #0x0, R5
+    BEQ rlo_done
+    LDI:8 #0x20, R13
+    LD @(R13,R1), R4            // last_hw_disp
+    LDI:32 #filmsim_osd_commit_hook, R12
+    CALL @R12
+rlo_done:
+    LD @R15+, RP
+    RET
+
+// Helper: query live OSD stride from lcd_dma_get_osd_pitch (0x1069D5B8 -> 0x400400CC).
+// Falls back to 640 if hardware pitch reads < 640 (e.g. uninitialized emulator MMIO).
+get_live_osd_stride:
+    ST RP, @-R15
+    LDI:32 #lcd_dma_get_osd_pitch, R12
+    CALL @R12
+    LDI:20 #0x00280, R12        // 640
+    CMP R12, R4
+    BGE glos_ok
+    MOV R12, R4
+glos_ok:
+    LD @R15+, RP
+    RET
+
+// Helper: clear rows 0..6 (336 lines x 640 B = 160 words/line) to 0x00 (transparent)
+filmsim_clear_osd_box:
+    ST RP, @-R15
+    STM1 (R8,R9)
+    MOV R4, R8                  // R8 = fb_ptr
+    CALL get_live_osd_stride
+    MOV R4, R9                  // R9 = live stride
+    LDI:8 #0x00, R0             // transparent pixel byte (x4)
+    LDI:20 #0x00150, R3         // 336 scanlines (7 * 48)
+clb_row:
+    LDI:20 #0x000A0, R12        // 160 words (640 bytes)
+    LDI:8 #0x00, R13
+clb_col:
+    ST R0, @(R13,R8)
+    ADDN #4, R13
+    ADDN2 #-1, R12
+    CMP #0x0, R12
+    BNE clb_col
+    ADDN R9, R8                 // next scanline using live stride
+    ADDN2 #-1, R3
+    CMP #0x0, R3
+    BNE clb_row
+    LDM1 (R8,R9)
+    LD @R15+, RP
+    RET
+
 // ---------------- Input Poller: filmsim_poll_input(R4 = key_obj) ----------------
 // Samples raw buttons via orig_key_is_pressed, computes rising edges against prev_keys,
-// and drives the modal state machine cleanly without leaking navigation keys.
+// and drives the modal state machine with GREEN+ERASE chord activation and live redraw.
 filmsim_poll_input:
     ST RP, @-R15
     STM1 (R8,R9,R10,R11)
     MOV R4, R8                  // R8 = key_obj
     LDI:32 #0x6A017800, R9      // R9 = STATE_BASE
 
-    // Initialize state magic if needed
-    LD @R9, R0
-    LDI:32 #0x464C4D31, R1
-    CMP R1, R0
-    BEQ pi_ready
-    ST R1, @R9
-    LDI:8 #0x00, R0
-    LDI:8 #0x04, R13
-    ST R0, @(R13,R9)
-    LDI:8 #0x08, R13
-    ST R0, @(R13,R9)
-    LDI:8 #0x0C, R13
-    ST R0, @(R13,R9)
-    LDI:8 #0x10, R13
-    ST R0, @(R13,R9)
-    LDI:8 #0x14, R13
-    ST R0, @(R13,R9)
-    LDI:8 #0x18, R13
-    ST R0, @(R13,R9)
-    LDI:8 #0x1C, R13
-    ST R0, @(R13,R9)
-
-pi_ready:
     // Build current raw bitmask in R10:
     //   bit 0: ERASE(0x26), bit 1: SWS(0x00), bit 2: 4WU(0x11), bit 3: 4WD(0x12),
     //   bit 4: 4WL(0x14),   bit 5: 4WR(0x13), bit 6: OK(0x06),  bit 7: MENU(0x07),
@@ -286,52 +515,65 @@ pi_ready:
     AND R10, R0
     MOV R0, R11                 // R11 = rising edge mask
 
-    // bit 1: SWS instant shutter escape (always closes menu)
-    MOV R11, R0
-    LDI:8 #0x02, R1
+    // Fast exit when no new rising edge
+    CMP #0x0, R11
+    BNE pi_has_edge
+    LDI:32 #pi_exit, R12
+    JMP @R12
+
+pi_has_edge:
+    // Check menu_open (STATE_BASE + 0x04)
+    LDI:8 #0x04, R13
+    LD @(R13,R9), R0
+    CMP #0x0, R0
+    BNE pi_menu_open
+
+    // --- menu_open == 0: re-open ONLY on GREEN held + ERASE rising + MENU not held ---
+    MOV R10, R0
+    LDI:8 #0x80, R1             // MENU bit (bit 7)
     AND R1, R0
     CMP #0x0, R0
-    BEQ pi_chk_erase
+    BNE pi_closed_exit
+    MOV R10, R0
+    LDI:20 #0x00200, R1         // GREEN held (bit 9)
+    AND R1, R0
+    CMP #0x0, R0
+    BEQ pi_closed_exit
+    MOV R11, R0
+    LDI:8 #0x01, R1             // ERASE rising (bit 0)
+    AND R1, R0
+    CMP #0x0, R0
+    BEQ pi_closed_exit
+
+    // Open modal menu
+    LDI:8 #0x01, R0
+    LDI:8 #0x04, R13
+    ST R0, @(R13,R9)            // menu_open = 1
     LDI:8 #0x00, R0
-    LDI:8 #0x04, R13
-    ST R0, @(R13,R9)
+    LDI:8 #0x2C, R13
+    ST R0, @(R13,R9)            // needs_clear = 0
+    LDI:32 #pi_redraw_exit, R12
+    JMP @R12
+
+pi_closed_exit:
     LDI:32 #pi_exit, R12
     JMP @R12
 
-pi_chk_erase:
-    // bit 0: ERASE toggles menu_open
+pi_menu_open:
+    // --- menu_open == 1 ---
+    // bit 1 (SWS), bit 0 (ERASE), bit 6 (OK), bit 7 (MENU) close menu & clear box
     MOV R11, R0
-    LDI:8 #0x01, R1
-    AND R1, R0
-    CMP #0x0, R0
-    BEQ pi_chk_open
-    LDI:8 #0x04, R13
-    LD @(R13,R9), R0
-    LDI:8 #0x01, R1
-    EOR R1, R0
-    ST R0, @(R13,R9)
-    LDI:32 #pi_exit, R12
-    JMP @R12
-
-pi_chk_open:
-    LDI:8 #0x04, R13
-    LD @(R13,R9), R0
-    CMP #0x0, R0
-    BNE pi_menu_keys
-    LDI:32 #pi_exit, R12
-    JMP @R12
-
-pi_menu_keys:
-    // bit 6/7: OK or MENU closes menu
-    MOV R11, R0
-    LDI:8 #0xC0, R1
+    LDI:8 #0xC3, R1             // 0x80 | 0x40 | 0x02 | 0x01
     AND R1, R0
     CMP #0x0, R0
     BEQ pi_chk_info
     LDI:8 #0x00, R0
     LDI:8 #0x04, R13
-    ST R0, @(R13,R9)
-    LDI:32 #pi_exit, R12
+    ST R0, @(R13,R9)            // menu_open = 0
+    LDI:8 #0x01, R0
+    LDI:8 #0x2C, R13
+    ST R0, @(R13,R9)            // needs_clear = 1
+    LDI:32 #pi_redraw_exit, R12
     JMP @R12
 
 pi_chk_info:
@@ -346,7 +588,8 @@ pi_chk_info:
     LDI:8 #0x01, R1
     EOR R1, R0
     ST R0, @(R13,R9)
-    BRA pi_exit
+    LDI:32 #pi_redraw_exit, R12
+    JMP @R12
 
 pi_chk_green:
     // bit 9 (0x200): GREEN toggles A/B compare with NATIVE (0)
@@ -364,7 +607,8 @@ pi_chk_green:
     LDI:8 #0x00, R0
     LDI:8 #0x08, R13
     ST R0, @(R13,R9)            // active_id = 0
-    BRA pi_exit
+    LDI:32 #pi_redraw_exit, R12
+    JMP @R12
 pi_ab_restore:
     LDI:8 #0x0C, R13
     LD @(R13,R9), R0            // saved_id
@@ -445,7 +689,7 @@ pi_set_page:
     LSL #2, R0                  // active_id = page * 4
     LDI:8 #0x08, R13
     ST R0, @(R13,R9)
-    BRA pi_exit
+    BRA pi_redraw_exit
 
 pi_store_id:
     LDI:8 #0x08, R13
@@ -462,6 +706,10 @@ pi_sync_pos:
     AND R2, R1
     LDI:8 #0x14, R13
     ST R1, @(R13,R9)
+
+pi_redraw_exit:
+    LDI:32 #filmsim_refresh_live_osd, R12
+    CALL @R12
 
 pi_exit:
     LDM1 (R8,R9,R10,R11)
@@ -491,18 +739,21 @@ pi_bit_ret:
     RET
 
 // ---------------- OSD Renderer: filmsim_render_osd(R4 = fb_ptr) ----------------
-// Uses real firmware sprintf (0x106EEA1A) and osd_draw_string (0x1048354A).
-// Layout (640x480, 24x48 cells -> rows 0..6 used; y=356..464 left clean for RGB swatch bar):
-//   Row 0: "FILMSIM %d/3 [%s]" (bg=2 title blue)
-//   Row 1: "MNT:%-6s ACT:%s"   (bg=0 slate)
-//   Row 2..5: 4 film entries for current page (cursor row bg=3 amber)
-//   Row 6: "UD:SEL LR:PG INF:MNT GR:0"
+// Uses real firmware sprintf (0x106EEA1A), osd_draw_string (0x1048354A),
+// live pitch (0x1069D5B8 -> 0x400400CC), and real K-5 IIs 8-bpp CLUT indices:
+//   0x00 = transparent, 0x7F = translucent dark OSD bg, 0x2E = dark title bar,
+//   0xFF = crisp white text, 0x14 = highlight yellow text.
 filmsim_render_osd:
     ST RP, @-R15
     STM1 (R8,R9,R10,R11)
     ADDSP #-0x018
     MOV R4, R8                  // R8 = fb_ptr
     LDI:32 #0x6A017800, R9      // R9 = STATE_BASE
+
+    // Cache live OSD stride once per frame at STATE_BASE + 0x30
+    CALL get_live_osd_stride
+    LDI:8 #0x30, R13
+    ST R4, @(R13,R9)
 
     // Check menu_open
     LDI:8 #0x04, R13
@@ -524,15 +775,15 @@ filmsim_render_osd:
     LDI:32 #0x6A017880, R5
     LDI:8 #0x00, R6
     LDI:8 #0x00, R7
-    LDI:8 #0x01, R0
-    LDI:8 #0x02, R1
+    LDI:8 #0x14, R0             // yellow fg
+    LDI:8 #0x7F, R1             // translucent dark bg
     CALL ro_draw_str
 ro_done_jmp:
     LDI:32 #ro_exit, R12
     JMP @R12
 
 ro_draw_menu:
-    // Row 0: Title "FILMSIM %d/3 [%s]"
+    // Row 0: Title "FILMSIM %d/3 [%s]" (fg=0x14 yellow, bg=0x2E dark header)
     LDI:8 #0x10, R13
     LD @(R13,R9), R10           // R10 = page (0..2)
     MOV R10, R6
@@ -549,11 +800,11 @@ ro_draw_menu:
     LDI:32 #0x6A017880, R5
     LDI:8 #0x00, R6
     LDI:8 #0x00, R7
-    LDI:8 #0x01, R0
-    LDI:8 #0x02, R1
+    LDI:8 #0x14, R0             // yellow fg
+    LDI:8 #0x2E, R1             // dark header bg
     CALL ro_draw_str
 
-    // Row 1: Status "MNT:%-6s ACT:%s"
+    // Row 1: Status "%-6s > %-14.14s" (fg=0xFF white, bg=0x7F dark OSD)
     LDI:8 #0x18, R13
     LD @(R13,R9), R0            // mount_mode
     CMP #0x0, R0
@@ -574,8 +825,8 @@ ro_mnt_ok:
     LDI:32 #0x6A017880, R5
     LDI:8 #0x00, R6
     LDI:8 #0x01, R7
-    LDI:8 #0x01, R0
-    LDI:8 #0x00, R1
+    LDI:8 #0xFF, R0             // white fg
+    LDI:8 #0x7F, R1             // translucent dark bg
     CALL ro_draw_str
 
     // Rows 2..5: 4 items for current page
@@ -584,7 +835,7 @@ ro_item_lp:
     MOV R10, R4
     LSL #2, R4
     ADDN R11, R4                // id = page * 4 + i
-    MOV R4, R6                  // arg2 = id
+    MOV R4, R6                  // id
     LDI:8 #0x14, R13
     LD @(R13,R9), R0            // cursor
     CMP R11, R0
@@ -603,16 +854,13 @@ ro_chk_act:
 ro_act_star:
     LDI:8 #0x2A, R2             // '*'
 ro_fmt_item:
-    // Save prefix (R5) and star (R2), resolve name ptr (in R4 -> R7)
     MOV R5, R0                  // save prefix
     MOV R2, R1                  // save star
     MOV R6, R4                  // id
     CALL entry_name_ptr
-    MOV R4, R7                  // arg3 = name ptr
+    MOV R4, R7                  // name ptr
     LDI:32 #0x6A017880, R4      // dst
     LDI:32 #fmt_item, R5        // "%c%02d %-14s %c"
-    // sprintf stack arg at R15+0x00 = star char (u32), register args: R4=dst, R5=fmt, R6=prefix, R7=id
-    // Wait: FR80 ABI passes args 0..3 in R4..R7, arg 4 on R15+0x00, arg 5 on R15+0x04!
     ST R7, @R15                 // arg 4 = name ptr
     ST R1, @(R15,0x04)          // arg 5 = star char
     MOV R6, R7                  // arg 3 = id
@@ -627,25 +875,25 @@ ro_fmt_item:
     LDI:8 #0x14, R13
     LD @(R13,R9), R0
     CMP R11, R0
-    BNE ro_row_bg0
-    LDI:8 #0x01, R0
-    LDI:8 #0x03, R1             // amber cursor highlight
+    BNE ro_row_norm
+    LDI:8 #0x14, R0             // yellow highlight fg
+    LDI:8 #0x7F, R1             // translucent dark bg
     BRA ro_row_go
-ro_row_bg0:
-    LDI:8 #0x01, R0
-    LDI:8 #0x00, R1
+ro_row_norm:
+    LDI:8 #0xFF, R0             // white fg
+    LDI:8 #0x7F, R1             // translucent dark bg
 ro_row_go:
     CALL ro_draw_str
     ADDN #1, R11
     CMP #0x04, R11
     BNE ro_item_lp
 
-    // Row 6: Footer hint
+    // Row 6: Footer hint (fg=0xFF white, bg=0x7F dark OSD)
     LDI:32 #str_footer, R5
     LDI:8 #0x00, R6
     LDI:8 #0x06, R7
-    LDI:8 #0x01, R0
-    LDI:8 #0x00, R1
+    LDI:8 #0xFF, R0
+    LDI:8 #0x7F, R1
     CALL ro_draw_str
 
 ro_exit:
@@ -666,12 +914,13 @@ entry_name_ptr:
     RET
 
 // Helper: calls firmware osd_draw_string(ctx=0xC004CF2C, str=R5, x=R6, y=R7)
-// Uses R8=fb_ptr, fg=R0, bg=R1.
+// Uses R8=fb_ptr, R9=STATE_BASE (live_stride at +0x30), fg=R0, bg=R1.
 ro_draw_str:
     ST RP, @-R15
     ADDSP #-0x018
     ST R8, @R15
-    LDI:20 #0x00280, R2         // stride = 640
+    LDI:8 #0x30, R13
+    LD @(R13,R9), R2            // live_stride (>= 640)
     LDI:8 #0x06, R13
     STH R2, @(R13,R15)
     LDI:20 #0x01E0, R2          // height = 480
@@ -698,7 +947,7 @@ pg_t2: .asciz "FILM SIM"
 page_titles:
     .word pg_t0, pg_t1, pg_t2
 
-fmt_title:  .asciz "FILMSIM %d/3 [%s]"
+fmt_title:  .asciz "FILMSIM %d/3 [%-10s]"
 fmt_status: .asciz "%-6s > %-14.14s"
 fmt_item:   .asciz "%c%02d %-14s %c"
 fmt_badge:  .asciz "[FILM:%s]"

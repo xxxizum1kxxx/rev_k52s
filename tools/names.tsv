@@ -586,3 +586,10 @@
 1069d494	lcd_dma_get_osd_addr
 100f0f3c	boot_recovery_read_sd
 101f7280	fwup_version_check
+100f32b8	fwup_ram_flasher_main
+100f3488	fwup_ram_flash_sectors
+10401ab8	ui_osd_draw_str
+104af622	osd_dma_commit
+10596bf0	input_poll_key_ui
+1069d5a8	lcd_dma_set_osd_pitch
+1069d5b8	lcd_dma_get_osd_pitch

@@ -94,11 +94,17 @@ PASS: symbolic FR80 ML OSD menu responded to key_is_pressed and rendered both pa
    - 主段（section `0`）拼接当前与目标 BCD 版本号并掩掉末字节（`& 0xFFFF00FF`）做无符号比较 `CMP R1, R12; BC fail` —— **因此 `file_ver >= cur_ver`（含 `1.07 → 1.07` 同版本重刷）会被放行**。
    - 机身段（`1`）与副核段（`4`）恒返回 `1`。
    - 任何字节修改后必须通过 `tools/pentax_fw.py fix` 补平 `0x9FFFEC` 大端零字和。
-3. **UI 线程无撕裂 OSD 刷新挂钩点**：
-   - `lcd_dma_set_osd_addr`（`0x1069D482`，寄存器 `0x400400C8`）全固件仅有一处直接调用点 **`0x104AF650`**（位于 UI 合成帧提交函数末尾 `0x104AF660`），传入 `R5`（`R9`）即为即将锁存的 8-bpp OSD 帧缓冲地址。
-   - 该位置运行于 UI 线程而非中断上下文，是实机挂接 `filmsim_render_osd(fb_ptr)` 的最佳无闪烁点。
-4. **免刷机写内存 / `KB541.USR` 审计结论**：
+3. **UI 线程无撕裂 OSD 刷新挂钩点与硬件行宽寄存器**：
+   - `lcd_dma_set_osd_addr`（`0x1069D482`，寄存器 `0x400400C8`）全固件仅有一处直接调用点 **`0x104AF650`**，位于 `osd_dma_commit`（`0x104AF622..0x104AF660`）末尾，入参 `(R4=hw_disp, R5=fb_ptr)`。
+   - 仅替换 **`0x104AF652`** 处的 4 字节立即数操作数（`0x1069D482` → `filmsim_osd_commit_hook`），无需破坏任何指令边界或进入中断上下文。
+   - 硬件 OSD 行宽通过 `lcd_dma_get_osd_pitch`（`0x1069D5B8`，`*(u16*)0x400400CC & 0x3FF0`）动态读取。
+   - 实机已核验 8-bpp CLUT 色号（源自 `0x10401BCC..0x10401BDA` 与 `0x100F315E..0x100F3180`）：**`0x00`**（全透明）、**`0x7F`**（半透暗色 OSD 底）、**`0x2E`**（深色标题栏）、**`0xFF`**（纯白字）、**`0x14`**（高亮黄字）。
+4. **常规刷机扇区映射表（`fwup_ram_flasher_main` @ `0x100F32B8`，循环 `fwup_ram_flash_sectors` @ `0x100F3488`）**：
+   - 显式**跳过** `0x10002000..0x10003FFF`（机身出厂标识）及 `0x10030000..0x100EFFFF`（`R8=0x0A..0x15`，机身 `ADJ` 校准参数、快门计数与日志区）。
+   - 仅在 Bank 0 末尾（`0x100F3730..0x100F37EA`）按包内数据擦写 `0x10000000`、`0x10004000..0x1000FFFF`、`0x100F0000..0x100FFFFF`：补丁**严禁修改 `0x000000..0x0FFFFF` 与 `0xA00000..0xAC0000`（机身/副核）任何字节**，且必须满电刷机。
+5. **免刷机写内存 / `KB541.USR` 审计结论**：
    - `ScriptMode_load_script`（`0x1060F700`）中的 `0x400` 与 `0x80` 缓冲实为 `op_new_array`（`0x101F55F0`）堆分配，非栈溢出入口。
    - `DSP_USR_DAT_WRITE`（`0x10618D80`，字符串 `0x107A0184`）及 `PC VENDOR` 未提供任意内存 `poke` 接口，且固件内无 `"KB541.USR"` 明文字面量。
-5. **虚拟胶卷仓实机化就绪度**：
-   - `tools/fremu/ml_filmsim_poc.s`（`1,904 B @ 0x107CD800`，状态 `@ 0x6A017800`）已按实机 ROM/SRAM 规范完成并在 FrEmulator 全量通过端到端验证（`--filmsim-demo`）；详见 [custom-image-and-filmsim.zh-CN.md](custom-image-and-filmsim.zh-CN.md)。
+6. **虚拟胶卷仓实机化加固（Tracks H1–H5）**：
+   - `tools/fremu/ml_filmsim_poc.s`（`2,344 B @ 0x107CD800`，SRAM 状态 `@ 0x6A017800`）已在 `filmsim_ccm_hook` 完整保护 `R0..R3`、改为冷启动懒激活 + `GREEN(0x16)+ERASE(0x26)` 双键呼出（回放单按 `ERASE` 零影响）、加入 `MENU+开机` 逃生直通保险、挂接 `0x104AF652` 动态行宽与实机 CLUT 配色，并通过 FrEmulator 全原生调用链验收（`--filmsim-demo`）。
+   - 离线打包工具 `tools/build_filmsim_fw.py` 强制将产物输出至 `fw/` 之外并执行白名单字节差分、零字和校验、模拟器与 SD 卡写后回读四重门禁；详见 [filmsim-hw-test-guide.zh-CN.md](../docs/filmsim-hw-test-guide.zh-CN.md) 与 [custom-image-and-filmsim.zh-CN.md](custom-image-and-filmsim.zh-CN.md)。
