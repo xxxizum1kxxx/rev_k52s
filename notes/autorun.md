@@ -93,6 +93,20 @@ Verified dynamically in FrEmulator (`tools/fremu/build.sh --autorun --probe-hand
 
 On cleanup, `0x1060B0CE` sends `(0x00, 0x09)` with `(1, 0)`.
 
+### Concrete State Object & `boot_class` Truth Table (`0x105E7D76`)
+
+`AutorunSlot20_init` (`0x105E0F9E`) stores **`*(settings_c + 0x08)`** (not `settings_c` `0xC005C2F4` itself) into `this+0x10`. The boot-time synchronizer **`0x105E7D76(boot_info)`** (called from `0x105E64F6`, `0x105E6564`, `0x105E67A4`) populates `field 0` (jump table `0x1079B4FC`) and `field 2` (jump table `0x1079B50C`) via `body_state_set` (`0x1049E19E`), and copies persistent flags into fields `3..5` (`DEBUG_MODE` `0x105EC2A2`, `0x105EC2B4`, `WRITE_CF_VNDR` `0x105EC2C6`):
+
+| `boot_class` | `field 0` (needs `1`) | `field 2` (needs `2` or `3`) | Handshake result |
+| --- | --- | --- | --- |
+| `0` | `3` | `1` or `2` (`subflag ? 1 : 2`) | `0x84` / `0x82` |
+| `1` | `2` | `4` | `0x84` |
+| **`2`** | **`1`** | **`3`** | **`0x00 OK`** |
+| `3` | `1` | `0` | `0x84` |
+| `≥ 4` | `0` | `5` (if `4`) / `0` | `0x84` |
+
+Only `boot_class == 2` simultaneously satisfies both gates (`field 0 == 1`, `field 2 == 3`) without patching firmware.
+
 ## 6. Tooling
 
 ```bash

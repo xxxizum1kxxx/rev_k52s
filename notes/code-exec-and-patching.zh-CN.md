@@ -64,3 +64,20 @@ Original @ 0x1047E176: 9F8C 1000 0010 9F20 04C4
 Hook steps=838 pc=0x10ABFFF0 ret=541 (0x21D) buf="ML-POC:541"
 PASS: in-memory FR80 trampoline hook called firmware sprintf and returned cleanly.
 ```
+
+## 6. FR80 符号化微汇编器与多页交互式 ML OSD 菜单 PoC
+
+`tools/fr80_asm.py` 可直接读取 `notes/k5iis_107_stubs.h` 中的 `NSTUB` 符号，将符号化 FR80 汇编编译为 JSON 补丁包并仅加载至 FrEmulator 内存（绝不修改磁盘固件）。
+
+`tools/fremu/ml_menu_poc.s`（编译后 508 B 位于 `0x107CD000`）调用**固件原生** `key_is_pressed`（`0x104B73A2`）、`fwhdr_get_model_code`（`0x1047E176`）、`sprintf`（`0x106EEA1A`）与 `osd_draw_string`（`0x1048354A`）实现双页交互式 Magic Lantern 风格菜单（`4WR` `0x13` 切换页面 `0 ↔ 1`，`4WD` `0x12` 移动琥珀色光标高亮）：
+
+```bash
+tools/fremu/build.sh --menu-demo --out-dir /tmp/ml_menu
+```
+
+实测输出（FrEmulator）：
+```text
+Menu patch=508B@0x107CD000 Frame0(page=0 cur=0 steps=829365) Frame1(page=1 cur=1 steps=893625) pixelDiff=32838
+PASS: symbolic FR80 ML OSD menu responded to key_is_pressed and rendered both pages.
+```
+两帧渲染结果 `ml_menu_page0.png`（`ML-K5IIs 1/2 [INFO]`、`>MODEL:541 FR80`）与 `ml_menu_page1.png`（`ML-K5IIs 2/2 [PARAM]`、`>PHASE_CTL_GUI: ON`）均已人工目视核验。

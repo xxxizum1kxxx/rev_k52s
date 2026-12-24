@@ -47,8 +47,17 @@ CATEGORIES: list[tuple[str, tuple[str, ...]]] = [
         "Command Brokers (Internal & USB Vendor)",
         ("InternalCmdBroker_", "UsbVendorBroker_", "usb_vendor_", "BrokerSlot_"),
     ),
-    ("Body-CPU IPC & Camera State", ("body_ipc_", "body_state_")),
-    ("Capture, Live View & Shake Reduction", ("release_lap_", "lv_", "sr_")),
+    ("Body-CPU IPC & Camera State", ("body_ipc_", "body_state_", "boot_sync_")),
+    (
+        "Capture, Live View & Shake Reduction",
+        ("release_lap_", "lv_", "sr_", "debug_mapper_", "movie_", "audio_"),
+    ),
+    (
+        "Board Test, Lens, CSV & Named Pool",
+        ("board_test_", "sdram_", "lens_", "csv_", "mem_pool_", "mem_alloc_", "mem_free_"),
+    ),
+    ("UI Sprites & PRIME II HW Codec", ("sprite_", "prime2_codec_")),
+    ("USB & PTP Transport", ("usb_", "ptp_")),
 ]
 
 

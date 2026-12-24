@@ -38,7 +38,7 @@
 
 ## 3. UI 精灵/图标资源包（`0x10100000`）
 
-除 `24×48` 调试字库外，固件在 `0x10100000` 内嵌了一套 **799 项压缩 8-bpp UI 精灵/图标包**（见 [imaging-and-liveview.zh-CN.md](imaging-and-liveview.zh-CN.md) 与 `tools/inspect_blob_101.py`）。
+除 `24×48` 调试字库外，固件内嵌 **799 项（Table 0）+ 158 项（Table 1）** 压缩 8-bpp UI 精灵/图标包（Stage-1 软件 Zero-RLE + Stage-2 PRIME II 硬件解码 @ `0x40090000`）与 **903×21** 多语言 UI 字符串表，详见 [ui-assets-and-strings.zh-CN.md](ui-assets-and-strings.zh-CN.md) 与 `tools/dump_ui_assets.py`。
 
 ## 4. FrEmulator HUD PNG 渲染 PoC
 

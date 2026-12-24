@@ -22,6 +22,7 @@ import java.nio.charset.StandardCharsets;
  *
  * Usage:
  *   K5BodyCpuHarness fw/bodycpu_fr.bin
+ *   K5BodyCpuHarness fw/bodycpu_fr.bin --disasm 0x0008B55C 0x0008B600
  */
 public class K5BodyCpuHarness {
     static final int BASE = 0x00080000;
@@ -53,6 +54,42 @@ public class K5BodyCpuHarness {
         mem.loadFile(image, BASE, false);
         mem.map(RAM_BASE, RAM_SIZE, true, true, true);
         mem.setLogMemoryMessages(false);
+
+        if (args.length >= 4 && "--disasm".equals(args[1])) {
+            int start = (int) Long.parseUnsignedLong(args[2].replaceFirst("^0[xX]", ""), 16);
+            int end = (int) Long.parseUnsignedLong(args[3].replaceFirst("^0[xX]", ""), 16);
+            java.util.Set<OutputOption> opts = java.util.EnumSet.noneOf(OutputOption.class);
+            com.nikonhacker.disassembly.fr.FrInstructionSet.init(opts);
+            com.nikonhacker.disassembly.fr.FrStatement.initFormatChars(opts);
+            FrCPUState.initRegisterLabels(opts);
+            com.nikonhacker.disassembly.fr.FrStatement st =
+                    new com.nikonhacker.disassembly.fr.FrStatement(start);
+            com.nikonhacker.disassembly.StatementContext ctx =
+                    new com.nikonhacker.disassembly.StatementContext();
+            ctx.cpuState = new FrCPUState(start);
+            int pc = start;
+            while (pc < end) {
+                st.reset();
+                st.getNextStatement(mem, pc);
+                st.fillInstruction();
+                if (st.getInstruction() == null) {
+                    System.out.printf("%08x  %04x  <unknown>%n", pc, st.data[0]);
+                    pc += 2;
+                    continue;
+                }
+                st.decodeOperands(pc, mem);
+                ctx.cpuState.pc = pc;
+                st.formatOperandsAndComment(ctx, false, opts);
+                StringBuilder raw = new StringBuilder();
+                for (int i = 0; i < st.numData; i++) {
+                    raw.append(String.format("%04x ", st.data[i]));
+                }
+                System.out.printf("%08x  %-15s %s %s%n", pc, raw,
+                        st.getInstruction().getName(), st.getOperandString());
+                pc += Math.max(2, st.numData * 2);
+            }
+            return;
+        }
 
         String magic = readFixedAscii(mem, BASE, 16);
         String modelStr = readFixedAscii(mem, BASE + 0x40, 16);

@@ -38,7 +38,7 @@ Each character row is 24 px wide (`6` packed bytes × `4` pixels/byte) × 48 px 
 
 ## 3. UI sprite / icon pack (`0x10100000`)
 
-Separate from the `24×48` debug font, the firmware embeds a **799-entry compressed 8-bpp UI sprite/icon pack** at `0x10100000` (see [imaging-and-liveview.md](imaging-and-liveview.md) and `tools/inspect_blob_101.py`).
+Separate from the `24×48` debug font, the firmware embeds **799-entry** (Table 0) + **158-entry** (Table 1) compressed 8-bpp UI sprite/icon packs (Stage-1 software Zero-RLE + Stage-2 PRIME II hardware codec @ `0x40090000`) and a **903×21** localized UI string table — see [ui-assets-and-strings.md](ui-assets-and-strings.md) and `tools/dump_ui_assets.py`.
 
 ## 4. FrEmulator HUD PNG rendering PoC
 

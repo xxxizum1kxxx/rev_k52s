@@ -47,14 +47,18 @@
 - [subcpu-arm.zh-CN.md](subcpu-arm.zh-CN.md)、`subcpu-names.tsv`：富士通 FM3（ARM Cortex-M3）SR/DR/AH/天体追踪副处理器分析与 Unicorn 验证（`tools/emulate_subcpu.py`）
 - [rtos-and-boot.zh-CN.md](rtos-and-boot.zh-CN.md)：三 CPU 启动流程、单例初始化中枢、勘误后的 μITRON `INT #0x40` 系统调用表与堆函数
 - [mmio-and-interrupts.zh-CN.md](mmio-and-interrupts.zh-CN.md)：FR80 `TBR @ 0x10001C00`（51 个唯一 ISR）、μITRON SRAM 对象池、`IO_HI` 寄存器分布与 FrEmulator 早期复位探测（`tools/fremu/K5BootProbeHarness.java`）
+- [board-test-and-mmio.zh-CN.md](board-test-and-mmio.zh-CN.md)：`BOARD TEST`（10–38）硬件外设映射、完整 50 项 μITRON 4.0 `INT #0x40` 服务分类与 28 个 `acre_tsk` 动态任务创建点
 - [gui-and-input.zh-CN.md](gui-and-input.zh-CN.md)：OSD/界面框架、完整 54 项按键矩阵、16 项模式拨盘跳转表
 - [osd-and-vram.zh-CN.md](osd-and-vram.zh-CN.md)：`osd_draw_string`（`0x1048354A`）/ `24×48` 2-bpp 点阵字库引擎与 FrEmulator HUD PNG 渲染 PoC（`tools/fremu/K5OsdRenderHarness.java`）
-- [imaging-and-liveview.zh-CN.md](imaging-and-liveview.zh-CN.md)：`0x10100000` 799 项 UI 精灵包（`tools/inspect_blob_101.py`）、Live View / RAW / AVI 锚点、`LV_DEBUG_SW` 与 `ENABLE_PHASE_CTL_GUI`
-- [usb-vendor-protocol.zh-CN.md](usb-vendor-protocol.zh-CN.md)：完整 USB `PC VENDOR` 处理函数表（Group `0x02` 13 项、Group `0x03` 26 项真实 + 14 项空桩、`0x10/0x05`、`0x11/0x40`）与 `AUTORUN` 状态管理器（`0x1049319E`）
+- [ui-assets-and-strings.zh-CN.md](ui-assets-and-strings.zh-CN.md)：UI 精灵两级管线（`955/955` 软件 Zero-RLE + PRIME II 硬件解码 @ `0x40090000`）与 `903×21` 多语言字符串表（`tools/dump_ui_assets.py`）
+- [imaging-and-liveview.zh-CN.md](imaging-and-liveview.zh-CN.md)：`0x10100000` UI 精灵包（`tools/inspect_blob_101.py`）、OpenDML `MJPG` AVI 复用器、Live View / RAW 锚点、`LV_DEBUG_SW` 与 `ENABLE_PHASE_CTL_GUI`
+- [telemetry-and-services.zh-CN.md](telemetry-and-services.zh-CN.md)：命名内存池 `0x1062E686`（306 处调用）、全部 64 个 C++ 服务标签、全部 55 个 `(DebugMapper)` 字段与 `ENABLE_SR_EVALUATION`（`C:\SR%04d.bin`）
+- [lens-and-body-ipc.zh-CN.md](lens-and-body-ipc.zh-CN.md)：机身 CPU 真实序言分发表（`0x000EF0B0`、`0x000F0B0C`、`0x000F5FA4`）、`KB541ADJ.CSV`/`TST.CSV`、K 卡口 `LENSEEP.LNS`/`LENSCPU.bin` 与 O-GPS1 升级器
+- [usb-vendor-protocol.zh-CN.md](usb-vendor-protocol.zh-CN.md)：完整 USB `PC VENDOR` 处理函数表、外层 `LMTPClassDriver`/`CUsbDeviceProtocolFactory`/`PtpFileService` 层与 `AUTORUN` 状态管理器（`0x1049319E`）
 - [camera-subsystems.zh-CN.md](camera-subsystems.zh-CN.md)：中央设置库、Flash 分区、`InternalCmdBroker`、USB/`PC VENDOR` 代理、机身 CPU IPC、拍摄/LV/SR 挂钩点
-- [code-exec-and-patching.zh-CN.md](code-exec-and-patching.zh-CN.md)：SD/USB 代码加载面审计、签名审计、ROM 空白区、纯内存 FrEmulator Hook PoC（`tools/fremu/K5HookDemoHarness.java`）
+- [code-exec-and-patching.zh-CN.md](code-exec-and-patching.zh-CN.md)：SD/USB 代码加载面审计、签名审计、ROM 空白区、纯内存 Hook PoC（`--hook-demo`）与符号化 FR80 微汇编器 + 双页交互式 ML OSD 菜单 PoC（`tools/fr80_asm.py`、`--menu-demo`）
 - [camera-logs-and-adj.zh-CN.md](camera-logs-and-adj.zh-CN.md)：`KB541CAM.LOG`、`KB541.ADJ` 与 `KB541CPU.ADJ` 结构与只读解析工具（`tools/parse_cam_log.py`）
-- [k5iis_107_stubs.h](k5iis_107_stubs.h)：由 `tools/gen_stubs.py` 从 `tools/names.tsv`（433 个已验证 FR80 符号；三核共 526 个）生成的 Magic Lantern 风格 C 桩头文件
+- [k5iis_107_stubs.h](k5iis_107_stubs.h)：由 `tools/gen_stubs.py` 从 `tools/names.tsv`（**544** 个已验证 FR80 符号；三核共 **682** 个）生成的 Magic Lantern 风格 C 桩头文件
 - [sd-file-entrypoints.zh-CN.md](sd-file-entrypoints.zh-CN.md)：全部 SD 卡入口文件（`KBCHG.BIN`、`NOWAIT`、`C:\%08d.bin`/`.jpg`、`WRITE_CF_VNDR`）
 - [debug-script.zh-CN.md](debug-script.zh-CN.md)：工厂脚本的文件名、进入条件、命令表、执行语义
 - `notes/emulate_parse_all.txt`：P-code 模拟验证结果

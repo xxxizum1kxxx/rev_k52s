@@ -71,3 +71,5 @@ All 50 genuine `INT #0x40` kernel entries (`0x100F924E..0x100FDD0C`) reference t
 | `0xFFFFF600` | 659 | `0xFFFFF6C0` (34), `0xFFFFF6C4` (27), `0xFFFFF6C8` (26), `0xFFFFF6D8` (24) |
 | `0xFFFFF500` | 329 | `0xFFFFF5C0` (37), `0xFFFFF5C4` (31), `0xFFFFF5C8` (30), `0xFFFFF5D0` (25) |
 | `0xFFFFF400` | 202 | `0xFFFFF4D8` (89, used in `SysParam_load`!), `0xFFFFF420` (8), `0xFFFFF410` (8) |
+
+For the `BOARD TEST` (10–38) hardware-to-driver mapping (RTC, SDRAM Ch0/Ch1, Flash, Audio IC, DPU, SRIC/FM3, AFE, O300/SDLED) and complete 50-entry μITRON syscall/wrapper table, see [board-test-and-mmio.md](board-test-and-mmio.md).

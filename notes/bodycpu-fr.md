@@ -58,7 +58,7 @@ Complete mapping of all 61 FR80 wrapper functions (`0x1049C11A..0x1049CBAE`):
 | `0x07` | `0x87` | `0x2A..0x39` (16) | `0x1049C8A6..0x1049CB58` | `0x2B/0x34` (7 B), `0x2D/0x33` (5 B), `0x38` (26 B) |
 | `0x08` | `0x88` | `0x3A..0x3B` (2) | `0x1049CB86..0x1049CBAE` | 1 B each |
 
-On the Body-CPU side, `0x000EC658` holds a **60-entry (`0x00..0x3B`) dispatch table** (`notes/bodycpu-names.tsv`), matching the exact `0x00..0x3B` command count (notice `0x0008FBE0..0x0008FFC4` handles `0x1D..0x3B` with direct register/port writes to `0x0140/0x0141/0x0146`, consistent with lens/shutter/control state flags).
+Correction from `K5BodyCpuHarness --disasm`: on the Body-CPU side, `0x000EC658` (60 entries) is a 3×3 neighborhood `uint16_t` averaging routine table (`>> 3`), not the wire IPC command dispatcher (`notes/bodycpu-names.tsv`). The real prologue-backed Body-CPU dispatch tables (`0x000EF0B0` 40 entries, `0x000F0B0C` 22 entries, `0x000F5FA4` 342 entries) and K-mount lens / `KB541ADJ.CSV` protocols are documented in [lens-and-body-ipc.md](lens-and-body-ipc.md).
 
 ## 4. Major Body-CPU pointer tables
 

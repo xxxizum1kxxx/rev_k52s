@@ -91,7 +91,7 @@ Scanning `fw/fwdc218b_dec.bin` (`0x10000000–0x109FFFFF`, forward `LDI:32 R12, 
 | `0x100F9356` | 3 | `0x100F96A8`, `0x101F5962`, `0x10481D58` |
 | `0x100F9A10` | 3 | `0x101F53EE`, `0x101F5454`, `0x1055FDEA` |
 
-Note: `0x100FA64C` and `0x100FCBA8` are frequently paired around shared capture/SR state (11 pairs in the same functions), consistent with critical-section or lock/unlock primitives.
+Note: `0x100FA64C` and `0x100FCBA8` are frequently paired around shared capture/SR state (11 pairs in the same functions), consistent with critical-section or lock/unlock primitives. For the complete 50-entry μITRON 4.0 classification (`acre_tsk` 28 task creation sites, `sem`/`flg`/`mbx`/`dtq`/`mpf`/`cyc`) and `BOARD TEST` peripheral map, see [board-test-and-mmio.md](board-test-and-mmio.md).
 
 ## 3. Heap and runtime library (`0x101F55xx`)
 

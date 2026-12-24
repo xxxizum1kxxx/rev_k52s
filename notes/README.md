@@ -50,14 +50,18 @@ The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at
 - [subcpu-arm.md](subcpu-arm.md), `subcpu-names.tsv`: Fujitsu FM3 (ARM Cortex-M3) SR/DR/AH/Astrotracer Sub-CPU analysis and Unicorn verification (`tools/emulate_subcpu.py`)
 - [rtos-and-boot.md](rtos-and-boot.md): triple-CPU boot flow, singleton init hub, corrected μITRON `INT #0x40` syscall table, heap
 - [mmio-and-interrupts.md](mmio-and-interrupts.md): FR80 `TBR @ 0x10001C00` (51 unique ISRs), μITRON SRAM object pools, `IO_HI` register map, and FrEmulator early-boot reset probe (`tools/fremu/K5BootProbeHarness.java`)
+- [board-test-and-mmio.md](board-test-and-mmio.md): `BOARD TEST` (10–38) hardware-to-driver mapping, all 50 μITRON 4.0 `INT #0x40` service classifications, and 28 `acre_tsk` dynamic task creation sites
 - [gui-and-input.md](gui-and-input.md): OSD/screen framework, complete 54-entry key matrix, 16-entry mode dial table
 - [osd-and-vram.md](osd-and-vram.md): `osd_draw_string` (`0x1048354A`) / `24×48` 2-bpp bitmap font engine and FrEmulator HUD PNG rendering PoC (`tools/fremu/K5OsdRenderHarness.java`)
-- [imaging-and-liveview.md](imaging-and-liveview.md): `0x10100000` 799-entry UI sprite pack (`tools/inspect_blob_101.py`), Live View / RAW / AVI anchors, `LV_DEBUG_SW`, and `ENABLE_PHASE_CTL_GUI`
-- [usb-vendor-protocol.md](usb-vendor-protocol.md): complete USB `PC VENDOR` handler map (13 Group `0x02`, 26 real Group `0x03`, 14 stubs, `0x10/0x05`, `0x11/0x40`) and `AUTORUN` state manager (`0x1049319E`)
+- [ui-assets-and-strings.md](ui-assets-and-strings.md): two-stage UI sprite pipeline (`955/955` SW Zero-RLE + PRIME II HW codec @ `0x40090000`) and `903×21` localized string table (`tools/dump_ui_assets.py`)
+- [imaging-and-liveview.md](imaging-and-liveview.md): `0x10100000` UI sprite pack (`tools/inspect_blob_101.py`), OpenDML `MJPG` AVI muxer, Live View / RAW anchors, `LV_DEBUG_SW`, and `ENABLE_PHASE_CTL_GUI`
+- [telemetry-and-services.md](telemetry-and-services.md): named allocator `0x1062E686` (306 callers), all 64 C++ service tags, all 55 `(DebugMapper)` fields, and `ENABLE_SR_EVALUATION` (`C:\SR%04d.bin`)
+- [lens-and-body-ipc.md](lens-and-body-ipc.md): Body-CPU prologue dispatch tables (`0x000EF0B0`, `0x000F0B0C`, `0x000F5FA4`), `KB541ADJ.CSV`/`TST.CSV`, K-mount `LENSEEP.LNS`/`LENSCPU.bin`, and O-GPS1 updater
+- [usb-vendor-protocol.md](usb-vendor-protocol.md): complete USB `PC VENDOR` handler map, outer `LMTPClassDriver`/`CUsbDeviceProtocolFactory`/`PtpFileService` layer, and `AUTORUN` state manager (`0x1049319E`)
 - [camera-subsystems.md](camera-subsystems.md): settings store, flash partitions, `InternalCmdBroker`, USB/`PC VENDOR` broker, Body-CPU IPC, capture/LV/SR hooks
-- [code-exec-and-patching.md](code-exec-and-patching.md): SD/USB code-load audit, crypto signature audit, ROM caves, in-memory FrEmulator hook PoC (`tools/fremu/K5HookDemoHarness.java`)
+- [code-exec-and-patching.md](code-exec-and-patching.md): SD/USB code-load audit, crypto signature audit, ROM caves, in-memory hook PoC (`--hook-demo`), and symbolic FR80 assembler + interactive ML OSD menu PoC (`tools/fr80_asm.py`, `--menu-demo`)
 - [camera-logs-and-adj.md](camera-logs-and-adj.md): `KB541CAM.LOG`, `KB541.ADJ`, and `KB541CPU.ADJ` layouts and read-only parser (`tools/parse_cam_log.py`)
-- [k5iis_107_stubs.h](k5iis_107_stubs.h): Magic Lantern-style C stubs header generated from `tools/names.tsv` (433 verified FR80 symbols; 526 across all 3 CPUs) via `tools/gen_stubs.py`
+- [k5iis_107_stubs.h](k5iis_107_stubs.h): Magic Lantern-style C stubs header generated from `tools/names.tsv` (**544** verified FR80 symbols; **682** across all 3 CPUs) via `tools/gen_stubs.py`
 - [sd-file-entrypoints.md](sd-file-entrypoints.md): every SD-card entry file (`KBCHG.BIN`, `NOWAIT`, `C:\%08d.bin`/`.jpg`, `WRITE_CF_VNDR`)
 - [debug-script.md](debug-script.md): factory script file name, entry conditions, command table, execution semantics
 - `emulate_parse_all.txt`: P-code emulation results

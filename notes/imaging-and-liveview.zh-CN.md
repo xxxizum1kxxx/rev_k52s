@@ -39,7 +39,10 @@
 | `ENABLE_SR_EVALUATION` | `idx 0x57`（`+0x24`） | `0x104FF788`（`"(CaptureProcess)"`，转储 `0x4000` B） |
 | `ENABLE_RELEASE_LAP_TIME_DISPLAY` | `idx 0x58`（`+0x125`） | `0x1052AE46` / `0x10533E60` → `0x102AA564`（受 `obj+0x350 == 1` 门控） |
 | `DAC_DUMP` / `DAC_STORE_IMG` | `0x1053BEEE` / `0x1053BFA2` | 写出 `C:\%08d.bin`（`0x9600` B）/ `C:\%08d.jpg` |
-| 容器格式字符串 | `0x10794D78/7C/8C` | `"PEF"`、`"DNG"`、`"AVI"`（OpenDML 头模板位于 `0x107A232C` / `0x107A25D4`） |
+| 容器格式字符串 | `0x10794D78/7C/8C` | `"PEF"`、`"DNG"`、`"AVI"`（OpenDML 头模板 `"AVI hdrlINFOISFThydthymnJUNKmovi"` @ `0x107A232C`，FourCC 表 `"strlstrhstrfindxodmldmlhix00ix01moviidx1IDITINFOISFTvidsmjpgMJPGaudshydthymnJUNK"` @ `0x107A25E8`） |
+| `(Movie)` 与 `(AudioService)` | `0x1062B36A` / `0x1063E850` | OpenDML **M-JPEG（`MJPG`）** AVI 复用器（`0x106246E8..0x10624EE6` 见 `720`/`480` 立即数维度）与 `auds` 音轨 |
+| `C:\MOV%04d.RAW` | `0x10552C2A` | `(LiveViewService)` 内的 RAW 视频帧转储锚点 |
+| `C:\SR%04d.bin` | `0x104FF866` | `0x4000` 字节 SR 评估遥测转储（见 [telemetry-and-services.zh-CN.md](telemetry-and-services.zh-CN.md)） |
 | `SysParam_instance` / `SysParam_get` | `0x104A5A40` / `0x104A5ACE` | 通过 89 项跳转表 `0x10780E6C` 统一分发 |
 | `ISO_NR` / `ISO_ADJ_GAIN` | `0x10780B12` / `0x10780D98` | 控制 ISO 降噪与增益校准的 `SYSPARAM` 键 |
 

@@ -58,7 +58,7 @@ Partition `0x02` (read at `0x1061927A`) sits outside `KB541.ADJ` and likely back
 
 ## 4. `KB541CPU.ADJ` (16 KiB)
 
-`KB541CPU.ADJ` is byte-for-byte identical to `KB541CPU.BIN[0x78000..0x7BFFF]` (the live calibration/settings sector of the 512 KiB Body Control CPU Flash). Blocks `0x0000–0x27FF` are densely populated, `0x2800–0x37FF` are sparse, and `0x3800–0x3FFF` are erased `0xFF`.
+`KB541CPU.ADJ` is byte-for-byte identical to `KB541CPU.BIN[0x78000..0x7BFFF]` (the live calibration/settings sector of the 512 KiB Body Control CPU Flash). Blocks `0x0000–0x27FF` are densely populated, `0x2800–0x37FF` are sparse, and `0x3800–0x3FFF` are erased `0xFF`. For the built-in `KB541ADJ.CSV` / `KB541TST.CSV` text import/export format (`":%04X", "%02X",...` with `"**"` wildcards), see [lens-and-body-ipc.md](lens-and-body-ipc.md).
 
 ## 5. Offline read-only tool
 

@@ -41,7 +41,7 @@ mkdir -p "$out/harness"
 "$JAVAC" -nowarn -cp "$out/classes:$emu/lib/*" -d "$out/harness" \
     "$here/K5ParseHarness.java" "$here/K5SysParamHarness.java" "$here/K5AutorunHarness.java" \
     "$here/K5HookDemoHarness.java" "$here/K5OsdRenderHarness.java" "$here/K5BodyCpuHarness.java" \
-    "$here/K5BootProbeHarness.java"
+    "$here/K5BootProbeHarness.java" "$here/K5MenuDemoHarness.java"
 
 if [ $# -gt 0 ]; then
     if [ ! -f "$root/fw/fwdc218b_dec.bin" ]; then
@@ -66,6 +66,19 @@ if [ $# -gt 0 ]; then
     elif [ "$1" = "--boot-probe" ]; then
         shift
         "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*" K5BootProbeHarness "$root/fw/fwdc218b_dec.bin" "$@"
+    elif [ "$1" = "--menu-demo" ]; then
+        shift
+        py_bin="$root/.venv/bin/python"
+        [ -x "$py_bin" ] || py_bin="python3"
+        out_dir="$out/menu_demo"
+        if [ "${1:-}" = "--out-dir" ] && [ $# -ge 2 ]; then
+            out_dir="$2"
+            shift 2
+        fi
+        "$py_bin" "$root/tools/fr80_asm.py" assemble "$here/ml_menu_poc.s" \
+            --stubs "$root/notes/k5iis_107_stubs.h" --out "$out/ml_menu_poc.json"
+        "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*" K5MenuDemoHarness \
+            "$root/fw/fwdc218b_dec.bin" "$out/ml_menu_poc.json" "$out_dir"
     else
         "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*" K5ParseHarness "$root/fw/fwdc218b_dec.bin" "$@"
     fi

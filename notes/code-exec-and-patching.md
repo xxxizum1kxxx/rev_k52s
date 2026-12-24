@@ -64,3 +64,20 @@ Original @ 0x1047E176: 9F8C 1000 0010 9F20 04C4
 Hook steps=838 pc=0x10ABFFF0 ret=541 (0x21D) buf="ML-POC:541"
 PASS: in-memory FR80 trampoline hook called firmware sprintf and returned cleanly.
 ```
+
+## 6. Symbolic FR80 Micro-Assembler & Interactive ML OSD Menu PoC
+
+`tools/fr80_asm.py` assembles symbolic FR80 source files referencing `notes/k5iis_107_stubs.h` (`NSTUB` entries) into JSON patch bundles loaded purely into FrEmulator RAM (never written to disk firmware).
+
+`tools/fremu/ml_menu_poc.s` (508 B assembled at `0x107CD000`) drives **real firmware** `key_is_pressed` (`0x104B73A2`), `fwhdr_get_model_code` (`0x1047E176`), `sprintf` (`0x106EEA1A`), and `osd_draw_string` (`0x1048354A`) to render an interactive two-page Magic Lantern-style menu (`4WR` `0x13` switches page `0 ↔ 1`, `4WD` `0x12` moves the amber cursor highlight):
+
+```bash
+tools/fremu/build.sh --menu-demo --out-dir /tmp/ml_menu
+```
+
+Verified FrEmulator output:
+```text
+Menu patch=508B@0x107CD000 Frame0(page=0 cur=0 steps=829365) Frame1(page=1 cur=1 steps=893625) pixelDiff=32838
+PASS: symbolic FR80 ML OSD menu responded to key_is_pressed and rendered both pages.
+```
+Both `ml_menu_page0.png` (`ML-K5IIs 1/2 [INFO]`, `>MODEL:541 FR80`) and `ml_menu_page1.png` (`ML-K5IIs 2/2 [PARAM]`, `>PHASE_CTL_GUI: ON`) were visually inspected.

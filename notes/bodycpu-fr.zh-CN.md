@@ -58,7 +58,7 @@ PASS: Body-CPU FR image verified and reset slice executed in FrEmulator.
 | `0x07` | `0x87` | `0x2A..0x39`（16） | `0x1049C8A6..0x1049CB58` | `0x2B/0x34`（7 B）、`0x2D/0x33`（5 B）、`0x38`（26 B） |
 | `0x08` | `0x88` | `0x3A..0x3B`（2） | `0x1049CB86..0x1049CBAE` | 各 1 B |
 
-机身 CPU 侧 `0x000EC658` 存在对应的 **60 项（`0x00..0x3B`）分发表**（见 [bodycpu-names.tsv](bodycpu-names.tsv)），其中 `0x0008FBE0..0x0008FFC4` 处理 `0x1D..0x3B`，直接操作 `0x0140/0x0141/0x0146` 等硬件状态/控制位。
+经 `K5BodyCpuHarness --disasm` 勘误，机身 CPU 侧 `0x000EC658`（60 项）实际为 3×3 邻域均值滤波/阵列处理表（见 [bodycpu-names.tsv](bodycpu-names.tsv)）；真正的序言函数分发表（`0x000EF0B0` 40 项、`0x000F0B0C` 22 项、`0x000F5FA4` 342 项）与镜头/`KB541ADJ.CSV` 协议见 [lens-and-body-ipc.zh-CN.md](lens-and-body-ipc.zh-CN.md)。
 
 ## 4. 主要 ROM 指针表
 

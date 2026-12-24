@@ -71,3 +71,5 @@ IRQ 监听对象表：**`irq_register(this, irq_num, obj)`**（`0x101F46F6`）�
 | `0xFFFFF600` | 659 | `0xFFFFF6C0`（34）、`0xFFFFF6C4`（27）、`0xFFFFF6C8`（26）、`0xFFFFF6D8`（24） |
 | `0xFFFFF500` | 329 | `0xFFFFF5C0`（37）、`0xFFFFF5C4`（31）、`0xFFFFF5C8`（30）、`0xFFFFF5D0`（25） |
 | `0xFFFFF400` | 202 | `0xFFFFF4D8`（89，被 `SysParam_load` 调用！）、`0xFFFFF420`（8）、`0xFFFFF410`（8） |
+
+`BOARD TEST`（10–38）硬件外设映射（RTC、SDRAM Ch0/Ch1、Flash、Audio IC、DPU、SRIC/FM3、AFE、O300/SDLED）与完整 50 项 μITRON 系统调用/封装表见 [board-test-and-mmio.zh-CN.md](board-test-and-mmio.zh-CN.md)。

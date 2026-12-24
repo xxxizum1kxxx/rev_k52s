@@ -44,7 +44,7 @@ K-5 IIs 的固件里（对比可知 K-5 也一样）有一个工厂脚本模式�
 - **`SYSPARAM.TXT`** 图像管线调试开关；
 - 类 BASIC 的 **AUTORUN** 测试语言。
 
-核心 SD 卡工厂调试流程**已在 K-5 IIs（1.07）实机验证**；仓库同时建成了 **Magic Lantern 级全固件逆向基建**，涵盖三 CPU 架构（FR80 主 SoC + 富士通 FR `MB91Fxxx` 机身控制 CPU + 富士通 FM3 ARM Cortex-M3 防抖副核）、`TBR @ 0x10001C00` 与 μITRON `INT #0x40` 系统调用、54 项按键矩阵与 `24×48` OSD 字库引擎（含 FrEmulator 实时渲染 HUD PNG PoC）、`0x10100000` 799 项 UI 精灵包、USB `PC VENDOR` 协议、**三核共 526 个已验证符号**（`notes/k5iis_107_stubs.h` 含 `433` 个 FR80 符号）、FrEmulator 纯内存 Trampoline Hook PoC 以及 Unicorn 副核模拟器。进度与剩余开放方向见 [followup_roadmap.md](followup_roadmap.md)。
+核心 SD 卡工厂调试流程**已在 K-5 IIs（1.07）实机验证**；仓库同时建成了 **Magic Lantern 级三核全固件逆向基建**，涵盖 FR80 主 SoC + 富士通 FR `MB91Fxxx` 机身控制 CPU + 富士通 FM3 ARM Cortex-M3 防抖副核、`TBR @ 0x10001C00` 与全部 50 个 μITRON `INT #0x40` 系统调用（含 28 个 `acre_tsk` 任务点）、`BOARD TEST`（10–38）硬件外设映射、`(DebugMapper)` 遥测与 64 个 C++ 服务类、OpenDML `MJPG` AVI 复用器、机身 CPU 真实分发表与 `KB541ADJ.CSV`/`LENSEEP.LNS` 格式、`903×21` 多语言字符串表与 `955/955` Stage-1 Zero-RLE 精灵（+ PRIME II 硬件编解码 @ `0x40090000`）、USB `PC VENDOR` 与 `LMTPClassDriver`/`PtpFileService`、**三核共 682 个已验证符号**（`notes/k5iis_107_stubs.h` 含 `544` FR80 + `93` 机身 CPU + `45` 副核）、FR80 符号化微汇编器（`tools/fr80_asm.py`）与双页交互式 ML OSD 菜单 PoC（`--menu-demo`）以及 Unicorn 副核模拟器。进度与剩余开放方向见 [followup_roadmap.md](followup_roadmap.md)。
 
 ## 快速上手（测试者）
 

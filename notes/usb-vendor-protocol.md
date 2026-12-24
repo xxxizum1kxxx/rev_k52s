@@ -59,3 +59,13 @@ Disassembly of `AutorunSlot20_init` (`0x105E0F9E`) identifies the exact singleto
 - **`this+0x10` = `0x1049319E()`** (`init_hub_settings_c_inst`) — this is the `mgr` pointer passed to `body_state_get(mgr, 0)` (inner gate, requires `1`, else `0x82`) and `body_state_get(mgr, 2)` (outer gate, requires `{2, 3}`, else `0x84`).
 
 `body_state_get` (`0x1049E2F8`) has **63** `LDI:32` call sites across the broker/service layer (`0x104BB390..0x1062209E`).
+
+## 5. Outer USB Transport Layer
+
+- `LMTPClassDriver` (`0x1079E1FB`) — MTP/PTP USB class driver tag.
+- `(CUsbDeviceProtocolFactory)` (`0x1079E818` → `0x10605AE8`, `0x10605DD8`) — switches active USB device protocol mode.
+- `(PtpFileService)` (`0x1079CF9C` → `0x105F68F0`) — allocates `0xDBC00` (879 KiB) via `mem_alloc_named` for PTP/MTP file operations.
+- `UsbVendorBroker_instance` (`0x105CD426`, 9 `LDI:32` callers: `0x10482C0C/4C/8E`, `0x105D792C`, `0x105DA304`, `0x105DD5BE/DC`, `0x105E3ACA`, `0x105E9E98`).
+- Literal Pentax USB device descriptors (`VID 0x0A17` + `12 01` header) were not stored as raw static blobs inside `0x10000000..0x109FFFFF` (likely constructed dynamically or masked/split in USB controller init).
+
+> Note: `AutorunSlot20_init` stores **`*(settings_c + 0x08)`** into `this+0x10`; its exact `boot_class` gate table (`0x105E7D76`) is documented in [autorun.md](autorun.md).

@@ -91,7 +91,7 @@ INT     #0x40                   ; 1F 40  -> TBR[0xBF] (0x10001EFC) -> 0x100F9442
 | `0x100F9356` | 3 | `0x100F96A8`、`0x101F5962`、`0x10481D58` |
 | `0x100F9A10` | 3 | `0x101F53EE`、`0x101F5454`、`0x1055FDEA` |
 
-说明：`0x100FA64C` 与 `0x100FCBA8` 在拍摄/SR 状态逻辑中多次成对出现（共 11 对），符合临界区加/解锁原语特征。
+说明：`0x100FA64C` 与 `0x100FCBA8` 在拍摄/SR 状态逻辑中多次成对出现（共 11 对），符合临界区加/解锁原语特征。完整 50 项 μITRON 4.0 内核入口分类（含 `acre_tsk` 28 个动态任务创建点与 `sem`/`flg`/`mbx`/`dtq`/`mpf`/`cyc` 全表）及 `BOARD TEST` 外设映射见 [board-test-and-mmio.zh-CN.md](board-test-and-mmio.zh-CN.md)。
 
 ## 3. 堆与基础运行库（`0x101F55xx`）
 

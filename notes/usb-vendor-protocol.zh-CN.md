@@ -59,3 +59,13 @@ Group `0x03` 的 14 个空返回桩：`0x0F`、`0x1B`、`0x1C`、`0x1E`、`0x20`
 - **`this+0x10` = `0x1049319E()`**（`init_hub_settings_c_inst`）— 即传给 `body_state_get(mgr, 0)`（内层闸门，要求 `1`，否则 `0x82`）与 `body_state_get(mgr, 2)`（外层闸门，要求 `{2, 3}`，否则 `0x84`）的 `mgr` 指针。
 
 `body_state_get`（`0x1049E2F8`）在命令代理与服务层共有 **63** 处 `LDI:32` 调用点（`0x104BB390..0x1062209E`）。
+
+## 5. 外层 USB 传输协议栈
+
+- `LMTPClassDriver`（`0x1079E1FB`）：MTP/PTP USB 类驱动标签。
+- `(CUsbDeviceProtocolFactory)`（`0x1079E818` → `0x10605AE8`、`0x10605DD8`）：负责切换当前 USB 设备协议栈。
+- `(PtpFileService)`（`0x1079CF9C` → `0x105F68F0`）：经 `mem_alloc_named` 分配 `0xDBC00`（879 KiB）用于 PTP/MTP 文件传输。
+- `UsbVendorBroker_instance`（`0x105CD426`）：共 9 处 `LDI:32` 调用点（`0x10482C0C/4C/8E`、`0x105D792C`、`0x105DA304`、`0x105DD5BE/DC`、`0x105E3ACA`、`0x105E9E98`）。
+- 在 `0x10000000..0x109FFFFF` 未检出静态原始 `12 01 ... 17 0A` USB 设备描述符块（可能由 USB 控制器初始化动态拼装）。
+
+> 补充：`AutorunSlot20_init` 实际将 **`*(settings_c + 0x08)`** 存入 `this+0x10`，完整 `boot_class` 真值表（`0x105E7D76`）见 [autorun.zh-CN.md](autorun.zh-CN.md)。

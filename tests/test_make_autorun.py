@@ -112,3 +112,12 @@ def test_fremu_osd_bodycpu_and_boot_probe(tmp_path):
     assert "tbr=0x10001C00" in r3.stdout
     assert "CS0@0x00000600=0x10000165" in r3.stdout
     assert "PASS: FR80 reset 0x100F04AE executed" in r3.stdout
+
+    menu_dir = tmp_path / "ml_menu"
+    r4 = subprocess.run(
+        [build_sh, "--menu-demo", "--out-dir", str(menu_dir)], capture_output=True, text=True, check=False
+    )
+    assert r4.returncode == 0, r4.stdout + r4.stderr
+    assert (menu_dir / "ml_menu_page0.png").exists()
+    assert (menu_dir / "ml_menu_page1.png").exists()
+    assert "PASS: symbolic FR80 ML OSD menu responded" in r4.stdout

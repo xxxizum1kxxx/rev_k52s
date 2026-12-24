@@ -58,7 +58,7 @@
 
 ## 4. `KB541CPU.ADJ`（16 KiB）
 
-`KB541CPU.ADJ` 与 `KB541CPU.BIN[0x78000..0x7BFFF]` 逐字节完全一致（即 512 KiB 机身控制 CPU Flash 中的校准/参数扇区）。其中 `0x0000–0x27FF` 密集填充，`0x2800–0x37FF` 稀疏，`0x3800–0x3FFF` 为全 `0xFF`。
+`KB541CPU.ADJ` 与 `KB541CPU.BIN[0x78000..0x7BFFF]` 逐字节完全一致（即 512 KiB 机身控制 CPU Flash 中的校准/参数扇区）。其中 `0x0000–0x27FF` 密集填充，`0x2800–0x37FF` 稀疏，`0x3800–0x3FFF` 为全 `0xFF`。内置 `KB541ADJ.CSV` / `KB541TST.CSV` 文本导入/导出格式（`":%04X", "%02X",...` 与 `"**"` 通配符）见 [lens-and-body-ipc.zh-CN.md](lens-and-body-ipc.zh-CN.md)。
 
 ## 5. 离线只读解析工具
 

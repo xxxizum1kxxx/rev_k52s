@@ -39,7 +39,10 @@ Earlier Ghidra analysis logged 2,363/2,381 decode errors in `0x101xxxxx`. Static
 | `ENABLE_SR_EVALUATION` | `idx 0x57` (`+0x24`) | `0x104FF788` (`"(CaptureProcess)"`, dumps `0x4000` B) |
 | `ENABLE_RELEASE_LAP_TIME_DISPLAY` | `idx 0x58` (`+0x125`) | `0x1052AE46` / `0x10533E60` → `0x102AA564` (gated on `obj+0x350 == 1`) |
 | `DAC_DUMP` / `DAC_STORE_IMG` | `0x1053BEEE` / `0x1053BFA2` | Writes `C:\%08d.bin` (`0x9600` B) / `C:\%08d.jpg` |
-| Container format strings | `0x10794D78/7C/8C` | `"PEF"`, `"DNG"`, `"AVI"` (OpenDML header templates `"AVI hdrlINFOISFT..."` @ `0x107A232C`, `"AVI AVIXLIST..."` @ `0x107A25D4`) |
+| Container format strings | `0x10794D78/7C/8C` | `"PEF"`, `"DNG"`, `"AVI"` (OpenDML header templates `"AVI hdrlINFOISFThydthymnJUNKmovi"` @ `0x107A232C`, FourCC block `"strlstrhstrfindxodmldmlhix00ix01moviidx1IDITINFOISFTvidsmjpgMJPGaudshydthymnJUNK"` @ `0x107A25E8`) |
+| `(Movie)` & `(AudioService)` | `0x1062B36A` / `0x1063E850` | OpenDML **M-JPEG (`MJPG`)** AVI muxer (`720`/`480` immediate dims in `0x106246E8..0x10624EE6`) with `auds` PCM track |
+| `C:\MOV%04d.RAW` | `0x10552C2A` | Raw movie frame dump hook inside `(LiveViewService)` |
+| `C:\SR%04d.bin` | `0x104FF866` | `0x4000`-byte SR evaluation telemetry dump ([telemetry-and-services.md](telemetry-and-services.md)) |
 | `SysParam_instance` / `SysParam_get` | `0x104A5A40` / `0x104A5ACE` | Central lookup via 89-entry jump table `0x10780E6C` |
 | `ISO_NR` / `ISO_ADJ_GAIN` | `0x10780B12` / `0x10780D98` | `SYSPARAM` keys controlling ISO noise reduction and gain calibration |
 
