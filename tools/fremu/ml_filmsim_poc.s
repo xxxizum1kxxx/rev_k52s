@@ -78,6 +78,14 @@ filmsim_ci_enter_hook:
     LDI:8 #0x00, R0
     LDI:8 #0x1C, R13
     ST R0, @(R13,R1)            // clear stale prev_keys on every entry
+    LDI:8 #0x08, R13
+    LD @(R13,R1), R0            // active_id
+    CMP #0x0, R0
+    BEQ cie_done
+    // Event #0x02 inside UiHostClient::show preempts before +0x49/"CISC" are set,
+    // so stamp the slot-gated badge immediately onto the fresh Photo 2 framebuffer.
+    LDI:32 #filmsim_refresh_live_osd, R12
+    CALL @R12
 cie_done:
     LD @R15+, R8
     LD @R15+, RP

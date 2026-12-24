@@ -698,23 +698,27 @@ public class K5FilmSimHarness {
                     infoBadPx, pbEraseR, ccmAfterExit));
         }
 
-        // T6: Multi-entry round-trip! Re-enter Photo 2 a 2nd time (with +0x8C already 1!),
-        // verify badge draws immediately AND ERASE opens menu, switch to VELVIA 50 (9),
-        // exit via onHide, and verify 0 badge pixels on INFO home screen!
+        // T6: Multi-entry round-trip reproducing the real-hardware preemption race!
+        // UiHostClient::show (0x105952AE) posts event #0x02 BEFORE setting +0x49=1,
+        // so the initial Photo 2 paint runs while "CISC"==0 and +0x49==0.
         if (mem.loadUnsigned8(CI_OBJ + 0x8C) != 1 || mem.loadUnsigned8(CI_OBJ + 0x49) != 0) {
             throw new AssertionError("T6: Unexpected pre-reentry flags (+0x8C/+0x49)");
+        }
+        fillFb(mem, 0);
+        call(emu, cpu, OSD_DMA_COMMIT, DISP_OBJ, FB_ADDR, 0, 0); // preempted paint (captures FB, draws 0)
+        if (countNonZeroPixels(mem, 0, FB_H, 0, FB_W) != 0) {
+            throw new AssertionError("T6: Preempted paint drew badge before onShow published CISC");
         }
         call(emu, cpu, mem.load32(CI_ENTER_VTABLE_SITE), CI_OBJ, 0, 0, 0);
         if (mem.load32(STATE_BASE + 0x70) != CISC_SENTINEL
                 || mem.loadUnsigned8(CI_OBJ + 0x49) != 1) {
             throw new AssertionError("T6: 2nd onShow failed to re-publish CISC / +0x49");
         }
-        fillFb(mem, 0);
-        call(emu, cpu, OSD_DMA_COMMIT, DISP_OBJ, FB_ADDR, 0, 0);
+        // Assert badge is ALREADY stamped by filmsim_ci_enter_hook with NO extra OSD_DMA_COMMIT!
         int reenterPx = countNonZeroPixels(mem, 0, FB_H, 0, FB_W);
         int reenterBoxPx = countNonZeroPixels(mem, 352, 400, 244, 484);
         if (reenterPx == 0 || reenterPx != reenterBoxPx || reenterPx != allBadgePx) {
-            throw new AssertionError("T6: Badge missing on 2nd entry: px=" + reenterPx);
+            throw new AssertionError("T6: Badge missing immediately after 2nd onShow: px=" + reenterPx);
         }
         // Belt-and-suspenders: if m_isShown (+0x49) drops to 0 without onHide, badge & ERASE disable
         mem.store8(CI_OBJ + 0x49, 0);
