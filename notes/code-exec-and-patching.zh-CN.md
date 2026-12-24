@@ -1,0 +1,66 @@
+[English](code-exec-and-patching.md) | 简体中文
+
+# 代码执行面、完整性审计与内存 Hook PoC
+
+> 安全声明：本仓库**绝不**修改磁盘上的固件文件，也**不**建议在实机上刷入任何修改后的固件。Trampoline Hook PoC 仅在 FrEmulator 仿真器内存中运行。
+
+## 1. 现有 SD / USB 入口审计（未发现任意原生代码加载器）
+
+在已审计的全部入口（`00077681.541` + `DEVELOP.MOD`、`AUTORUN.541`、`SYSPARAM.TXT`、`KBCHG.BIN`、`NOWAIT`、`PC VENDOR` 代理）中，固件仅解析文本指令或固定命令 ID，**未发现**类似佳能 `autoexec.bin` 的 SD 卡原生二进制加载器。
+
+| 入口 | 加载内容 | 限制 |
+| --- | --- | --- |
+| `00077681.541` + `DEVELOP.MOD`（`ScriptMode_*`） | 文本命令（如 `[DEBUG_MODE EN]`） | 固定命令表（[debug-script.zh-CN.md](debug-script.zh-CN.md)） |
+| `AUTORUN.541`（`AutoTest_*`） | 文本命令 | 固定关键词表，需先通过 `0x20/0x08` 握手（[autorun.zh-CN.md](autorun.zh-CN.md)） |
+| `SYSPARAM.TXT`（`SysParam_load`） | 键值覆写 | 固定 89 项 getter 表（[sysparam.zh-CN.md](sysparam.zh-CN.md)） |
+| `FWDC218B/C/D.BIN`（`fwup_load_image`） | 完整固件容器 | 严格校验文件大小（`0xA00000`、`0x80000`、`0xA80000`/`0xAC0000`） |
+
+## 2. 固件完整性与密码学签名审计
+
+对 `fw/fwdc218b_dec.bin`（10 MB FR80 映像）和 `fw/subcpu_arm.bin`（256 KB FM3 映像）进行不区分大小写的字符串扫描，**未发现**任何密码学签名或哈希库标记：
+
+| 关键词 | FR80 命中 | FM3 副处理器命中 | 说明 |
+| --- | --- | --- | --- |
+| `RSA` / `ECDSA` / `PKCS` / `X509` | 0 | 0 | 无非对称签名字符串 |
+| `SHA256` / `SHA-256` / `SHA1` / `SHA-1` | 0 | 0 | 无 SHA 字符串 |
+| `AES` / `CMAC` / `HMAC` | 0 | 0 | 无对称 MAC 字符串 |
+| `MD5` | 1（`0x1013C87E`） | 0 | 原始字节误命中（`\xc9\xb3Md5\xc8\x00\x05\x01\xb1`） |
+
+已知的容器保护机制仅限于 XOR 流混淆（`tools/pentax_fw.py`）和字和校验（非密码学签名）。在无实机条件下，不开展实机刷写验证。
+
+## 3. FR80 ROM 空白区（`0xFF` 连续 ≥ 16 KiB）
+
+扫描 `fw/fwdc218b_dec.bin` 的 `0x10200000–0x109FFFFF` 区间，发现**两块大体积连续 `0xFF` 空白区**，适合作为仿真器内的代码注入实验空间：
+
+| 区间 | 大小 | 说明 |
+| --- | --- | --- |
+| `0x107CCF7E–0x107FFFF7` | `209,018` B（204.1 KiB） | 紧跟数据/只读表之后、`0x10800000` 之前 |
+| `0x109E5F40–0x109FFFEF` | `106,672` B（104.2 KiB） | FR80 主映像尾部 |
+
+## 4. 候选 Hook 点（供研究与仿真验证）
+
+- `fwhdr_get_model_code`（`0x1047E176`）— 10 字节纯叶子函数（见下方 FrEmulator PoC）。
+- `Boot_try_autorun`（`0x105E4A42`）/ `Boot_try_script_mode`（`0x105E49FA`）— 开机分支闸门。
+- `factory_osd_draw`（`0x1060C722`）— 诊断叠加层的简洁 OSD Hook 点。
+- `key_is_pressed`（`0x104B73A2`）— 按键轮询统一入口。
+- `SysParam_load`（`0x104A5ED2`）— 运行时参数注入点。
+
+## 5. 内存 FR80 Trampoline Hook PoC（FrEmulator）
+
+`tools/fremu/K5HookDemoHarness.java` 演示了一个 Magic Lantern 风格的**纯内存** Trampoline Hook，挂钩 `fwhdr_get_model_code`（`0x1047E176`），不改动磁盘上的 `fw/fwdc218b_dec.bin`：
+
+1. 在仿真器内存中将 `0x1047E176` 起始 8 字节覆写为 `LDI:32 #0x107CD000, R12; JMP @R12`，跳转至未使用的 204 KiB `0xFF` 空白区（`0x107CCF7E–0x107FFFF7`，桩代码位于 `0x107CD000`，格式串位于 `0x107CD100`）。
+2. Trampoline 保存 `RP` 与 `R8..R9`，读取 `0x10000010` 处的机型码，调用固件自身的 `sprintf`（`0x106EEA1A`），格式化 `"ML-POC:%d"` 与 `541`（`0x21D`）。
+3. 恢复寄存器与 `RP`，原样回放 `fwhdr_get_model_code` 的原始 10 字节，最终干净返回调用方 `0x10ABFFF0`，返回值 `R4 = 541`。
+
+运行验证：
+```bash
+tools/fremu/build.sh --hook-demo
+```
+
+实测输出（FrEmulator）：
+```text
+Original @ 0x1047E176: 9F8C 1000 0010 9F20 04C4
+Hook steps=838 pc=0x10ABFFF0 ret=541 (0x21D) buf="ML-POC:541"
+PASS: in-memory FR80 trampoline hook called firmware sprintf and returned cleanly.
+```

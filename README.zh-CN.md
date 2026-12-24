@@ -90,17 +90,18 @@ python3 tools/firmware_setup.py status
 | 路径 | 内容 |
 | --- | --- |
 | [docs/](docs/debug-mode-guide.zh-CN.md) | 用户指南和实机测试记录表 |
-| [notes/](notes/README.zh-CN.md) | 分析笔记：内存映射、SD 卡入口、脚本命令表、调试模式读取点、完整性校验、K-5 对比、模拟器评估 |
+| [notes/](notes/README.zh-CN.md) | 分析笔记：三 CPU 内存映射、FM3 副处理器、RTOS/启动、GUI/按键、子系统、代码执行/Hook PoC、日志/ADJ、C 桩头文件（`k5iis_107_stubs.h`） |
 | `sdcard/` | 现成的 SD 卡脚本预置（`devmenu`、`enable`、`enable-autorun`、`disable`、`camlog`、`backup-*`、`sysparam-laptime`、`autorun-hello`） |
 | `tools/firmware_setup.py` | 校验、解压、解密你自己下载的官方固件 |
 | `tools/make_debug_card.py` | 生成和检查 SD 卡脚本（默认拒绝危险命令） |
 | `tools/make_sysparam.py` | 基于 93 个已模拟键生成并校验 `SYSPARAM.TXT` |
 | `tools/make_autorun.py` | 基于 25 个内置关键字生成并校验 `AUTORUN.541` |
 | `tools/hw_test.py` | 分步投递/清理 SD 卡测试文件并只读归档相机备份 |
+| `tools/parse_cam_log.py` | 只读检查 `KB541CAM.LOG`、`KB541.ADJ` 与 `KB541CPU.ADJ` 结构 |
 | `tools/pentax_fw.py` | 固件容器编解码、自检、完整性检查和修正（离线使用） |
-| `tools/emulate_parse.py`、`tools/fremu/` | 在 Ghidra P-code 模拟器或 Nikon FrEmulator 中运行固件的脚本解析器 |
-| `tools/gh.py`、`mkfunc.py`、`callers.py`、`containing.py`、`port_names.py`、`dump_decomp.py`、`ghidra_scripts/` | Ghidra / GhidraMCP 辅助工具 |
-| `tools/names.tsv`、`notes/*.tsv` | 地址到函数名的对照表 |
+| `tools/emulate_parse.py`、`tools/emulate_subcpu.py`、`tools/fremu/` | 在 Ghidra P-code / Nikon FrEmulator 中运行解析器/握手/内存 Hook PoC，在 Unicorn 中模拟 FM3 ARM 副处理器 |
+| `tools/gh.py`、`mkfunc.py`、`callers.py`、`containing.py`、`port_names.py`、`dump_decomp.py`、`gen_stubs.py`、`ghidra_scripts/` | Ghidra / GhidraMCP 辅助工具与 C 桩头文件生成器 |
+| `tools/names.tsv`、`notes/*.tsv` | 地址到函数名的对照表（309 个已验证 FR80 符号 + 副处理器符号表） |
 
 所有文档都有英文版（`*.md`，默认）和简体中文版（`*.zh-CN.md`）。
 

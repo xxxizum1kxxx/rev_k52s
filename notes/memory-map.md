@@ -40,7 +40,7 @@ The update loader (`fwup_load_image` @ `0x104B6A0E`) checks file sizes:
 
 ## RTOS and base library
 
-- The firmware does **not** use `INT #0x40` (the Fujitsu μITRON calling convention), so the plugin's `ResolveUTronSyscalls` does not apply. System services are plain function calls, for example `mutex_lock` / `mutex_unlock` (`0x101F5510` / `0x101F5524`).
+- **Correction:** the firmware **does** use `INT #0x40` (Fujitsu μITRON syscall trap). Static scan of `fw/fwdc218b_dec.bin` finds **112 `LDI:32 R12, target` + `INT #0x40` sites** (forward opcode scan allowing up to 3 setup halfwords), including a 50-target core kernel cluster in `0x100F924E–0x100FDD0C` called via wrappers in `0x101F4B00–0x101F5A00` (e.g. `mutex_lock` `0x101F5510` → `0x100FBFE4`, `mutex_unlock` `0x101F5524` → `0x100FC500`, `sleep_ms` `0x101F5780` → `0x100FA2B8`, `set_flg` `0x101F4E18` → `0x100FAD28`, `clr_flg` `0x101F4E30` → `0x100F9F20`). See [rtos-and-boot.md](rtos-and-boot.md) for the full table.
 - The code is C++-style: vtables are `{int16 this_adj, int16 0, fnptr}` and singletons are lazily created by `*_instance()`.
 - Named functions (from `tools/names.tsv`, applied to the Ghidra project):
   - Memory and strings: `op_new`, `op_delete`, `sprintf`, `strcmp`

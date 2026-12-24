@@ -39,8 +39,7 @@
 
 ## RTOS 与基础库
 
-- 固件里**没有**使用 `INT #0x40`（富士通 μITRON 的调用约定），所以插件自带的 `ResolveUTronSyscalls` 不适用。
-  系统服务通过普通函数调用实现，例如 `mutex_lock` / `mutex_unlock`（`0x101F5510` / `0x101F5524`）。
+- **勘误**：固件**确实**使用了 `INT #0x40`（富士通 μITRON 系统调用陷阱）。对 `fw/fwdc218b_dec.bin` 的静态扫描共发现 **112 处 `LDI:32 R12, target` + `INT #0x40` 调用点**（前向指令扫描，允许最多 3 个参数准备半字），其中核心内核入口共 **50** 个（`0x100F924E–0x100FDD0C`），由 `0x101F4B00–0x101F5A00` 封装函数簇调用（如 `mutex_lock` `0x101F5510` → `0x100FBFE4`、`mutex_unlock` `0x101F5524` → `0x100FC500`、`sleep_ms` `0x101F5780` → `0x100FA2B8`、`set_flg` `0x101F4E18` → `0x100FAD28`、`clr_flg` `0x101F4E30` → `0x100F9F20`）。完整表见 [rtos-and-boot.zh-CN.md](rtos-and-boot.zh-CN.md)。
 - 代码是 C++ 风格：虚表格式为 `{int16 this_adj, int16 0, fnptr}`，单例通过 `*_instance()` 懒初始化。
 - 已命名的函数（来源：`tools/names.tsv`，已写回 Ghidra 项目）：
   - 内存与字符串：`op_new`、`op_delete`、`sprintf`、`strcmp`

@@ -90,17 +90,18 @@ To update the camera itself to 1.07, follow Ricoh's own procedure on that page: 
 | Path | Contents |
 | --- | --- |
 | [docs/](docs/debug-mode-guide.md) | User guide and hardware test log |
-| [notes/](notes/README.md) | Analysis notes: memory map, SD entry points, script command table, debug-mode consumers, integrity checks, K-5 comparison, emulator evaluation |
+| [notes/](notes/README.md) | Analysis notes: triple-CPU memory map, FM3 Sub-CPU, RTOS/boot, GUI/keys, subsystems, code-exec/hook PoC, logs/ADJ, C stubs header (`k5iis_107_stubs.h`) |
 | `sdcard/` | Ready-made SD-card script presets (`devmenu`, `enable`, `enable-autorun`, `disable`, `camlog`, `backup-*`, `sysparam-laptime`, `autorun-hello`) |
 | `tools/firmware_setup.py` | Verify, extract and decode the official firmware you downloaded |
 | `tools/make_debug_card.py` | Generate and check SD-card scripts (refuses dangerous commands by default) |
 | `tools/make_sysparam.py` | Generate and validate `SYSPARAM.TXT` against all 93 emulated keys |
 | `tools/make_autorun.py` | Generate and validate `AUTORUN.541` against all 25 built-in keywords |
 | `tools/hw_test.py` | Stage/clean SD-card test steps and archive read-only camera backups |
+| `tools/parse_cam_log.py` | Read-only structural inspector for `KB541CAM.LOG`, `KB541.ADJ`, and `KB541CPU.ADJ` |
 | `tools/pentax_fw.py` | Firmware container codec, self-test, integrity check/fix (offline use) |
-| `tools/emulate_parse.py`, `tools/fremu/` | Run the firmware's script parser in Ghidra P-code emulation or Nikon FrEmulator |
-| `tools/gh.py`, `mkfunc.py`, `callers.py`, `containing.py`, `port_names.py`, `dump_decomp.py`, `ghidra_scripts/` | Ghidra / GhidraMCP helpers |
-| `tools/names.tsv`, `notes/*.tsv` | Address → name tables |
+| `tools/emulate_parse.py`, `tools/emulate_subcpu.py`, `tools/fremu/` | Emulate FR80 parser/handshake/in-memory hook PoC (Ghidra P-code / Nikon FrEmulator) and FM3 ARM Sub-CPU (Unicorn) |
+| `tools/gh.py`, `mkfunc.py`, `callers.py`, `containing.py`, `port_names.py`, `dump_decomp.py`, `gen_stubs.py`, `ghidra_scripts/` | Ghidra / GhidraMCP helpers and C stub header generator |
+| `tools/names.tsv`, `notes/*.tsv` | Address → name tables (309 verified FR80 symbols + Sub-CPU map) |
 
 Every document exists in English (`*.md`, default) and Simplified Chinese (`*.zh-CN.md`).
 

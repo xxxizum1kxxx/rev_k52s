@@ -42,30 +42,43 @@ The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at
 
 ## Documents
 
-- [memory-map.md](memory-map.md): container layout, address spaces, system flags
-- [sd-file-entrypoints.md](sd-file-entrypoints.md): every SD-card entry file
+- [memory-map.md](memory-map.md): container layout, triple-CPU overview, address spaces, system flags
+- [subcpu-arm.md](subcpu-arm.md), `subcpu-names.tsv`: Fujitsu FM3 (ARM Cortex-M3) SR/DR/AH/Astrotracer Sub-CPU analysis and Unicorn verification (`tools/emulate_subcpu.py`)
+- [rtos-and-boot.md](rtos-and-boot.md): triple-CPU boot flow, singleton init hub, corrected μITRON `INT #0x40` syscall table, heap
+- [gui-and-input.md](gui-and-input.md): OSD/screen framework, complete 54-entry key matrix, 16-entry mode dial table
+- [camera-subsystems.md](camera-subsystems.md): settings store, flash partitions, `InternalCmdBroker`, USB/`PC VENDOR` broker, Body-CPU IPC, capture/LV/SR hooks
+- [code-exec-and-patching.md](code-exec-and-patching.md): SD/USB code-load audit, crypto signature audit, ROM caves, in-memory FrEmulator hook PoC (`tools/fremu/K5HookDemoHarness.java`)
+- [camera-logs-and-adj.md](camera-logs-and-adj.md): `KB541CAM.LOG`, `KB541.ADJ`, and `KB541CPU.ADJ` layouts and read-only parser (`tools/parse_cam_log.py`)
+- [k5iis_107_stubs.h](k5iis_107_stubs.h): Magic Lantern-style C stubs header generated from `tools/names.tsv` (309 verified FR80 symbols) via `tools/gen_stubs.py`
+- [sd-file-entrypoints.md](sd-file-entrypoints.md): every SD-card entry file (`KBCHG.BIN`, `NOWAIT`, `C:\%08d.bin`/`.jpg`, `WRITE_CF_VNDR`)
 - [debug-script.md](debug-script.md): factory script file name, entry conditions, command table, execution semantics
 - `emulate_parse_all.txt`: P-code emulation results
 - [../docs/debug-mode-guide.md](../docs/debug-mode-guide.md): user guide and hardware test log
-- [debug-mode-consumers.md](debug-mode-consumers.md): every DEBUG_MODE read, the TEST MODE menu page, the in-menu exit
+- [debug-mode-consumers.md](debug-mode-consumers.md): every DEBUG_MODE read, the TEST MODE menu page (`0x65`/`0x67` commit logic), the in-menu exit
 - [firmware-checksum.md](firmware-checksum.md): updater model-marker check, zero word-sum rule, `pentax_fw.py checksum/fix`
 - [k5-vs-k5iis.md](k5-vs-k5iis.md): comparison with K-5 1.16 and function-name porting (`tools/port_names.py`)
 - [fremulator-eval.md](fremulator-eval.md), `fremulator_parse_all.txt`: running `parse_command` on Nikon FrEmulator (`tools/fremu/`)
-- [sysparam.md](sysparam.md), [fremulator_sysparam_all.txt](fremulator_sysparam_all.txt): all 93 `SYSPARAM.TXT` keys verified in FrEmulator
-- [autorun.md](autorun.md), [fremulator_autorun_probe.txt](fremulator_autorun_probe.txt): all 25 `AUTORUN.541` keywords, error codes, and FrEmulator probe results
+- [sysparam.md](sysparam.md), [fremulator_sysparam_all.txt](fremulator_sysparam_all.txt): all 93 `SYSPARAM.TXT` keys verified in FrEmulator, getter jump table, and high-value consumers
+- [autorun.md](autorun.md), [fremulator_autorun_probe.txt](fremulator_autorun_probe.txt): all 25 `AUTORUN.541` keywords, error codes, `0x82` handshake root cause, and FrEmulator probe results
 - Tools:
-  - Card files and emulation: `tools/make_debug_card.py`, `tools/make_sysparam.py`, `tools/make_autorun.py`, `tools/hw_test.py`, `tools/emulate_parse.py`
-  - Firmware handling: `tools/firmware_setup.py`, `tools/pentax_fw.py`
-  - Analysis helpers: `tools/port_names.py`, `tools/containing.py`, `tools/dump_decomp.py`
-  - FrEmulator build: `tools/fremu/build.sh`
+  - Card files and emulation: `tools/make_debug_card.py`, `tools/make_sysparam.py`, `tools/make_autorun.py`, `tools/hw_test.py`, `tools/emulate_parse.py`, `tools/emulate_subcpu.py`
+  - Firmware & logs: `tools/firmware_setup.py`, `tools/pentax_fw.py`, `tools/parse_cam_log.py`
+  - Analysis helpers & stubs: `tools/port_names.py`, `tools/containing.py`, `tools/dump_decomp.py`, `tools/gen_stubs.py`, `tools/ghidra_scripts/SetupK5MemoryAndNames.java`
+  - FrEmulator build & PoC: `tools/fremu/build.sh` (`--autorun --probe-handshake`, `--hook-demo`)
 
 Raw decompiler output (`notes/dec_*.c`) is derived from the copyrighted firmware and is not committed. Regenerate it locally with `tools/dump_decomp.py`.
 
 ## Open leads
 
-- `C:\%08d.bin` (0x1078F4CC), `C:\%08d.jpg` (0x1078F4D8).
-- Precondition that lets `AUTORUN.541` handshake `0x1060B090` → `0x1060B7BA(0x20, 0x08)` succeed instead of returning `0x82` (`Command is Rejected`).
-- Which UI display condition surfaces `ENABLE_RELEASE_LAP_TIME_DISPLAY`'s 10-frame burst average (`0x1052AE46` → `0x102AA564`).
+- Resolved statically / in FrEmulator (pending hardware confirmation if desired):
+  - `C:\%08d.bin` (`DAC_DUMP`) and `C:\%08d.jpg` (`DAC_STORE_IMG`) — see [sd-file-entrypoints.md](sd-file-entrypoints.md).
+  - `AUTORUN.541` handshake `0x1060B090` → `0x1060B7BA(0x20, 0x08)` `0x82` root cause (`0x1049E2F8(mgr,0) == 1` inner gate, `mgr[2] ∈ {2,3}` outer gate) — verified in FrEmulator (`--probe-handshake`); see [autorun.md](autorun.md).
+  - `ENABLE_RELEASE_LAP_TIME_DISPLAY` consumer (`0x102AA564`, gated on `obj+0x350 == 1`) — see [sysparam.md](sysparam.md).
+- Remaining open leads:
+  - Inspect the 2 out-of-band `INT #0x40` targets outside `0x100F924E..0x100FDD0C` (`0x101F756E`, `0x10480A6C`) and identify the exact μITRON service IDs for the unnamed `uitron_kern_*` entries.
+  - Identify the exact UI screen class behind `0x102AA564` and the real-world meanings of `0x1049E2F8(mgr, 0)` and `(mgr, 2)`.
+  - Deeper Body Control CPU (`KB541CPU.BIN` / Section C) disassembly once its MCU ISA is confirmed.
+  - Hardware verification of untested `SYSPARAM.TXT`, `AUTORUN.541`, and `TEST MODE` paths.
 
 ## Environment
 

@@ -37,31 +37,44 @@
   - `FUN_10245f40`：`ui_show_debug_mode_label`，`_DAT_c000468c` 为 0 时显示 `"DEBUG MODE"`，否则显示 `"PC VENDOR"`
   - `FUN_1060f57a`：用 `C:\%08d.%03d` 拼出调试脚本文件名
 
-## 隐藏功能解锁（阶段二）文档
+## 文档索引
 
-- [memory-map.zh-CN.md](memory-map.zh-CN.md)：容器布局、地址空间、系统标志
-- [sd-file-entrypoints.zh-CN.md](sd-file-entrypoints.zh-CN.md)：全部 SD 卡入口文件
+- [memory-map.zh-CN.md](memory-map.zh-CN.md)：容器布局、三 CPU 概览、地址空间、系统标志
+- [subcpu-arm.zh-CN.md](subcpu-arm.zh-CN.md)、`subcpu-names.tsv`：富士通 FM3（ARM Cortex-M3）SR/DR/AH/天体追踪副处理器分析与 Unicorn 验证（`tools/emulate_subcpu.py`）
+- [rtos-and-boot.zh-CN.md](rtos-and-boot.zh-CN.md)：三 CPU 启动流程、单例初始化中枢、勘误后的 μITRON `INT #0x40` 系统调用表与堆函数
+- [gui-and-input.zh-CN.md](gui-and-input.zh-CN.md)：OSD/界面框架、完整 54 项按键矩阵、16 项模式拨盘跳转表
+- [camera-subsystems.zh-CN.md](camera-subsystems.zh-CN.md)：中央设置库、Flash 分区、`InternalCmdBroker`、USB/`PC VENDOR` 代理、机身 CPU IPC、拍摄/LV/SR 挂钩点
+- [code-exec-and-patching.zh-CN.md](code-exec-and-patching.zh-CN.md)：SD/USB 代码加载面审计、签名审计、ROM 空白区、纯内存 FrEmulator Hook PoC（`tools/fremu/K5HookDemoHarness.java`）
+- [camera-logs-and-adj.zh-CN.md](camera-logs-and-adj.zh-CN.md)：`KB541CAM.LOG`、`KB541.ADJ` 与 `KB541CPU.ADJ` 结构与只读解析工具（`tools/parse_cam_log.py`）
+- [k5iis_107_stubs.h](k5iis_107_stubs.h)：由 `tools/gen_stubs.py` 从 `tools/names.tsv`（309 个已验证 FR80 符号）生成的 Magic Lantern 风格 C 桩头文件
+- [sd-file-entrypoints.zh-CN.md](sd-file-entrypoints.zh-CN.md)：全部 SD 卡入口文件（`KBCHG.BIN`、`NOWAIT`、`C:\%08d.bin`/`.jpg`、`WRITE_CF_VNDR`）
 - [debug-script.zh-CN.md](debug-script.zh-CN.md)：工厂脚本的文件名、进入条件、命令表、执行语义
 - `notes/emulate_parse_all.txt`：P-code 模拟验证结果
 - [../docs/debug-mode-guide.zh-CN.md](../docs/debug-mode-guide.zh-CN.md)：用户指南和实机测试记录表
-- [debug-mode-consumers.zh-CN.md](debug-mode-consumers.zh-CN.md)：DEBUG_MODE 的全部读取点、TEST MODE 菜单页、菜单内退出方式
+- [debug-mode-consumers.zh-CN.md](debug-mode-consumers.zh-CN.md)：DEBUG_MODE 的全部读取点、TEST MODE 菜单页（`0x65`/`0x67` 提交逻辑）、菜单内退出方式
 - [firmware-checksum.zh-CN.md](firmware-checksum.zh-CN.md)：升级器的机型标记检查、字和为 0 规则、`pentax_fw.py checksum/fix`
 - [k5-vs-k5iis.zh-CN.md](k5-vs-k5iis.zh-CN.md)：与 K-5 1.16 的对比和函数名移植（`tools/port_names.py`）
 - [fremulator-eval.zh-CN.md](fremulator-eval.zh-CN.md)、`notes/fremulator_parse_all.txt`：Nikon FrEmulator 运行 `parse_command` 的评估（`tools/fremu/`）
-- [sysparam.zh-CN.md](sysparam.zh-CN.md)、[fremulator_sysparam_all.txt](fremulator_sysparam_all.txt)：经 FrEmulator 验证的全部 93 个 `SYSPARAM.TXT` 键表
-- [autorun.zh-CN.md](autorun.zh-CN.md)、[fremulator_autorun_probe.txt](fremulator_autorun_probe.txt)：经 FrEmulator 验证的全部 25 个 `AUTORUN.541` 关键字、错误码与探测输出
+- [sysparam.zh-CN.md](sysparam.zh-CN.md)、[fremulator_sysparam_all.txt](fremulator_sysparam_all.txt)：经 FrEmulator 验证的全部 93 个 `SYSPARAM.TXT` 键表、getter 跳转表与高价值消费方
+- [autorun.zh-CN.md](autorun.zh-CN.md)、[fremulator_autorun_probe.txt](fremulator_autorun_probe.txt)：经 FrEmulator 验证的全部 25 个 `AUTORUN.541` 关键字、错误码、`0x82` 握手根因与探测输出
 - 工具：
-  - 卡文件与模拟：`tools/make_debug_card.py`、`tools/make_sysparam.py`、`tools/make_autorun.py`、`tools/hw_test.py`、`tools/emulate_parse.py`
-  - 固件处理：`tools/firmware_setup.py`、`tools/pentax_fw.py`
-  - 分析辅助：`tools/port_names.py`、`tools/containing.py`、`tools/dump_decomp.py`
-  - FrEmulator 构建：`tools/fremu/build.sh`
+  - 卡文件与模拟：`tools/make_debug_card.py`、`tools/make_sysparam.py`、`tools/make_autorun.py`、`tools/hw_test.py`、`tools/emulate_parse.py`、`tools/emulate_subcpu.py`
+  - 固件与日志：`tools/firmware_setup.py`、`tools/pentax_fw.py`、`tools/parse_cam_log.py`
+  - 分析辅助与桩生成：`tools/port_names.py`、`tools/containing.py`、`tools/dump_decomp.py`、`tools/gen_stubs.py`、`tools/ghidra_scripts/SetupK5MemoryAndNames.java`
+  - FrEmulator 构建与 PoC：`tools/fremu/build.sh`（`--autorun --probe-handshake`、`--hook-demo`）
 
 原始反编译输出（`notes/dec_*.c`）属于受版权保护固件的派生内容，不提交到仓库，可以用 `tools/dump_decomp.py` 在本地重新生成。
 
 ## 后续线索
-- `C:\%08d.bin`（0x1078F4CC）、`C:\%08d.jpg`（0x1078F4D8）。
-- 让 `AUTORUN.541` 初始化握手 `0x1060B090` → `0x1060B7BA(0x20, 0x08)` 成功而非返回 `0x82`（`Command is Rejected`）的前置状态。
-- 让 `ENABLE_RELEASE_LAP_TIME_DISPLAY` 的 10 连拍均值（`0x1052AE46` → `0x102AA564`）在屏幕上可见的显示条件。
+- 已通过静态分析 / FrEmulator 解决（待按需实机验证）：
+  - `C:\%08d.bin`（`DAC_DUMP`）与 `C:\%08d.jpg`（`DAC_STORE_IMG`）— 见 [sd-file-entrypoints.zh-CN.md](sd-file-entrypoints.zh-CN.md)。
+  - `AUTORUN.541` 初始化握手 `0x1060B090` → `0x1060B7BA(0x20, 0x08)` 返回 `0x82` 的根因（内层闸门 `0x1049E2F8(mgr,0) == 1`，外层闸门 `mgr[2] ∈ {2,3}`），已在 FrEmulator 中通过 `--probe-handshake` 动态验证 — 见 [autorun.zh-CN.md](autorun.zh-CN.md)。
+  - `ENABLE_RELEASE_LAP_TIME_DISPLAY` 消费方（`0x102AA564`，条件 `obj+0x350 == 1`）— 见 [sysparam.zh-CN.md](sysparam.zh-CN.md)。
+- 仍待深入的方向：
+  - 核实 `0x100F924E..0x100FDD0C` 之外的 2 处 `INT #0x40` 目标（`0x101F756E`、`0x10480A6C`），并进一步标注未命名 `uitron_kern_*` 的具体 μITRON 服务语义。
+  - 识别 `0x102AA564` 对应的具体 UI 界面类以及 `0x1049E2F8(mgr, 0)` / `(mgr, 2)` 的实机含义。
+  - 确认 C 段机身控制 CPU（`KB541CPU.BIN`）指令集后继续反汇编分析。
+  - 在有实机条件时验证其余 `SYSPARAM.TXT`、`AUTORUN.541` 和 `TEST MODE` 路径。
 
 ## 环境与使用
 - Ghidra 12.1.x / 12.2+（`tools/ghidra-mcp-headless.sh` 与 `tools/fremu/build.sh` 会在 macOS Homebrew Caskroom、`~/tools/`、`/opt/` 下自动探测 `GHIDRA_HOME` 和 JDK 21+ `JAVA_HOME`），需安装扩展 `ghidra-fr60`（FR60 和 FR81）和 `GhidraMCP` 7.0+（按对应 Ghidra 版本从源码编译）。
