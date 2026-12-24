@@ -88,7 +88,7 @@ Keys in the `calib-dangerous` tier (`PM_PARAM`, `DO_DA_CALIB`, `DAC_*`, `DA_*`) 
 | 46 | `LV_DEBUG_SW` | 1 | pipeline-alter | `+0x120:1B(bool)` | |
 | 47 | `ENABLE_ROLLING_CAPTURE` | 2 | pipeline-alter | `+0x121:3B` | |
 | 48 | `ENABLE_ROLLING_STILL` | 4 | pipeline-alter | `+0x124:1B(bool) +0x150:4B` | |
-| 49 | `ENABLE_RELEASE_LAP_TIME_DISPLAY` | 1 | **display-safe** | `+0x125:1B(bool)` | getter idx `0x58`; no LCD/top-LCD overlay observed on a normal single shot on K-5 IIs 1.07 (`0x1052AE46` also checks `obj->half[0xC34] == 1/2`) |
+| 49 | `ENABLE_RELEASE_LAP_TIME_DISPLAY` | 1 | **display-safe** | `+0x125:1B(bool)` | getter idx `0x58`; `0x1052AE12..0x1052AFA2` counts burst releases in `obj->half[0xC34]` (reset at `0x1052CEC6`), averages frames 2..10 (`/9`) and emits event `0x00D00027` → `half[0x6E8]` → UI `0x102AA564`. Verified on K-5 IIs 1.07: no visible overlay on rear LCD or top LCD on either a single shot or a 10+ frame burst |
 | 50 | `ENABLE_SVD_1EV_UP` | 1 | pipeline-alter | `+0x126:1B(bool)` | |
 | 51 | `DISABLE_V_SHADING_CORR` | 1 | pipeline-alter | `+0x127:1B(bool)` | |
 | 52 | `DISABLE_H_SHADING_CORR` | 1 | pipeline-alter | `+0x128:1B(bool)` | |

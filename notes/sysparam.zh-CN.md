@@ -88,7 +88,7 @@ python3 tools/make_sysparam.py check sdcard/sysparam-laptime/SYSPARAM.TXT --emul
 | 46 | `LV_DEBUG_SW` | 1 | pipeline-alter | `+0x120:1B(bool)` | |
 | 47 | `ENABLE_ROLLING_CAPTURE` | 2 | pipeline-alter | `+0x121:3B` | |
 | 48 | `ENABLE_ROLLING_STILL` | 4 | pipeline-alter | `+0x124:1B(bool) +0x150:4B` | |
-| 49 | `ENABLE_RELEASE_LAP_TIME_DISPLAY` | 1 | **display-safe** | `+0x125:1B(bool)` | 读取索引 `0x58`；K-5 IIs 1.07 实测普通单拍后 LCD/肩屏无显示（`0x1052AE46` 还检查 `obj->half[0xC34] == 1/2`） |
+| 49 | `ENABLE_RELEASE_LAP_TIME_DISPLAY` | 1 | **display-safe** | `+0x125:1B(bool)` | 读取索引 `0x58`；`0x1052AE12..0x1052AFA2` 在单次连拍内累加 `obj->half[0xC34]`（松手结束时由 `0x1052CEC6` 归零），第 10 张对第 2..10 张间隔求均值（`/9`）并发送事件 `0x00D00027` → `half[0x6E8]` → UI `0x102AA564`。K-5 IIs 1.07 实测单拍与 10+ 连拍均未在背面 LCD/肩屏见到可见叠加 |
 | 50 | `ENABLE_SVD_1EV_UP` | 1 | pipeline-alter | `+0x126:1B(bool)` | |
 | 51 | `DISABLE_V_SHADING_CORR` | 1 | pipeline-alter | `+0x127:1B(bool)` | |
 | 52 | `DISABLE_H_SHADING_CORR` | 1 | pipeline-alter | `+0x128:1B(bool)` | |

@@ -91,10 +91,11 @@ python3 tools/firmware_setup.py status
 | --- | --- |
 | [docs/](docs/debug-mode-guide.zh-CN.md) | 用户指南和实机测试记录表 |
 | [notes/](notes/README.zh-CN.md) | 分析笔记：内存映射、SD 卡入口、脚本命令表、调试模式读取点、完整性校验、K-5 对比、模拟器评估 |
-| `sdcard/` | 现成的 SD 卡脚本预置（`devmenu`、`enable`、`disable`、`camlog`、`backup-*`、`sysparam-laptime`） |
+| `sdcard/` | 现成的 SD 卡脚本预置（`devmenu`、`enable`、`enable-autorun`、`disable`、`camlog`、`backup-*`、`sysparam-laptime`、`autorun-hello`） |
 | `tools/firmware_setup.py` | 校验、解压、解密你自己下载的官方固件 |
 | `tools/make_debug_card.py` | 生成和检查 SD 卡脚本（默认拒绝危险命令） |
 | `tools/make_sysparam.py` | 基于 93 个已模拟键生成并校验 `SYSPARAM.TXT` |
+| `tools/make_autorun.py` | 基于 25 个内置关键字生成并校验 `AUTORUN.541` |
 | `tools/hw_test.py` | 分步投递/清理 SD 卡测试文件并只读归档相机备份 |
 | `tools/pentax_fw.py` | 固件容器编解码、自检、完整性检查和修正（离线使用） |
 | `tools/emulate_parse.py`、`tools/fremu/` | 在 Ghidra P-code 模拟器或 Nikon FrEmulator 中运行固件的脚本解析器 |

@@ -88,8 +88,8 @@ K-5 IIs 1.07 `SWITCH TEST` 实测确认：**`DISP`（按键码 10）为回放键
 
 | 项目 | 说明 | 建议 |
 | --- | --- | --- |
-| CAPTURE/SYSTEM TEST | 拍摄/系统测试 | 内容未逆向，先不进入 |
-| AF TEST | AF 测试 | 同上 |
+| CAPTURE/SYSTEM TEST | 5 个可调项（`Test Item0`–`Test Item4`，`SysParam_mgr+0x30[0..4]`） | 仅查看并按 `MENU` 退出为只读；**切勿按 `OK`**（经 `0x10231E70` → `0x104A5E7E` + `0x104A8B6C` 写入） |
+| AF TEST | 3 个可调项（`AF Area Test`、`AF Area Number`、`FocusCorr` `[um]` 标尺） | 仅查看并按 `MENU` 退出为只读；**切勿按 `OK`**（经 `0x1022ADFC` → `0x104F8366` / `0x104F83F2` 写入） |
 | STRINGS DISP TEST | 逐条显示界面字符串 | 只读，可以看 |
 | Icon Test | 显示图标 | 只读，可以看 |
 | **DEBUG MODE DISABLE** | 弹出 `DISABLE DEBUG MODE ?`，选 `DISABLE` 关闭调试模式 | 备用退出方式，见第 4 节 |
@@ -125,9 +125,9 @@ K-5 IIs 1.07 `SWITCH TEST` 实测确认：**`DISP`（按键码 10）为回放键
 
 ### 3.5 AUTORUN 脚本（需要 `SCRIPT_EN_MODE EN`，进阶）
 
-开机时如果卡上有 `AUTORUN.541`，相机会执行一种 BASIC 风格的测试脚本，最大 20000 字节，结果追加到 `CHKDAT.541`。
+开启 `SCRIPT_EN_MODE` 且卡根目录存在 `AUTORUN.541` 时，相机会加载这套 25 关键字的 BASIC 风格脚本（上限 20,000 字节，必须 CRLF 换行，`//` 注释），`FILEOUT` 追加写入 `CHKDAT.541`。
 
-已知的控制流关键字有 `PRINT WAIT GOTO GOSUB IF WHILE FILEOUT FSEARCH TIMERON` 等。和相机操作有关的命令表还没逆向，暂时不建议使用。
+完整的 25 项关键字、错误码以及 `tools/make_autorun.py` / `K5AutorunHarness.java` 见 [notes/autorun.zh-CN.md](../notes/autorun.zh-CN.md)。解释器内**不存在外部相机命令表**，未匹配行返回 `id = 0x1A` 并静默跳过。实机启动时，第 1 行脚本前的握手指令（`0x1060B090` → `0x1060B7BA(0x20, 0x08)`）返回了 `Command is Rejected`（`0x82`）。
 
 ## 4. 退出与恢复
 
@@ -159,7 +159,10 @@ K-5 IIs 1.07 `SWITCH TEST` 实测确认：**`DISP`（按键码 10）为回放键
 | 4 | Menu2 → SWITCH TEST | 按键名随按键高亮 | **通过** — `DISP` = **回放键**，`DOOR` = **SD 卡舱门打开** | 确认按键码 `10` 与 `0x1E` 对应的实体开关 |
 | 5 | `camlog` 卡 | 显示 TOTAL COUNT（快门次数） | **通过** — 直接显示快门计数等信息，左下角提示 `Menu Exit` | 在 `DEBUG_MODE` 开启时**关着卡门**即可触发 |
 | 6 | `backup-cpu-rom`、`backup-dsp-rom`、`backup-adj`、`backup-camlog` | 卡上出现相应文件 | **通过** — `KB541CPU.BIN`（524,288 B / `0x80000`）、`KB541DSP.BIN`（10,485,760 B / `0xA00000`）、`KB541.ADJ`（786,432 B / `0xC0000`）、`KB541CPU.ADJ`（16,384 B / `0x4000`）、`KB541CAM.LOG`（8,192 B / `0x2000`） | `CPU_ROM_STORE`/`DSP_ROM_STORE` 显示 `WAIT... → COMPLETE...` 后无退出提示（DSP 写入约 1 秒）；`ALL_ADJ_DAT_READ` 先后显示 `DSP ADJ COMPLETE...` / `CPU ADJ COMPLETE...`。全部仅本机 `0444` 只读归档 |
-| 7 | `sysparam-laptime`，在调试模式下拍一张 | 显示释放耗时 | **未见显示** — 普通单拍后 LCD 与肩屏均与平常相同 | `SysParam_get(0x58)`（`0x1052AE46`）在发事件 `0x00D00027` 前还检查 `obj->half[0xC34] == 1/2`，触发前提待进一步逆向 |
+| 7 | `sysparam-laptime`，在调试模式下拍一张 | 显示释放耗时 | **未见显示** — 普通单拍后 LCD 与肩屏均与平常相同 | `0x1052AE12` 对连拍第 2..10 张求均值（`obj->half[0xC34]`，松手时由 `0x1052CEC6` 归零） |
+| 7b | `sysparam-laptime`，连拍按住 10 张以上直至降速 | 显示第 2..10 张平均耗时 | **未见显示** — 连拍期间 LCD 黑屏直至松手出预览，肩屏正常 | 已实机验证；`0x1052AE46` → `0x00D00027` → `0x102AA564` 未在常规拍摄 UI 上产生可见叠加 |
 | 8 | TEST MODE 页 → STRINGS DISP TEST / Icon Test | 显示字符串或图标列表 | **通过** — 两项均可正常点进并操作 | 只读 |
+| 8b | TEST MODE 页 → CAPTURE/SYSTEM TEST（`0x67`）/ AF TEST（`0x65`），按 `MENU` 退出 | 查看当前值且不修改状态 | **通过（只读查看）** — `0x67` 显示 `Test Item0`–`Test Item4`（全 `0`）；`0x65` 显示 `AF Area Test`（`0`）、`AF Area Number`（`0`）、`FocusCorr`（`0 [um]` 条形标尺） | **未按 `OK`**（避免触发 `0x10231E70` / `0x1022ADFC` 写参数） |
 | 9 | TEST MODE 页 → DEBUG MODE DISABLE → DISABLE | TEST MODE 页消失 | **通过** — 正常退出调试模式 | 免卡退出路径已验证 |
-| 10 | `disable` 卡 | 恢复正常 | 本次未复测 | 步骤 9 已验证菜单退出；SD 卡已用 `hw_test.py` 清理 |
+| 10 | `disable` 卡 | 关闭 `DEBUG_MODE`、`SW_DEBUG_MENU`、`SCRIPT_EN_MODE` | **通过** — 已执行退出脚本；SD 卡已用 `hw_test.py stage ... clean --clean-chkdat` 清理 | 下次关门正常开机确认 `TEST MODE` 页已消失 |
+| 11 | `enable-autorun` + `autorun-hello`（`AUTORUN.541`） | 显示 `K-5 IIs AUTORUN OK` 并写入 `CHKDAT.541` | **已加载并显示 2 行**：`Command is Rejected` / `Script is Finished`（未生成 `CHKDAT.541`） | 执行第 1 行前的握手指令 `0x1060B090` → `0x1060B7BA(0x20, 0x08)` 返回 `0x82` |

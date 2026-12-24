@@ -17,18 +17,18 @@ The full list of path strings and where they are used is in `notes/sd_paths_raw.
 | `C:\KBCHG.BIN` | Update flow | - | `FUN_104b3ac8` | Reads one parameter (`sscanf`) and passes it to the updater |
 | `C:\NOWAIT` | Update flow | If the file is **absent**, the updater waits for a key | `FUN_104b6f3e` | When present, skips waits and confirmations during update |
 
-## 2. AUTORUN script language (control-flow keywords)
+## 2. AUTORUN script language (25 built-in keywords)
 
-The keyword table is at 0x1079F067:
+The full 25-entry keyword table (`0x1079F068`, jump table `0x1079EFD4`), parser rules, error codes, and FrEmulator harness (`tools/fremu/K5AutorunHarness.java`, `tools/make_autorun.py`) are documented in [autorun.md](autorun.md):
 
 ```
-END EXIT PAUSE WAIT GOTO IFGOTO ALLCLR CLS PRINT LANGUAGE COLOR
+END EXIT PAUSE WAIT GOTO IFGOTO ALLCLR CLS PRINT LANGUAGE COLOR $ %
 GOSUB IFGOSUB RETURN IF ELSE WHILE INTERVAL CYCLE FILEOUT FSEARCH TIMERON TIMEROFF
 ```
 
-Error messages: `Command Error / Command Not Support / Command is Rejected / Illegal Parameter / Syntax Error / Data Over Flow / Script is Finished`.
+Error messages: `Command Error / Command Not Support / Command is Rejected / Illegal Parameter / Syntax Error / Data Over Flow / Unknown Error / Script is Finished`.
 
-This is the same kind of mechanism as the "factory scripts" in the GR IV research. Camera-function commands (not in the table above) are forwarded by the interpreter to the camera command layer. That command table has not been extracted yet and is left for future work.
+**Correction:** K-5 IIs 1.07 has **no external camera-command table** in `AUTORUN.541`; unrecognized lines return `id = 0x1A` and are silently skipped. On real hardware, `0x106093A8` sends a pre-script handshake (`0x1060B090` → `0x1060B7BA(0x20, 0x08)`) that returned `0x82` (`Command is Rejected`) before line 1 executed.
 
 ## 3. SYSPARAM.TXT
 

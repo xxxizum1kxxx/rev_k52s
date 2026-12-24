@@ -126,6 +126,7 @@ DEVELOP_MOD = bytes.fromhex("07012c1f10031e16052d")
 
 PRESETS = {
     "enable": ["DEBUG_MODE EN", "SW_DEBUG_MENU EN"],
+    "enable-autorun": ["DEBUG_MODE EN", "SW_DEBUG_MENU EN", "SCRIPT_EN_MODE EN"],
     "disable": ["DEBUG_MODE DIS", "SW_DEBUG_MENU DIS", "SCRIPT_EN_MODE DIS"],
     "devmenu": ["OPEN_DEBUG_MENU"],
     "camlog": ["CAM_LOG_DISP"],

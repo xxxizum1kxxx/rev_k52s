@@ -1,0 +1,7 @@
+// K-5 IIs 1.07 read-only AUTORUN verification (zero shutter actuation)
+ALLCLR
+PRINT "K-5 IIs AUTORUN OK"
+PRINT "LOG -> CHKDAT.541"
+FILEOUT "K-5 IIs AUTORUN OK"
+WAIT 3000
+END

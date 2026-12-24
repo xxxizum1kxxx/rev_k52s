@@ -1,0 +1,81 @@
+[English](autorun.md) | 简体中文
+
+# `AUTORUN.541` 规范（K-5 IIs，固件 1.07）
+
+以下全部 25 项关键字、错误码与解析规则均通过在 Nikon FrEmulator（`tools/fremu/K5AutorunHarness.java`）中直接运行固件原生 `AutoTest` / `Autorun` FR80 代码（`0x106094C8`、`0x1060A3E2`、`0x1060A3EC`、`0x1060A48C`、`0x1060A65E`、`0x1060A75A`）验证。原始探测输出见 [fremulator_autorun_probe.txt](fremulator_autorun_probe.txt)。
+
+## 1. 触发条件与格式规则
+
+- **触发**：当 **`SCRIPT_EN_MODE` 开启** 且卡根目录存在 `C:\AUTORUN.541`（`0x1079F264`，按机型代号 `541` 格式化）时，`Boot_special_poweron`（`0x105E81D8`）→ `Boot_try_autorun`（`0x105E4A42`）在开机阶段执行该脚本。
+- **输出日志**：`FILEOUT` 通过 `Autorun_append_chkdat`（`0x10609DA4`）向 `C:\CHKDAT.541`（`0x1079F274`）追加文本行（附带 `\r\n`）。
+- **长度上限**：
+  - 文件大小上限：`0x4E20` = **20,000 字节**（`0x1060943A`）。
+  - 单行长度上限：`0xA0` = **160 字节**（`0x1060B166`）。
+- **换行符**：**必须使用 CRLF（`0x0D 0x0A`）**（`0x1060B138`），裸 LF 无法正确分行。
+- **注释与空白**（`0x1060B186`、`0x1060B20A`）：
+  - 行首的 ASCII 空格、`,`、`\t` 以及 Shift-JIS 全角空格（`0x81 0x40`）会被剥离。
+  - `//` 表示行注释（预处理 `0x1060A48C` 会将其置为空格）。
+  - 标签以 `:`（`0x3A`）结尾，存入 `autorun + 0xA0` 并以 `-1` 终止。
+  - 关键字**不区分大小写**（`0x1060A6DE` 会将 `a-z` 转为大写）。
+  - 整数字面量（`0x1060B226`，格式表 `0x1079F357`）：`0x...` 按十六进制、`0...` 按八进制，其余按十进制解析。
+
+## 2. 重要修正：不存在外部相机命令表
+
+早期笔记曾推测未匹配的关键字会转发到外层相机命令层。反汇编与 FrEmulator 仿真证明，**K-5 IIs 1.07 的 `AUTORUN.541` 解释器中并不存在外部相机命令表**：
+
+- `0x1060A6D2` 固定遍历 `0x1079F068` 处的 25 个条目（步长 9 字节，`25 * 9 = 0xE1`）。
+- 未命中时，`0x1060A71C` 设置 `id = 0x1A` 并返回 `R4 = 1`。
+- `0x106094EE` 将非零返回值视为“继续执行下一行”，因此未知命令会被静默跳过（已在 FrEmulator 中实测 `NO_SUCH_CMD`：`OK`、无报错）。
+
+## 3. 内置关键字表（25 项 @ `0x1079F068`，跳转表 @ `0x1079EFD4`）
+
+| # | 关键字 | 入口 | 风险 | 说明 |
+| --- | --- | --- | --- | --- |
+| 00 (`0x00`) | `END` | `0x1060950A` | read-only | 结束脚本 |
+| 01 (`0x01`) | `EXIT` | `0x10609510` | read-only | 立即退出脚本 |
+| 02 (`0x02`) | `PAUSE` | `0x10609516` | read-only | 等待按键 |
+| 03 (`0x03`) | `WAIT` | `0x1060951C` | read-only | 延时等待 |
+| 04 (`0x04`) | `GOTO` | `0x10609524` | control-flow | 跳转至 `LABEL:` |
+| 05 (`0x05`) | `IFGOTO` | `0x1060952C` | control-flow | 条件跳转至 `LABEL:` |
+| 06 (`0x06`) | `ALLCLR` | `0x10609534` | read-only | 清屏并将行光标归零（`+0x28 = 0`） |
+| 07 (`0x07`) | `CLS` | `0x1060953A` | read-only | 清除指定范围，**必须提供 3 个整数参数**；裸写 `CLS` 会触发 `ERR 0x90` |
+| 08 (`0x08`) | `PRINT` | `0x10609542` | read-only | 在 LCD 第 0..9 行打印文本（`0x1060A2C6` → `0x10609A98`） |
+| 09 (`0x09`) | `LANGUAGE` | `0x1060954A` | read-only | 设置显示语言 |
+| 10 (`0x0A`) | `COLOR` | `0x10609552` | read-only | 设置文本颜色属性 |
+| 11 (`0x0B`) | `$` | `0x1060955A` | control-flow | 字符串变量/操作 |
+| 12 (`0x0C`) | `%` | `0x10609562` | control-flow | 整数变量/赋值 |
+| 13 (`0x0D`) | `GOSUB` | `0x1060956A` | control-flow | 调用子程序 `LABEL:` |
+| 14 (`0x0E`) | `IFGOSUB` | `0x10609572` | control-flow | 条件调用子程序 |
+| 15 (`0x0F`) | `RETURN` | `0x1060957A` | control-flow | 从子程序返回 |
+| 16 (`0x10`) | `IF` | `0x10609580` | control-flow | 条件分支 |
+| 17 (`0x11`) | `ELSE` | `0x10609588` | control-flow | 否则分支 |
+| 18 (`0x12`) | `WHILE` | `0x10609590` | control-flow | 循环结构 |
+| 19 (`0x13`) | `INTERVAL` | `0x10609598` | control-flow | 间隔计时控制 |
+| 20 (`0x14`) | `CYCLE` | `0x106095A0` | control-flow | 循环次数控制 |
+| 21 (`0x15`) | `FILEOUT` | `0x106095A8` | sd-append | 向 `C:\CHKDAT.541` 追加一行（附 `\r\n`） |
+| 22 (`0x16`) | `FSEARCH` | `0x106095B0` | read-only | 搜索 SD 卡文件 |
+| 23 (`0x17`) | `TIMERON` | `0x106095B8` | read-only | 启动脚本计时器 |
+| 24 (`0x18`) | `TIMEROFF` | `0x106095C0` | read-only | 停止脚本计时器 |
+
+## 4. 错误码（`0x10609C18`，跳转表 @ `0x1079F21C`）
+
+| 错误码 | 提示文本 | 处理地址 |
+| --- | --- | --- |
+| `0x80` | `Command Error` | `0x10609C36` |
+| `0x81` | `Command Not Support` | `0x10609C40` |
+| `0x82` | `Command is Rejected` | `0x10609C4A` |
+| `0x83` | `Illegal Parameter` | `0x10609C54` |
+| `0x90` | `Syntax Error` | `0x10609C5E` |
+| `0x91` | `Data Over Flow` | `0x10609C68` |
+| 其余 | `Unknown Error` | `0x10609C72` |
+
+报错后会紧接着显示 `Script is Finished`（`0x1079F208`）。
+
+## 5. 工具用法
+
+```bash
+python3 tools/make_autorun.py presets
+python3 tools/make_autorun.py commands --risk read-only
+python3 tools/make_autorun.py check sdcard/autorun-hello/AUTORUN.541 --emulate
+tools/fremu/build.sh --autorun --probe-all
+```

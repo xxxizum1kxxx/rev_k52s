@@ -19,6 +19,7 @@ from dataclasses import dataclass
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+import make_autorun as mar
 import make_debug_card as mdc
 import make_sysparam as msp
 
@@ -45,6 +46,7 @@ class Step:
     label: str
     script_preset: str | None = None
     sysparam_preset: str | None = None
+    autorun_preset: str | None = None
     instruction: str = ""
 
 
@@ -110,11 +112,36 @@ STEPS: dict[str, Step] = {
             "(also test step 8 STRINGS DISP TEST / Icon Test and step 9 DEBUG MODE DISABLE)."
         ),
     ),
+    "7b": Step(
+        "7b",
+        "sysparam-laptime-burst",
+        sysparam_preset="laptime",
+        instruction=(
+            "Close card door, power on in DEBUG_MODE, switch to Continuous Hi/Lo and hold shutter for "
+            "at least 10 frames (0x1052AE12 averages frames 2..10). Also inspect TEST MODE 0x65/0x67 "
+            "read-only and exit with MENU (do NOT press OK)."
+        ),
+    ),
     "10": Step(
         "10",
         "disable",
         script_preset="disable",
         instruction="KEEP CARD DOOR OPEN, power on -> disables DEBUG_MODE, SW_DEBUG_MENU, SCRIPT_EN_MODE.",
+    ),
+    "11a": Step(
+        "11a",
+        "enable-autorun",
+        script_preset="enable-autorun",
+        instruction="Power on -> enables DEBUG_MODE, SW_DEBUG_MENU, and SCRIPT_EN_MODE for AUTORUN.541.",
+    ),
+    "11b": Step(
+        "11b",
+        "autorun-hello",
+        autorun_preset="hello",
+        instruction=(
+            "Close card door, power on -> runs read-only AUTORUN.541 (zero shutter), displays text on LCD, "
+            "and appends to CHKDAT.541."
+        ),
     ),
     "clean": Step(
         "clean",
@@ -138,7 +165,12 @@ def _is_dump_file(name: str) -> bool:
     return any(rx.match(name) for rx in DUMP_PATTERNS)
 
 
-def stage_step(sd_root: pathlib.Path, step_key: str, emulate: bool = True) -> dict:
+def stage_step(
+    sd_root: pathlib.Path,
+    step_key: str,
+    emulate: bool = True,
+    clean_chkdat: bool = False,
+) -> dict:
     if not sd_root.is_dir():
         raise SystemExit(f"SD card root not found: {sd_root}")
     step = STEPS[step_key]
@@ -147,6 +179,8 @@ def stage_step(sd_root: pathlib.Path, step_key: str, emulate: bool = True) -> di
 
     for name in MANAGED_FILES:
         removed.extend(_remove_file_and_sidecar(sd_root, name))
+    if clean_chkdat:
+        removed.extend(_remove_file_and_sidecar(sd_root, "CHKDAT.541"))
 
     if step.script_preset:
         cmds = mdc.PRESETS[step.script_preset]
@@ -180,6 +214,22 @@ def stage_step(sd_root: pathlib.Path, step_key: str, emulate: bool = True) -> di
             rc, out = msp.emulate_sysparam(sp_path)
             if rc != 0 or not out.startswith("OK"):
                 raise SystemExit(f"FrEmulator SYSPARAM check failed: {out}")
+            emu_info = f"emulated (fremu: {out.splitlines()[0]})"
+        else:
+            emu_info = "emulation skipped"
+    elif step.autorun_preset:
+        lines = mar.PRESETS[step.autorun_preset]
+        data = mar.build_autorun(lines)
+        ar_path = sd_root / AUTORUN_FILE
+        ar_path.write_bytes(data)
+        written.append(AUTORUN_FILE)
+        _parsed, errs, _warns = mar.parse_autorun(ar_path.read_bytes())
+        if errs:
+            raise SystemExit("SD AUTORUN validation failed: " + "; ".join(errs))
+        if emulate and mar.DEC_FW.exists() and mar.FREMU_DIR.is_dir():
+            rc, out = mar.emulate_autorun(ar_path)
+            if rc != 0 or not out.startswith("OK"):
+                raise SystemExit(f"FrEmulator AUTORUN check failed: {out}")
             emu_info = f"emulated (fremu: {out.splitlines()[0]})"
         else:
             emu_info = "emulation skipped"
@@ -221,11 +271,16 @@ def inspect_sd(sd_root: pathlib.Path, backup_dir: pathlib.Path | None = None) ->
             shutil.copy2(src, dst)
             dst.chmod(stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)  # 0444 read-only
             archived.append((name, size, "copied (0444)"))
+    chkdat_path = sd_root / "CHKDAT.541"
+    chkdat_text = None
+    if chkdat_path.is_file():
+        chkdat_text = chkdat_path.read_bytes().decode("ascii", errors="replace")
     return {
         "entries": entry_present,
         "sidecars": sidecars,
         "dumps": [(name, size) for name, size, _ in dumps],
         "archived": archived,
+        "chkdat_text": chkdat_text,
     }
 
 
@@ -236,13 +291,20 @@ def cmd_steps(_a):
             if s.script_preset
             else f"sysparam:{s.sysparam_preset}"
             if s.sysparam_preset
+            else f"autorun:{s.autorun_preset}"
+            if s.autorun_preset
             else "remove-only"
         )
-        print(f"{key:6} {s.label:18} {src:22} {s.instruction}")
+        print(f"{key:6} {s.label:22} {src:24} {s.instruction}")
 
 
 def cmd_stage(a):
-    res = stage_step(pathlib.Path(a.sd_root), a.step, emulate=not a.no_emulate)
+    res = stage_step(
+        pathlib.Path(a.sd_root),
+        a.step,
+        emulate=not a.no_emulate,
+        clean_chkdat=a.clean_chkdat,
+    )
     step = res["step"]
     print(f"staged step {step.key} ({step.label}) on {a.sd_root}")
     print(f"  written: {', '.join(res['written']) or '-'}")
@@ -267,6 +329,10 @@ def cmd_inspect(a):
         print(f"archived to {bdir}:")
         for name, size, status in res["archived"]:
             print(f"  {name:24} {size:>12,} bytes  {status}")
+    if res["chkdat_text"] is not None:
+        print("CHKDAT.541 (text output):")
+        for ln in res["chkdat_text"].splitlines():
+            print(f"  | {ln}")
 
 
 def main(argv=None):
@@ -277,6 +343,7 @@ def main(argv=None):
     st.add_argument("sd_root")
     st.add_argument("step", choices=STEPS)
     st.add_argument("--no-emulate", action="store_true")
+    st.add_argument("--clean-chkdat", action="store_true", help="also remove CHKDAT.541 text log")
     ins = sub.add_parser("inspect")
     ins.add_argument("sd_root")
     ins.add_argument("--backup-dir")

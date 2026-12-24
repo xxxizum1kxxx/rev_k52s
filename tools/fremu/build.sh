@@ -39,7 +39,7 @@ fi
 
 mkdir -p "$out/harness"
 "$JAVAC" -nowarn -cp "$out/classes:$emu/lib/*" -d "$out/harness" \
-    "$here/K5ParseHarness.java" "$here/K5SysParamHarness.java"
+    "$here/K5ParseHarness.java" "$here/K5SysParamHarness.java" "$here/K5AutorunHarness.java"
 
 if [ $# -gt 0 ]; then
     if [ ! -f "$root/fw/fwdc218b_dec.bin" ]; then
@@ -49,6 +49,9 @@ if [ $# -gt 0 ]; then
     if [ "$1" = "--sysparam" ]; then
         shift
         "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*" K5SysParamHarness "$root/fw/fwdc218b_dec.bin" "$@"
+    elif [ "$1" = "--autorun" ]; then
+        shift
+        "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*" K5AutorunHarness "$root/fw/fwdc218b_dec.bin" "$@"
     else
         "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*" K5ParseHarness "$root/fw/fwdc218b_dec.bin" "$@"
     fi

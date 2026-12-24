@@ -62,7 +62,7 @@ tools/fremu/build.sh "DEBUG_MODE EN" "REGION_CODE 3"
 - **会碰硬件的命令**：`PRINT`（屏幕）、`FILEOUT`/`FSEARCH`（文件系统）、`TIMERON`（定时器）、拍摄类命令。需要在其 `CALL` 目标处加断点，返回桩值；这和 `K5ParseHarness` 用 RP 哨兵地址停机是同一种做法。
 - 前置工作：先逆向解释器对象的构造函数和字段布局（这四个方法在 Ghidra 里还没有建立成函数）。
 
-结论：值得做，但属于下一步的独立任务，不在这次时间盒内。
+结论：**已完成**——已由 `tools/fremu/K5AutorunHarness.java` 实现（见 [autorun.zh-CN.md](autorun.zh-CN.md) 与 [fremulator_autorun_probe.txt](fremulator_autorun_probe.txt)），确认 K-5 IIs 1.07 只有 25 个内置关键字，不存在外部相机命令表。
 
 ## 6. 建议
 

@@ -52,8 +52,9 @@ The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at
 - [k5-vs-k5iis.md](k5-vs-k5iis.md): comparison with K-5 1.16 and function-name porting (`tools/port_names.py`)
 - [fremulator-eval.md](fremulator-eval.md), `fremulator_parse_all.txt`: running `parse_command` on Nikon FrEmulator (`tools/fremu/`)
 - [sysparam.md](sysparam.md), [fremulator_sysparam_all.txt](fremulator_sysparam_all.txt): all 93 `SYSPARAM.TXT` keys verified in FrEmulator
+- [autorun.md](autorun.md), [fremulator_autorun_probe.txt](fremulator_autorun_probe.txt): all 25 `AUTORUN.541` keywords, error codes, and FrEmulator probe results
 - Tools:
-  - Card files and emulation: `tools/make_debug_card.py`, `tools/make_sysparam.py`, `tools/hw_test.py`, `tools/emulate_parse.py`
+  - Card files and emulation: `tools/make_debug_card.py`, `tools/make_sysparam.py`, `tools/make_autorun.py`, `tools/hw_test.py`, `tools/emulate_parse.py`
   - Firmware handling: `tools/firmware_setup.py`, `tools/pentax_fw.py`
   - Analysis helpers: `tools/port_names.py`, `tools/containing.py`, `tools/dump_decomp.py`
   - FrEmulator build: `tools/fremu/build.sh`
@@ -63,7 +64,8 @@ Raw decompiler output (`notes/dec_*.c`) is derived from the copyrighted firmware
 ## Open leads
 
 - `C:\%08d.bin` (0x1078F4CC), `C:\%08d.jpg` (0x1078F4D8).
-- The AUTORUN interpreter's camera-command table (see [fremulator-eval.md](fremulator-eval.md) section 5).
+- Precondition that lets `AUTORUN.541` handshake `0x1060B090` → `0x1060B7BA(0x20, 0x08)` succeed instead of returning `0x82` (`Command is Rejected`).
+- Which UI display condition surfaces `ENABLE_RELEASE_LAP_TIME_DISPLAY`'s 10-frame burst average (`0x1052AE46` → `0x102AA564`).
 
 ## Environment
 

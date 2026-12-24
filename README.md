@@ -91,10 +91,11 @@ To update the camera itself to 1.07, follow Ricoh's own procedure on that page: 
 | --- | --- |
 | [docs/](docs/debug-mode-guide.md) | User guide and hardware test log |
 | [notes/](notes/README.md) | Analysis notes: memory map, SD entry points, script command table, debug-mode consumers, integrity checks, K-5 comparison, emulator evaluation |
-| `sdcard/` | Ready-made SD-card script presets (`devmenu`, `enable`, `disable`, `camlog`, `backup-*`, `sysparam-laptime`) |
+| `sdcard/` | Ready-made SD-card script presets (`devmenu`, `enable`, `enable-autorun`, `disable`, `camlog`, `backup-*`, `sysparam-laptime`, `autorun-hello`) |
 | `tools/firmware_setup.py` | Verify, extract and decode the official firmware you downloaded |
 | `tools/make_debug_card.py` | Generate and check SD-card scripts (refuses dangerous commands by default) |
 | `tools/make_sysparam.py` | Generate and validate `SYSPARAM.TXT` against all 93 emulated keys |
+| `tools/make_autorun.py` | Generate and validate `AUTORUN.541` against all 25 built-in keywords |
 | `tools/hw_test.py` | Stage/clean SD-card test steps and archive read-only camera backups |
 | `tools/pentax_fw.py` | Firmware container codec, self-test, integrity check/fix (offline use) |
 | `tools/emulate_parse.py`, `tools/fremu/` | Run the firmware's script parser in Ghidra P-code emulation or Nikon FrEmulator |

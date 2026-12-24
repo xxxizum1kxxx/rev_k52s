@@ -49,8 +49,9 @@
 - [k5-vs-k5iis.zh-CN.md](k5-vs-k5iis.zh-CN.md)：与 K-5 1.16 的对比和函数名移植（`tools/port_names.py`）
 - [fremulator-eval.zh-CN.md](fremulator-eval.zh-CN.md)、`notes/fremulator_parse_all.txt`：Nikon FrEmulator 运行 `parse_command` 的评估（`tools/fremu/`）
 - [sysparam.zh-CN.md](sysparam.zh-CN.md)、[fremulator_sysparam_all.txt](fremulator_sysparam_all.txt)：经 FrEmulator 验证的全部 93 个 `SYSPARAM.TXT` 键表
+- [autorun.zh-CN.md](autorun.zh-CN.md)、[fremulator_autorun_probe.txt](fremulator_autorun_probe.txt)：经 FrEmulator 验证的全部 25 个 `AUTORUN.541` 关键字、错误码与探测输出
 - 工具：
-  - 卡文件与模拟：`tools/make_debug_card.py`、`tools/make_sysparam.py`、`tools/hw_test.py`、`tools/emulate_parse.py`
+  - 卡文件与模拟：`tools/make_debug_card.py`、`tools/make_sysparam.py`、`tools/make_autorun.py`、`tools/hw_test.py`、`tools/emulate_parse.py`
   - 固件处理：`tools/firmware_setup.py`、`tools/pentax_fw.py`
   - 分析辅助：`tools/port_names.py`、`tools/containing.py`、`tools/dump_decomp.py`
   - FrEmulator 构建：`tools/fremu/build.sh`
@@ -59,7 +60,8 @@
 
 ## 后续线索
 - `C:\%08d.bin`（0x1078F4CC）、`C:\%08d.jpg`（0x1078F4D8）。
-- AUTORUN 解释器中与相机操作有关的命令表（见 [fremulator-eval.zh-CN.md](fremulator-eval.zh-CN.md) 第 5 节）。
+- 让 `AUTORUN.541` 初始化握手 `0x1060B090` → `0x1060B7BA(0x20, 0x08)` 成功而非返回 `0x82`（`Command is Rejected`）的前置状态。
+- 让 `ENABLE_RELEASE_LAP_TIME_DISPLAY` 的 10 连拍均值（`0x1052AE46` → `0x102AA564`）在屏幕上可见的显示条件。
 
 ## 环境与使用
 - Ghidra 12.1.x / 12.2+（`tools/ghidra-mcp-headless.sh` 与 `tools/fremu/build.sh` 会在 macOS Homebrew Caskroom、`~/tools/`、`/opt/` 下自动探测 `GHIDRA_HOME` 和 JDK 21+ `JAVA_HOME`），需安装扩展 `ghidra-fr60`（FR60 和 FR81）和 `GhidraMCP` 7.0+（按对应 Ghidra 版本从源码编译）。

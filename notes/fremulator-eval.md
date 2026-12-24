@@ -73,7 +73,7 @@ These methods only touch the in-memory source buffer, so the file read can be sk
 - **Hardware-touching commands** (`PRINT` to the screen, `FILEOUT`/`FSEARCH` on the file system, `TIMERON` timers, capture commands) need breakpoints at their `CALL` targets that return stub values. This is the same technique `K5ParseHarness` uses with the RP sentinel.
 - Prerequisite: reverse engineer the interpreter object's constructor and field layout; the four methods are not yet functions in Ghidra.
 
-Conclusion: worth doing, but a separate next task outside this time box.
+Conclusion: **done** — implemented in `tools/fremu/K5AutorunHarness.java` (see [autorun.md](autorun.md) and [fremulator_autorun_probe.txt](fremulator_autorun_probe.txt)). It confirmed that K-5 IIs 1.07 has 25 built-in keywords and no external camera-command table.
 
 ## 6. Recommendations
 

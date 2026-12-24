@@ -47,13 +47,13 @@
 - 布局表 `0x10707F58`，绘制函数 `FUN_10227D32`（虚表 `0x1070DDF4`，槽位在 `0x1070DF20`），按键处理 `FUN_102282BC`。OK 是按键码 7，按键 0xE 经 `FUN_102301CE(…,0x18)` 返回。
 - 字符串在本地化表 `0x1002B75C` 起，每字节加 9 编码。
 
-| 行 | 进入画面 |
-| --- | --- |
-| CAPTURE/SYSTEM TEST | 0x67 |
-| AF TEST | 0x65 |
-| STRINGS DISP TEST | 0x66 |
-| Icon Test | 0x68 |
-| **DEBUG MODE DISABLE** | 0x69 |
+| 行 | 进入画面 | 构造器 / 虚表 | 实机与安全审计 |
+| --- | --- | --- | --- |
+| CAPTURE/SYSTEM TEST | 0x67 | `0x102313D8` / `0x1070F7B4` | 5 行（`Test Item0`–`Test Item4`，对应 `SysParam_mgr+0x30[0..4]`）；仅打开按 `MENU` 退出为只读，**按 `OK` 会经 `0x10231E70` → `0x104A5E7E` + `0x104A8B6C` 写入参数** |
+| AF TEST | 0x65 | `0x1022AC9A` / `0x1070E5AC` | 3 行（`AF Area Test`、`AF Area Number`、`FocusCorr` `[um]` 条形标尺）；仅打开按 `MENU` 退出为只读，**按 `OK` 会经 `0x1022ADFC` → `0x104F8366` / `0x104F83F2` 写入参数** |
+| STRINGS DISP TEST | 0x66 | `0x102882C2` | 只读（已实机验证） |
+| Icon Test | 0x68 | `0x1043029C` | 只读（已实机验证） |
+| **DEBUG MODE DISABLE** | 0x69 | `0x104309D2` / `0x1076194C` | 免卡退出（已实机验证） |
 
 ## 4. 退出调试模式的路径
 

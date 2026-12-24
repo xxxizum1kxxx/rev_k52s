@@ -1,0 +1,45 @@
+# K-5 IIs 1.07 AUTORUN.541 built-in keyword table @ 0x1079F068 (jump table @ 0x1079EFD4)
+# Note: no external camera-command table exists; unrecognized lines return id=0x1A and are skipped.
+KW  00 (0x00)  END        -> 0x1060950A
+KW  01 (0x01)  EXIT       -> 0x10609510
+KW  02 (0x02)  PAUSE      -> 0x10609516
+KW  03 (0x03)  WAIT       -> 0x1060951C
+KW  04 (0x04)  GOTO       -> 0x10609524
+KW  05 (0x05)  IFGOTO     -> 0x1060952C
+KW  06 (0x06)  ALLCLR     -> 0x10609534
+KW  07 (0x07)  CLS        -> 0x1060953A
+KW  08 (0x08)  PRINT      -> 0x10609542
+KW  09 (0x09)  LANGUAGE   -> 0x1060954A
+KW  10 (0x0A)  COLOR      -> 0x10609552
+KW  11 (0x0B)  $          -> 0x1060955A
+KW  12 (0x0C)  %          -> 0x10609562
+KW  13 (0x0D)  GOSUB      -> 0x1060956A
+KW  14 (0x0E)  IFGOSUB    -> 0x10609572
+KW  15 (0x0F)  RETURN     -> 0x1060957A
+KW  16 (0x10)  IF         -> 0x10609580
+KW  17 (0x11)  ELSE       -> 0x10609588
+KW  18 (0x12)  WHILE      -> 0x10609590
+KW  19 (0x13)  INTERVAL   -> 0x10609598
+KW  20 (0x14)  CYCLE      -> 0x106095A0
+KW  21 (0x15)  FILEOUT    -> 0x106095A8
+KW  22 (0x16)  FSEARCH    -> 0x106095B0
+KW  23 (0x17)  TIMERON    -> 0x106095B8
+KW  24 (0x18)  TIMEROFF   -> 0x106095C0
+# Error table @ 0x1079F21C (base error code 0x80)
+ERR 0x80  Command Error          -> 0x10609C36
+ERR 0x81  Command Not Support    -> 0x10609C40
+ERR 0x82  Command is Rejected    -> 0x10609C4A
+ERR 0x83  Illegal Parameter      -> 0x10609C54
+ERR 0x90  Syntax Error           -> 0x10609C5E
+ERR 0x91  Data Over Flow         -> 0x10609C68
+
+# K-5 IIs 1.07 AUTORUN.541 FrEmulator probe
+CASE hello          OK  lines=4 errors=[] prints=[row0:K-5 IIs AUTORUN OK] chkdat=K-5 IIs AUTORUN OK\r\n events=[ALLCLR]
+CASE comment_case   OK  lines=3 errors=[] prints=[row0:LOWER OK] chkdat= events=[]
+CASE cls_missing    ERR lines=2 errors=[144, 144, 144] prints=[] chkdat= events=[ERR(0x90), ERR(0x90), ERR(0x90)]
+CASE vars_arith     OK  lines=5 errors=[] prints=[row0:37] chkdat=37\r\n events=[]
+CASE if_goto        ERR lines=1 errors=[] prints=[] chkdat= events=[]
+CASE gosub          OK  lines=4 errors=[] prints=[row0:SUB OK] chkdat= events=[]
+CASE unknown_cmd    OK  lines=3 errors=[] prints=[row0:AFTER UNKNOWN] chkdat= events=[]
+CASE exit_kw        OK  lines=2 errors=[] prints=[row0:EXIT TEST] chkdat= events=[]
+CASE wait_timer     OK  lines=4 errors=[] prints=[] chkdat= events=[TIMERON(1), WAIT(-1057489068), TIMEROFF]

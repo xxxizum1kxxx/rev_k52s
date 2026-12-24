@@ -17,18 +17,18 @@
 | `C:\KBCHG.BIN` | 升级流程 | - | `FUN_104b3ac8` | 读取一个参数后传给升级器（`sscanf`） |
 | `C:\NOWAIT` | 升级流程 | 文件**不存在**时会等待按键 | `FUN_104b6f3e` | 存在时跳过升级过程中的等待和确认 |
 
-## 二、AUTORUN 脚本语言（控制流关键字）
+## 二、AUTORUN 脚本语言（25 项内置关键字）
 
-关键字表位于 0x1079F067：
+完整的 25 项关键字表（`0x1079F068`，跳转表 `0x1079EFD4`）、解析规则、错误码及 FrEmulator 仿真工具（`tools/fremu/K5AutorunHarness.java`、`tools/make_autorun.py`）见 [autorun.zh-CN.md](autorun.zh-CN.md)：
 
 ```
-END EXIT PAUSE WAIT GOTO IFGOTO ALLCLR CLS PRINT LANGUAGE COLOR
+END EXIT PAUSE WAIT GOTO IFGOTO ALLCLR CLS PRINT LANGUAGE COLOR $ %
 GOSUB IFGOSUB RETURN IF ELSE WHILE INTERVAL CYCLE FILEOUT FSEARCH TIMERON TIMEROFF
 ```
 
-错误信息：`Command Error / Command Not Support / Command is Rejected / Illegal Parameter / Syntax Error / Data Over Flow / Script is Finished`。
+错误信息：`Command Error / Command Not Support / Command is Rejected / Illegal Parameter / Syntax Error / Data Over Flow / Unknown Error / Script is Finished`。
 
-这和 GR IV 研究中的"工厂脚本"属于同一类机制。相机自身功能对应的命令（不在上表中）由解释器转发给相机命令层，具体的命令表还没提取，留作后续研究方向。
+**重要修正**：K-5 IIs 1.07 的 `AUTORUN.541` 解释器中**不存在外部相机命令表**，未匹配的行返回 `id = 0x1A` 并被静默跳过。实机启动时，`0x106093A8` 在执行第 1 行脚本前会先发送握手指令（`0x1060B090` → `0x1060B7BA(0x20, 0x08)`），该指令在普通状态下返回 `0x82`（`Command is Rejected`）并终止。
 
 ## 三、SYSPARAM.TXT
 

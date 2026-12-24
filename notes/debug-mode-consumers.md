@@ -61,13 +61,13 @@ Page 0x0D:
 - Layout table `0x10707F58`, draw function `FUN_10227D32` (vtable `0x1070DDF4`, slot at `0x1070DF20`), key handler `FUN_102282BC`. OK is key code 7; key 0xE returns via `FUN_102301CE(…,0x18)`.
 - Strings start in the localisation table at `0x1002B75C`, each byte encoded as +9.
 
-| Row | Opens screen |
-| --- | --- |
-| CAPTURE/SYSTEM TEST | 0x67 |
-| AF TEST | 0x65 |
-| STRINGS DISP TEST | 0x66 |
-| Icon Test | 0x68 |
-| **DEBUG MODE DISABLE** | 0x69 |
+| Row | Opens screen | Ctor / vtable | Hardware audit & safety |
+| --- | --- | --- | --- |
+| CAPTURE/SYSTEM TEST | 0x67 | `0x102313D8` / `0x1070F7B4` | 5 rows (`Test Item0`..`Test Item4`, `SysParam_mgr+0x30[0..4]`). Read-only to inspect (exit with `MENU`); **pressing `OK` commits via `0x10231E70` → `0x104A5E7E` + `0x104A8B6C`** |
+| AF TEST | 0x65 | `0x1022AC9A` / `0x1070E5AC` | 3 rows (`AF Area Test`, `AF Area Number`, `FocusCorr` `[um]` bar gauge). Read-only to inspect (exit with `MENU`); **pressing `OK` commits via `0x1022ADFC` → `0x104F8366` / `0x104F83F2`** |
+| STRINGS DISP TEST | 0x66 | `0x102882C2` | Read-only (verified on hardware) |
+| Icon Test | 0x68 | `0x1043029C` | Read-only (verified on hardware) |
+| **DEBUG MODE DISABLE** | 0x69 | `0x104309D2` / `0x1076194C` | Card-free exit (verified on hardware) |
 
 ## 4. Ways out of debug mode
 

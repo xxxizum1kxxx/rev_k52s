@@ -90,8 +90,8 @@ In debug mode, the normal MENU gains a TEST MODE page (page 0x0D) after setup pa
 
 | Item | Description | Advice |
 | --- | --- | --- |
-| CAPTURE/SYSTEM TEST | Capture and system test | Not reverse engineered yet; do not enter |
-| AF TEST | AF test | Same as above |
+| CAPTURE/SYSTEM TEST | 5 editable rows (`Test Item0`..`Test Item4`, `SysParam_mgr+0x30[0..4]`) | Read-only to view and exit with `MENU`; **do NOT press `OK`** (writes via `0x10231E70` → `0x104A5E7E` + `0x104A8B6C`) |
+| AF TEST | 3 editable rows (`AF Area Test`, `AF Area Number`, `FocusCorr` `[um]` bar gauge) | Read-only to view and exit with `MENU`; **do NOT press `OK`** (writes via `0x1022ADFC` → `0x104F8366` / `0x104F83F2`) |
 | STRINGS DISP TEST | Shows UI strings one by one | Read-only, safe to look at |
 | Icon Test | Shows icons | Read-only, safe to look at |
 | **DEBUG MODE DISABLE** | Opens `DISABLE DEBUG MODE ?`; choose `DISABLE` to leave debug mode | Fallback exit path, see section 4 |
@@ -131,9 +131,9 @@ Try those only after lap-time works, one key at a time.
 
 ### 3.5 AUTORUN scripts (needs `SCRIPT_EN_MODE EN`, advanced)
 
-If the card holds `AUTORUN.541` at power-on, the camera runs a BASIC-like test script of up to 20000 bytes and appends results to `CHKDAT.541`.
+If the card holds `AUTORUN.541` at power-on (and `SCRIPT_EN_MODE` is on), the camera loads this 25-keyword BASIC-like script (max 20,000 bytes, CRLF line endings required, `//` comments) and appends `FILEOUT` output to `CHKDAT.541`.
 
-Known control-flow keywords include `PRINT WAIT GOTO GOSUB IF WHILE FILEOUT FSEARCH TIMERON`. The camera-operation commands have not been reverse engineered yet, so this is not recommended for now.
+All 25 keywords, error codes, and `tools/make_autorun.py` / `K5AutorunHarness.java` are documented in [notes/autorun.md](../notes/autorun.md). There is **no external camera-command table**; unknown lines return `id = 0x1A` and are skipped. On real hardware, the pre-script handshake (`0x1060B090` → `0x1060B7BA(0x20, 0x08)`) returned `Command is Rejected` (`0x82`) before line 1 executed.
 
 ## 4. Exit and recovery
 
@@ -165,7 +165,10 @@ Recorded on **PENTAX K-5 IIs (firmware 1.07)** on **2026-12-24** using `tools/hw
 | 4 | Menu2 → SWITCH TEST | Key names highlight as keys are pressed | **PASS** — `DISP` = Playback button, `DOOR` = SD card door open | Key codes `10` and `0x1E` confirmed on hardware |
 | 5 | `camlog` card | TOTAL COUNT (shutter count) shown | **PASS** — showed shutter count and log info; `Menu Exit` in bottom-left | Triggered with card door **closed** while `DEBUG_MODE` was on |
 | 6 | `backup-cpu-rom`, `backup-dsp-rom`, `backup-adj`, `backup-camlog` | Files appear on the card | **PASS** — `KB541CPU.BIN` (524,288 B / `0x80000`), `KB541DSP.BIN` (10,485,760 B / `0xA00000`), `KB541.ADJ` (786,432 B / `0xC0000`), `KB541CPU.ADJ` (16,384 B / `0x4000`), `KB541CAM.LOG` (8,192 B / `0x2000`) | `CPU_ROM_STORE`/`DSP_ROM_STORE` stay on `COMPLETE...` with no exit prompt (~1s for DSP); `ALL_ADJ_DAT_READ` prints `DSP ADJ COMPLETE...` then `CPU ADJ COMPLETE...`. Archived read-only (`0444`) locally; never shared |
-| 7 | `sysparam-laptime`, take a shot in debug mode | Release time shown | **No visible overlay** on rear LCD or top LCD on a normal single shot | `SysParam_get(0x58)` at `0x1052AE46` checks `obj->half[0xC34] == 1/2` before emitting event `0x00D00027`; precondition needs further RE |
+| 7 | `sysparam-laptime`, take a shot in debug mode | Release time shown | **No visible overlay** on rear LCD or top LCD on a normal single shot | `0x1052AE12` averages burst frames 2..10 (`obj->half[0xC34]`, reset at `0x1052CEC6`) |
+| 7b | `sysparam-laptime`, hold Continuous shooting for 10+ frames | Average lap time shown after 10 frames | **No visible overlay** — rear LCD stayed black during burst until playback preview, top LCD normal | Verified on hardware; `0x1052AE46` → `0x00D00027` → `0x102AA564` did not visibly overlay normal shooting UI |
 | 8 | TEST MODE page → STRINGS DISP TEST / Icon Test | String or icon list shown | **PASS** — both opened and operated normally | Read-only |
+| 8b | TEST MODE page → CAPTURE/SYSTEM TEST (`0x67`) / AF TEST (`0x65`), exit with `MENU` | Display current values without modifying state | **PASS (read-only view)** — `0x67` showed `Test Item0`–`Test Item4` (`0`); `0x65` showed `AF Area Test` (`0`), `AF Area Number` (`0`), `FocusCorr` (`0 [um]` bar) | Did **not** press `OK` (avoids writes via `0x10231E70` / `0x1022ADFC`) |
 | 9 | TEST MODE page → DEBUG MODE DISABLE → DISABLE | TEST MODE page disappears | **PASS** — cleanly exited Debug Mode | Card-free exit verified |
-| 10 | `disable` card | Back to normal | Not re-tested | Menu exit already verified in step 9; card cleaned via `hw_test.py` |
+| 10 | `disable` card | Turns off `DEBUG_MODE`, `SW_DEBUG_MENU`, `SCRIPT_EN_MODE` | **PASS** — card script executed; entry files removed via `hw_test.py stage ... clean --clean-chkdat` | Verify `TEST MODE` page is gone on next normal boot |
+| 11 | `enable-autorun` + `autorun-hello` (`AUTORUN.541`) | Displays `K-5 IIs AUTORUN OK` and writes `CHKDAT.541` | **Loaded & showed 2 lines**: `Command is Rejected` / `Script is Finished` (no `CHKDAT.541` created) | Pre-script handshake `0x1060B090` → `0x1060B7BA(0x20, 0x08)` returned `0x82` before line 1 executed |

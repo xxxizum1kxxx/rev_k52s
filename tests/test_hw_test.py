@@ -36,13 +36,39 @@ def test_stage_lifecycle_preserves_dcim_and_cleans_sidecars(tmp_path):
     assert not (tmp_path / "DEVELOP.MOD").exists()
     assert (tmp_path / "SYSPARAM.TXT").exists()
 
+    # Step 7b / 11a / 11b stage cleanly and isolate mutually exclusive entry files.
+    hw_test.stage_step(tmp_path, "7b", emulate=False)
+    assert (tmp_path / "SYSPARAM.TXT").exists()
+    assert not (tmp_path / "AUTORUN.541").exists()
+
+    hw_test.stage_step(tmp_path, "11a", emulate=False)
+    assert (tmp_path / "00077681.541").exists()
+    assert (tmp_path / "DEVELOP.MOD").exists()
+    assert not (tmp_path / "SYSPARAM.TXT").exists()
+
+    hw_test.stage_step(tmp_path, "11b", emulate=False)
+    assert (tmp_path / "AUTORUN.541").exists()
+    assert not (tmp_path / "00077681.541").exists()
+    assert not (tmp_path / "DEVELOP.MOD").exists()
+
+    # CHKDAT.541 is preserved unless clean_chkdat=True.
+    chk = tmp_path / "CHKDAT.541"
+    chk.write_bytes(b"K-5 IIs AUTORUN OK\r\n")
+    insp = hw_test.inspect_sd(tmp_path)
+    assert insp["chkdat_text"] == "K-5 IIs AUTORUN OK\r\n"
+
     # Clean removes everything managed without touching DCIM or dumps.
     fake_dump = tmp_path / "KB541CPU.BIN"
     fake_dump.write_bytes(b"\x00" * 16)
     hw_test.stage_step(tmp_path, "clean", emulate=False)
     for name in hw_test.MANAGED_FILES:
         assert not (tmp_path / name).exists()
+    assert chk.exists()
     assert photo.read_bytes() == b"RAW-DATA"
+    assert fake_dump.exists()
+
+    hw_test.stage_step(tmp_path, "clean", emulate=False, clean_chkdat=True)
+    assert not chk.exists()
     assert fake_dump.exists()
 
 

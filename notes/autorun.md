@@ -1,0 +1,81 @@
+English | [简体中文](autorun.zh-CN.md)
+
+# `AUTORUN.541` specification (K-5 IIs, firmware 1.07)
+
+All 25 keywords, error codes, and parser quirks below were verified by running the firmware's own `AutoTest` / `Autorun` FR80 code (`0x106094C8`, `0x1060A3E2`, `0x1060A3EC`, `0x1060A48C`, `0x1060A65E`, `0x1060A75A`) inside Nikon FrEmulator (`tools/fremu/K5AutorunHarness.java`). Raw probe output: [fremulator_autorun_probe.txt](fremulator_autorun_probe.txt).
+
+## 1. Entry condition & format rules
+
+- **Trigger**: `Boot_special_poweron` (`0x105E81D8`) → `Boot_try_autorun` (`0x105E4A42`) runs `C:\AUTORUN.541` (`0x1079F264`, formatted with model code `541`) when **`SCRIPT_EN_MODE` is on** and the file exists.
+- **Output log**: `FILEOUT` appends lines (with `\r\n`) to `C:\CHKDAT.541` (`0x1079F274`) via `Autorun_append_chkdat` (`0x10609DA4`).
+- **Size limits**:
+  - Max file size: `0x4E20` = **20,000 bytes** (`0x1060943A`).
+  - Max line length: `0xA0` = **160 bytes** (`0x1060B166`).
+- **Line endings**: **CRLF (`0x0D 0x0A`) is mandatory** (`0x1060B138`). Bare LF will not split lines cleanly.
+- **Comments & whitespace** (`0x1060B186`, `0x1060B20A`):
+  - Leading ASCII spaces, `,`, `\t`, and Shift-JIS fullwidth spaces (`0x81 0x40`) are stripped.
+  - `//` starts a line comment (blanked during pre-processing at `0x1060A48C`).
+  - Labels end with `:` (`0x3A`, stored at `autorun + 0xA0`, terminated by `-1`).
+  - Keywords are **case-insensitive** (`a-z` uppercased at `0x1060A6DE`).
+  - Integer literals (`0x1060B226`, format table `0x1079F357`): `0x...` hex, `0...` octal, otherwise decimal.
+
+## 2. Correction: no external camera-command table
+
+Earlier notes suggested that non-keyword lines were forwarded to a camera-command layer. Disassembly and emulation prove that **K-5 IIs 1.07 has no external camera-command table inside `AUTORUN.541`**:
+
+- `0x1060A6D2` scans the 25 fixed entries at `0x1079F068` (9-byte stride, `25 * 9 = 0xE1` bytes).
+- When no entry matches, `0x1060A71C` sets `id = 0x1A` and returns `R4 = 1`.
+- `0x106094EE` treats any non-zero return as "continue to next line", silently skipping unrecognized lines (`NO_SUCH_CMD` verified in FrEmulator: `OK`, no error).
+
+## 3. Built-in keyword table (25 entries @ `0x1079F068`, jump table @ `0x1079EFD4`)
+
+| # | Keyword | Handler | Risk | Notes |
+| --- | --- | --- | --- | --- |
+| 00 (`0x00`) | `END` | `0x1060950A` | read-only | terminate script |
+| 01 (`0x01`) | `EXIT` | `0x10609510` | read-only | terminate script immediately |
+| 02 (`0x02`) | `PAUSE` | `0x10609516` | read-only | wait for key press |
+| 03 (`0x03`) | `WAIT` | `0x1060951C` | read-only | sleep for duration |
+| 04 (`0x04`) | `GOTO` | `0x10609524` | control-flow | jump to `LABEL:` |
+| 05 (`0x05`) | `IFGOTO` | `0x1060952C` | control-flow | conditional jump to `LABEL:` |
+| 06 (`0x06`) | `ALLCLR` | `0x10609534` | read-only | clear screen & reset row cursor (`+0x28 = 0`) |
+| 07 (`0x07`) | `CLS` | `0x1060953A` | read-only | requires 3 integer arguments; bare `CLS` raises `ERR 0x90` |
+| 08 (`0x08`) | `PRINT` | `0x10609542` | read-only | print text line on LCD rows 0..9 (`0x1060A2C6` → `0x10609A98`) |
+| 09 (`0x09`) | `LANGUAGE` | `0x1060954A` | read-only | select display language |
+| 10 (`0x0A`) | `COLOR` | `0x10609552` | read-only | set text color attribute |
+| 11 (`0x0B`) | `$` | `0x1060955A` | control-flow | string variable / assignment |
+| 12 (`0x0C`) | `%` | `0x10609562` | control-flow | integer variable / assignment |
+| 13 (`0x0D`) | `GOSUB` | `0x1060956A` | control-flow | call subroutine `LABEL:` |
+| 14 (`0x0E`) | `IFGOSUB` | `0x10609572` | control-flow | conditional subroutine call |
+| 15 (`0x0F`) | `RETURN` | `0x1060957A` | control-flow | return from subroutine |
+| 16 (`0x10`) | `IF` | `0x10609580` | control-flow | conditional block |
+| 17 (`0x11`) | `ELSE` | `0x10609588` | control-flow | else branch |
+| 18 (`0x12`) | `WHILE` | `0x10609590` | control-flow | loop construct |
+| 19 (`0x13`) | `INTERVAL` | `0x10609598` | control-flow | interval timing control |
+| 20 (`0x14`) | `CYCLE` | `0x106095A0` | control-flow | cycle count control |
+| 21 (`0x15`) | `FILEOUT` | `0x106095A8` | sd-append | append line + `\r\n` to `C:\CHKDAT.541` |
+| 22 (`0x16`) | `FSEARCH` | `0x106095B0` | read-only | search SD file |
+| 23 (`0x17`) | `TIMERON` | `0x106095B8` | read-only | start script timer |
+| 24 (`0x18`) | `TIMEROFF` | `0x106095C0` | read-only | stop script timer |
+
+## 4. Error codes (`0x10609C18`, jump table @ `0x1079F21C`)
+
+| Code | Message | Handler |
+| --- | --- | --- |
+| `0x80` | `Command Error` | `0x10609C36` |
+| `0x81` | `Command Not Support` | `0x10609C40` |
+| `0x82` | `Command is Rejected` | `0x10609C4A` |
+| `0x83` | `Illegal Parameter` | `0x10609C54` |
+| `0x90` | `Syntax Error` | `0x10609C5E` |
+| `0x91` | `Data Over Flow` | `0x10609C68` |
+| other | `Unknown Error` | `0x10609C72` |
+
+After an error, `0x10609C9C` also displays `Script is Finished` (`0x1079F208`).
+
+## 5. Tooling
+
+```bash
+python3 tools/make_autorun.py presets
+python3 tools/make_autorun.py commands --risk read-only
+python3 tools/make_autorun.py check sdcard/autorun-hello/AUTORUN.541 --emulate
+tools/fremu/build.sh --autorun --probe-all
+```
