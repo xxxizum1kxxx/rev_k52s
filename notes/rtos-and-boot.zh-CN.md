@@ -11,12 +11,14 @@ K-5 IIs 1.07 固件容器（`fwdc218b.bin`，`0xAC0000` 字节）封装了三个
 | 段 | 容器偏移 | 目标处理器 | 基址 / 入口 | 职责 |
 | --- | --- | --- | --- | --- |
 | D | `0x000100–0x9FFFFF`（10 MB） | 富士通 FR80 / FR81 | `0x10000000` | 主 SoC（UI、文件系统、成像管线、USB、脚本/Autorun、命令代理） |
-| C | `0xA00100–0xA7FFFF`（512 KB） | 机身控制 CPU（`OIOSMUO`，大端） | 复位 `0x0008B55C`（`0x7FFFC`） | 电源、快门/光圈/反光板、机身 AF 指令与 IPC；`0x78000–0x7BFFF` 为 `KB541CPU.ADJ` |
+| C | `0xA00100–0xA7FFFF`（512 KB） | 富士通 FR 系列 `MB91Fxxx`（`OIOSMUO`，大端） | 基址 `0x00080000`，`TBR` `0x000FFC00`，复位 `0x0008B55C`（`SP = 0x0003FFFC`） | 电源、快门/光圈/反光板、机身 AF 指令与 IPC；`0x000F8000–0x000FBFFF`（`0x78000–0x7BFFF`）为 `KB541CPU.ADJ` |
 | S | `0xA80000–0xABFF7F`（256 KB） | 富士通 FM3 `MB9BFxxx`（ARM Cortex-M3 LE Thumb-2） | SP `0x200037B8`，复位 `0x00000231` | 防抖（SR）、除尘、电子水平仪、天体追踪（[subcpu-arm.zh-CN.md](subcpu-arm.zh-CN.md)） |
 
-### 主 CPU（FR80）启动分发
+### 主 CPU（FR80）硬件复位与启动分发
 
-`Boot_run`（`0x105E5878`）→ `Boot_dispatch`（`0x105E5B58`）通过 `Boot_classify`（`0x105E815A`）判断启动类型，依次路由：
+硬件复位时，`TBR`（`0x10001C00`，由 `0x100F04B6` 与 `0x100F24D0` 引用）跳转至 **`0x100F04AE`**，依次初始化早期 SRAM 栈（`LDI:32 #0x6A017000, R15`）、装载 `TBR = 0x10001C00`（256 项全有效向量、51 个唯一 ISR），随后调用早期初始化例程 `0x100F0000` 与 `0x100F00C4`。
+
+高层启动流程由 `Boot_run`（`0x105E5878`）→ `Boot_dispatch`（`0x105E5B58`）经 `Boot_classify`（`0x105E815A`）判断启动类型，依次路由：
 - `Boot_is_normal_poweron`（`0x105E8C74`）
 - `Boot_special_poweron`（`0x105E81D8`）
 - `Boot_abnormal_poweron`（`0x105E82B2`）
@@ -58,7 +60,7 @@ K-5 IIs 1.07 固件容器（`fwdc218b.bin`，`0xAC0000` 字节）封装了三个
 
 ```text
 LDI:32  #<kernel_entry>, R12    ; 9F 8C xx xx xx xx
-INT     #0x40                   ; 1F 40
+INT     #0x40                   ; 1F 40  -> TBR[0xBF] (0x10001EFC) -> 0x100F9442
 ```
 
 对 `fw/fwdc218b_dec.bin`（`0x10000000–0x109FFFFF`，前向 `LDI:32 R12, imm32` 指令扫描，允许 `1F 40` 前最多 3 个准备半字）结果：

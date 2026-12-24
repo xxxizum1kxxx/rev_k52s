@@ -44,7 +44,7 @@ K-5 IIs 的固件里（对比可知 K-5 也一样）有一个工厂脚本模式�
 - **`SYSPARAM.TXT`** 图像管线调试开关；
 - 类 BASIC 的 **AUTORUN** 测试语言。
 
-以上全部通过静态逆向发现；脚本解析器还在两个模拟器中运行了固件自身的代码加以核对。下一步是实机测试。
+核心 SD 卡工厂调试流程**已在 K-5 IIs（1.07）实机验证**；仓库同时建成了**早期 Magic Lantern 级全固件逆向基建**，涵盖三 CPU 架构（FR80 主 SoC + 富士通 FR `MB91Fxxx` 机身控制 CPU + 富士通 FM3 ARM Cortex-M3 防抖副核）、μITRON `INT #0x40` 系统调用与启动表、54 项按键矩阵与 OSD 框架、309 符号 C 桩头文件（`notes/k5iis_107_stubs.h`）、FrEmulator 纯内存 Trampoline Hook PoC 以及 Unicorn 副核模拟器。下一阶段主攻方向见 [followup_roadmap.md](followup_roadmap.md)。
 
 ## 快速上手（测试者）
 
@@ -90,6 +90,7 @@ python3 tools/firmware_setup.py status
 | 路径 | 内容 |
 | --- | --- |
 | [docs/](docs/debug-mode-guide.zh-CN.md) | 用户指南和实机测试记录表 |
+| [followup_roadmap.md](followup_roadmap.md) | 下一阶段逆向路线图（机身控制 CPU、OSD/VRAM、TBR/μITRON、成像/LV、USB 厂商命令、K-5 移植） |
 | [notes/](notes/README.zh-CN.md) | 分析笔记：三 CPU 内存映射、FM3 副处理器、RTOS/启动、GUI/按键、子系统、代码执行/Hook PoC、日志/ADJ、C 桩头文件（`k5iis_107_stubs.h`） |
 | `sdcard/` | 现成的 SD 卡脚本预置（`devmenu`、`enable`、`enable-autorun`、`disable`、`camlog`、`backup-*`、`sysparam-laptime`、`autorun-hello`） |
 | `tools/firmware_setup.py` | 校验、解压、解密你自己下载的官方固件 |
@@ -114,6 +115,7 @@ python3 tools/firmware_setup.py status
 - [bethington/ghidra-mcp](https://github.com/bethington/ghidra-mcp)：GhidraMCP
 - [twang2218/pentax-firmware-tool](https://github.com/twang2218/pentax-firmware-tool)：pfwtool，参考解密器
 - [simeonpilgrim/nikon-firmware-tools](https://github.com/simeonpilgrim/nikon-firmware-tools)：FrEmulator
+- [Unicorn Engine](https://www.unicorn-engine.org/)、[Capstone](https://www.capstone-engine.org/) 与 `arm-none-eabi-objdump`（用于 FM3 ARM Cortex-M3 副核模拟与反汇编）
 
 安装细节见 [notes/README.zh-CN.md](notes/README.zh-CN.md)。
 

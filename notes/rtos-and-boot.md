@@ -11,12 +11,14 @@ The K-5 IIs 1.07 firmware container (`fwdc218b.bin`, `0xAC0000` bytes) bundles t
 | Section | Container range | Target CPU | Base / entry | Role |
 | --- | --- | --- | --- | --- |
 | D | `0x000100–0x9FFFFF` (10 MB) | Fujitsu FR80 / FR81 | `0x10000000` | Main SoC (UI, filesystem, image pipeline, USB, script/autorun, brokers) |
-| C | `0xA00100–0xA7FFFF` (512 KB) | Body Control CPU (`OIOSMUO`, BE) | Reset `0x0008B55C` (`0x7FFFC`) | Power, shutter/aperture/mirror, AF body commands, lens/body IPC; `0x78000–0x7BFFF` is `KB541CPU.ADJ` |
+| C | `0xA00100–0xA7FFFF` (512 KB) | Fujitsu FR family `MB91Fxxx` (`OIOSMUO`, BE) | Base `0x00080000`, `TBR` `0x000FFC00`, Reset `0x0008B55C` (`SP = 0x0003FFFC`) | Power, shutter/aperture/mirror, AF body commands, lens/body IPC; `0x000F8000–0x000FBFFF` (`0x78000–0x7BFFF`) is `KB541CPU.ADJ` |
 | S | `0xA80000–0xABFF7F` (256 KB) | Fujitsu FM3 `MB9BFxxx` (ARM Cortex-M3 LE Thumb-2) | SP `0x200037B8`, Reset `0x00000231` | Shake Reduction (SR), dust removal, electronic level, Astrotracer ([subcpu-arm.md](subcpu-arm.md)) |
 
-### Main CPU (FR80) boot dispatch
+### Main CPU (FR80) hardware reset & boot dispatch
 
-`Boot_run` (`0x105E5878`) → `Boot_dispatch` (`0x105E5B58`) classifies startup via `Boot_classify` (`0x105E815A`) and routes through:
+At hardware reset, `TBR` (`0x10001C00`, referenced from `0x100F04B6` and `0x100F24D0`) jumps to **`0x100F04AE`**, which sets the early SRAM stack (`LDI:32 #0x6A017000, R15`), installs `TBR = 0x10001C00` (256 valid vectors, 51 unique ISRs), and calls early init routines `0x100F0000` and `0x100F00C4`.
+
+Higher-level startup runs `Boot_run` (`0x105E5878`) → `Boot_dispatch` (`0x105E5B58`), classifying startup via `Boot_classify` (`0x105E815A`) and routing through:
 - `Boot_is_normal_poweron` (`0x105E8C74`)
 - `Boot_special_poweron` (`0x105E81D8`)
 - `Boot_abnormal_poweron` (`0x105E82B2`)
@@ -58,7 +60,7 @@ Earlier notes incorrectly claimed the firmware does not use `INT #0x40`. In fact
 
 ```text
 LDI:32  #<kernel_entry>, R12    ; 9F 8C xx xx xx xx
-INT     #0x40                   ; 1F 40
+INT     #0x40                   ; 1F 40  -> TBR[0xBF] (0x10001EFC) -> 0x100F9442
 ```
 
 Scanning `fw/fwdc218b_dec.bin` (`0x10000000–0x109FFFFF`, forward `LDI:32 R12, imm32` opcode scan allowing up to 3 setup halfwords before `1F 40`) yields:

@@ -44,7 +44,7 @@ With the card door open at power-on, the camera runs the script. From there you 
 - **`SYSPARAM.TXT`** image-pipeline debug switches;
 - a BASIC-like **AUTORUN** test language.
 
-Everything was found by static reverse engineering, and the script parser was checked by running the firmware's own code in two emulators. Hardware testing is the next step.
+Core SD-card factory debug workflows are **verified on real K-5 IIs (1.07) hardware**, alongside an **early Magic Lantern-grade reverse-engineering foundation** covering the triple-CPU architecture (FR80 main SoC + Fujitsu FR `MB91Fxxx` Body Control CPU + Fujitsu FM3 ARM Cortex-M3 SR/DR/AH Sub-CPU), μITRON `INT #0x40` syscalls and boot flow, the 54-entry key matrix and OSD stack, a 309-symbol C stubs header (`notes/k5iis_107_stubs.h`), an in-memory FrEmulator trampoline hook PoC, and a Unicorn Sub-CPU emulator. See [followup_roadmap.md](followup_roadmap.md) for the active next-phase research roadmap.
 
 ## Quick start (testers)
 
@@ -90,6 +90,7 @@ To update the camera itself to 1.07, follow Ricoh's own procedure on that page: 
 | Path | Contents |
 | --- | --- |
 | [docs/](docs/debug-mode-guide.md) | User guide and hardware test log |
+| [followup_roadmap.md](followup_roadmap.md) | Active next-phase reverse-engineering roadmap (Body CPU, OSD/VRAM, TBR/μITRON, Imaging/LV, USB vendor, K-5 porting) |
 | [notes/](notes/README.md) | Analysis notes: triple-CPU memory map, FM3 Sub-CPU, RTOS/boot, GUI/keys, subsystems, code-exec/hook PoC, logs/ADJ, C stubs header (`k5iis_107_stubs.h`) |
 | `sdcard/` | Ready-made SD-card script presets (`devmenu`, `enable`, `enable-autorun`, `disable`, `camlog`, `backup-*`, `sysparam-laptime`, `autorun-hello`) |
 | `tools/firmware_setup.py` | Verify, extract and decode the official firmware you downloaded |
@@ -114,6 +115,7 @@ Each of the following is cloned or installed separately and is not part of this 
 - [bethington/ghidra-mcp](https://github.com/bethington/ghidra-mcp): GhidraMCP
 - [twang2218/pentax-firmware-tool](https://github.com/twang2218/pentax-firmware-tool): pfwtool, reference decoder
 - [simeonpilgrim/nikon-firmware-tools](https://github.com/simeonpilgrim/nikon-firmware-tools): FrEmulator
+- [Unicorn Engine](https://www.unicorn-engine.org/), [Capstone](https://www.capstone-engine.org/), and `arm-none-eabi-objdump` (for FM3 ARM Cortex-M3 Sub-CPU emulation and disassembly)
 
 Setup details are in [notes/README.md](notes/README.md).
 

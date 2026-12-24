@@ -7,8 +7,8 @@ English | [简体中文](memory-map.zh-CN.md)
 | File range | IV at | Contents | Decoded |
 | --- | --- | --- | --- |
 | `0x000000–0x0000FF` | - | Plain header: magic `HOKKTKIYHTNTMU`, model code 541 (`0x21D`) at 0x10, script id 77681 (`0x12F71`) at 0x14, version BCD `01 07 18 10` at 0x18, copyright and model strings, `69FDABE0` at 0xFC | - |
-| `0x000100–0x9FFFFF` | 0x000000 | FR80 main firmware | Mapped at `0x10000000` |
-| `0xA00100–0xA7FFFF` | 0xA00000 | **Body Control CPU** (C section, 512 KB, `KB541CPU.BIN`; magic `OIOSMUO`, reset vector `0x0008B55C` at `0x7FFFC`; `0x78000–0x7BFFF` is 16 KB `KB541CPU.ADJ`) | - |
+| `0x000100–0x9FFFFF` | 0x000000 | FR80 main firmware (reset `0x100F04AE`, `TBR` @ `0x10001C00`) | Mapped at `0x10000000` |
+| `0xA00100–0xA7FFFF` | 0xA00000 | **Body Control CPU** (C section, 512 KB, `KB541CPU.BIN`): **Fujitsu FR family (`MB91Fxxx`, BE)**, magic `OIOSMUO`, `TBR` @ `0x000FFC00` (offset `0x7FC00`, 66 valid vectors / 14 unique non-default ISRs), reset `0x0008B55C` (`SP = 0x0003FFFC`); `0x78000–0x7BFFF` (`0x000F8000–0x000FBFFF`) is 16 KB `KB541CPU.ADJ` | Mapped at `0x00080000` |
 | `0xA80000–0xABFF7F` | 0xABFF80 | **SR / AH Sub-CPU firmware** (S section, 256 KB): Fujitsu FM3 (`MB9BFxxx`), ARM Cortex-M3 LE Thumb-2 | `fw/subcpu_arm.bin` |
 | `0xABFF80–0xABFFFF` | - | IV of the third section | - |
 
@@ -34,7 +34,8 @@ The update loader (`fwup_load_image` @ `0x104B6A0E`) checks file sizes:
 | Address | Ghidra block | Description | Evidence |
 | --- | --- | --- | --- |
 | `0x00000000–0x00000FFF` | `IO_LO` | FR internal IO registers; symbols defined by the plugin pspec | FR architecture convention |
-| `0x10000000–0x10ABFFFF` | `ram` (image) | Code and read-only data; the header is read directly at runtime (`DAT_10000010/14`) | 78% of indirect call targets land on function prologues |
+| `0x10000000–0x10ABFFFF` | `ram` (image) | Code and read-only data; header read directly at runtime (`DAT_10000010/14`); `TBR` vector table at `0x10001C00` (256 entries, 51 unique ISRs, `INT #0x40` slot `[0xBF] = 0x100F9442`), reset entry `0x100F04AE` | 78% of indirect call targets land on function prologues |
+| `0x6A000000–0x6A017FFF` | (early SRAM) | Early boot stack initialized at reset `0x100F04AE` (`LDI:32 #0x6A017000, R15`) | Reset vector disassembly |
 | `0xC0000000–0xC0FFFFFF` | `SDRAM_WORK` | Globals and singletons, e.g. `0xC006C090` (ScriptMode) and `0xC000468C` (0/1/2 mode value that picks the `DEBUG MODE`/`PC VENDOR` label; not the debug flag) | LDI:32 references cluster at 0xC000–0xC00F |
 | `0xFFF00000–0xFFFFFFFF` | `IO_HI` | Peripheral registers; references cluster at 0xFFFFFxxx (6858 sites) | LDI:32 reference distribution |
 

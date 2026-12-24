@@ -95,6 +95,7 @@ def test_port_names_matches_shifted_functions_and_cross_checks_pointers(tmp_path
 def test_all_markdown_relative_links_exist():
     md_files = [
         *ROOT.glob("README*.md"),
+        *([ROOT / "followup_roadmap.md"] if (ROOT / "followup_roadmap.md").exists() else []),
         *(ROOT / "docs").glob("*.md"),
         *(ROOT / "notes").glob("*.md"),
     ]

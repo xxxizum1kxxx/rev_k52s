@@ -64,8 +64,11 @@ tools/fremu/build.sh "DEBUG_MODE EN" "REGION_CODE 3"
 
 结论：**已完成**——已由 `tools/fremu/K5AutorunHarness.java` 实现（见 [autorun.zh-CN.md](autorun.zh-CN.md) 与 [fremulator_autorun_probe.txt](fremulator_autorun_probe.txt)），确认 K-5 IIs 1.07 只有 25 个内置关键字，不存在外部相机命令表。
 
-## 6. 建议
+## 6. 建议与后续扩展
 
 1. 以后批量验证纯函数时优先用 FrEmulator，Ghidra P-code 留作交叉核对。
 2. **已完成**：`K5SysParamHarness.java` 已完成 `SysParam_load`（`0x104A5ED2`）及其尾部辅助函数（`0x104A7ABA`）模拟，提取全部 93 个键并写入 [fremulator_sysparam_all.txt](fremulator_sysparam_all.txt)（详见 [sysparam.zh-CN.md](sysparam.zh-CN.md) 与 `tools/make_sysparam.py`）。
-3. 如果将来要跑开机流程，可以借鉴它的 `Platform` / `IoListener` 结构，为 K-5 IIs 的 IO 地址写最小桩，但工作量较大，需要单独评估。
+3. **已完成（`dig` 分支）**：
+   - `tools/fremu/build.sh --autorun --probe-handshake`（`K5AutorunHarness.java`）已动态验证 `InternalCmdBroker` 槽 `0x20/0x08` 握手闸门矩阵（`0x84` / `0x82` / `0x00`），详见 [autorun.zh-CN.md](autorun.zh-CN.md)。
+   - `tools/fremu/build.sh --hook-demo`（`K5HookDemoHarness.java`）在 `0x107CD000` `0xFF` 空白区运行**纯内存** FR80 Trampoline Hook，调用固件 `sprintf` 并干净返回 `541`（`ML-POC:541`），详见 [code-exec-and-patching.zh-CN.md](code-exec-and-patching.zh-CN.md)。
+4. **下一阶段**：C 段机身控制 CPU（`KB541CPU.BIN`）同为富士通 FR 系列（`MB91Fxxx`，基址 `0x00080000`，复位 `0x0008B55C`），后续可直接在 FrEmulator 中加载运行，并推进 K-5 IIs `IoListener` 最小外设桩（见 [../followup_roadmap.md](../followup_roadmap.md)）。

@@ -75,8 +75,11 @@ These methods only touch the in-memory source buffer, so the file read can be sk
 
 Conclusion: **done** — implemented in `tools/fremu/K5AutorunHarness.java` (see [autorun.md](autorun.md) and [fremulator_autorun_probe.txt](fremulator_autorun_probe.txt)). It confirmed that K-5 IIs 1.07 has 25 built-in keywords and no external camera-command table.
 
-## 6. Recommendations
+## 6. Recommendations & follow-up additions
 
 1. Prefer FrEmulator for future batch checks of pure functions, keeping Ghidra P-code as a cross-check.
 2. **Done**: `K5SysParamHarness.java` now emulates `SysParam_load` (`0x104A5ED2`) and its tail helper (`0x104A7ABA`), probing all 93 keys into [fremulator_sysparam_all.txt](fremulator_sysparam_all.txt) (see [sysparam.md](sysparam.md) and `tools/make_sysparam.py`).
-3. To run the boot flow one day, borrow its `Platform` / `IoListener` structure and write minimal stubs for the K-5 IIs IO addresses. This is a lot of work and needs its own assessment.
+3. **Done (`dig` branch)**:
+   - `tools/fremu/build.sh --autorun --probe-handshake` (in `K5AutorunHarness.java`) dynamically verifies the `InternalCmdBroker` slot `0x20/0x08` handshake gate matrix (`0x84` / `0x82` / `0x00`) — see [autorun.md](autorun.md).
+   - `tools/fremu/build.sh --hook-demo` (`K5HookDemoHarness.java`) runs an **in-memory-only** FR80 trampoline hook inside the `0x107CD000` `0xFF` ROM cave, calling firmware `sprintf` and returning `541` (`ML-POC:541`) cleanly — see [code-exec-and-patching.md](code-exec-and-patching.md).
+4. **Next frontier**: Section C (`KB541CPU.BIN`, Body Control CPU) is also Fujitsu FR family (`MB91Fxxx`, base `0x00080000`, reset `0x0008B55C`), so future harnesses can load and emulate its pure routines directly inside FrEmulator alongside minimal K-5 IIs `IoListener` peripheral stubs (see [../followup_roadmap.md](../followup_roadmap.md)).

@@ -11,6 +11,8 @@ The firmware itself is **not** in this repository. Obtain it from Ricoh and prep
 | `k5_2s107.zip` (official download) | `c2352d91669c8dce47fe84298baa47dedaa438b156a834a8a8a130f84e14db1f` |
 | `fw/fwdc218b.bin` (original, obfuscated) | `36b626a9ecd02e22161a1f3ef4e764f7641c2565bb82c866977aeb9eaad5ac97` |
 | `fw/fwdc218b_dec.bin` (pfwtool-compatible decode) | `8379b15c058dfa6cb597ef159b3920c50722c033c7e83a0e8a55a46a91ffecd1` |
+| `fw/fwdc218b_full_dec.bin` (all 3 sections decoded) | `a31b6c8e88fefc634280235a3540486475aa349927b93137f0cfdf287eb4f4d3` |
+| `fw/subcpu_arm.bin` (Section S, FM3 Cortex-M3) | `8d105c94b344ff11bb9ba159ac72e8ad4fe489e593af96bb70c14d1e971a4b84` |
 
 The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at 0x24, which selects pfwtool's big-endian branch.
 - `[0x100, 0xA00000)` and `[0xA00100, 0xA80000)` are de-obfuscated with their IVs.
@@ -24,17 +26,18 @@ The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at
   - Evidence 2: string references make sense, e.g. `0x10245F6A` references `"DEBUG MODE"` (0x10710AD8).
   - Candidates 0x0F87A000 / 0x0F86D000 score high but are false hits: those immediates really point to 0x102xxxxx functions and just happen to fall into the string-dense area around file offset 0x97xxxx.
 - Rough layout by file offset:
-  - `0x000000`: header
-  - `0x100000–0x1FFFFF`: tables and data, mixed with what looks like compressed data
+  - `0x000000`: header (plus FR80 `TBR` vector table at `0x10001C00`, 256 entries / 51 unique ISRs)
+  - `0x100000–0x1DFFFF`: packed data/tables (where most Ghidra decode errors occur; only 6 `LDI:32` refs from `0x10200000–0x106FFFFF` point into `0x101B4F4C..0x101B4F7C`)
+  - `0x1E0000–0x1FFFFF`: RTOS wrapper cluster and runtime helpers (495 FR function prologues)
   - `0x200000–0x6FFFFF`: main code
-  - `0x700000+`: strings and resources
+  - `0x700000+`: strings, resources, and two large `0xFF` padding caves (`0x107CCF7E` 204.1 KiB, `0x109E5F40` 104.2 KiB)
 - Peripherals and IO: the code is full of `0xFFFxxxxx` and `0xC000xxxx` addresses.
   - For example, `_DAT_c000468c` is a 0/1/2 mode value selecting the `DEBUG MODE` vs `PC VENDOR` label; it is not the debug flag, see section 5 of [debug-mode-consumers.md](debug-mode-consumers.md).
 
 ## Ghidra analysis (`notes/ghidra_report.txt`)
 
-- 9514 seed functions (`tools/gen_seeds.py` → `notes/seed_functions.txt`). After auto-analysis: 33,927 functions and 1,537,956 instructions.
-- 2,381 decode failures, of which 2,363 are in the 0x101xxxxx data area (data mistaken for code). The main code area 0x10200000–0x106FFFFF has only 2.
+- 9514 seed functions (`tools/gen_seeds.py` → `notes/seed_functions.txt`). After auto-analysis on Ghidra 12.2: **33,933 functions** and **1,545,252 instructions** (`SetupK5MemoryAndNames.java` maps `IO_LO`, `SDRAM_WORK`, `IO_HI` and applies the 309 symbols in `tools/names.tsv`).
+- 2,381 decode failures, of which 2,363 are in the `0x10100000–0x101DFFFF` packed data area (data mistaken for code). The main code area `0x10200000–0x106FFFFF` has only 2.
   **Conclusion: the existing FR81 SLEIGH covers FR80 code fully; no instructions need to be added for now.**
 - Decompilation works, e.g.:
   - `FUN_10245f40`: `ui_show_debug_mode_label`, shows `"DEBUG MODE"` when `_DAT_c000468c` is 0, otherwise `"PC VENDOR"`
@@ -74,10 +77,11 @@ Raw decompiler output (`notes/dec_*.c`) is derived from the copyrighted firmware
   - `C:\%08d.bin` (`DAC_DUMP`) and `C:\%08d.jpg` (`DAC_STORE_IMG`) — see [sd-file-entrypoints.md](sd-file-entrypoints.md).
   - `AUTORUN.541` handshake `0x1060B090` → `0x1060B7BA(0x20, 0x08)` `0x82` root cause (`0x1049E2F8(mgr,0) == 1` inner gate, `mgr[2] ∈ {2,3}` outer gate) — verified in FrEmulator (`--probe-handshake`); see [autorun.md](autorun.md).
   - `ENABLE_RELEASE_LAP_TIME_DISPLAY` consumer (`0x102AA564`, gated on `obj+0x350 == 1`) — see [sysparam.md](sysparam.md).
-- Remaining open leads:
-  - Inspect the 2 out-of-band `INT #0x40` targets outside `0x100F924E..0x100FDD0C` (`0x101F756E`, `0x10480A6C`) and identify the exact μITRON service IDs for the unnamed `uitron_kern_*` entries.
-  - Identify the exact UI screen class behind `0x102AA564` and the real-world meanings of `0x1049E2F8(mgr, 0)` and `(mgr, 2)`.
-  - Deeper Body Control CPU (`KB541CPU.BIN` / Section C) disassembly once its MCU ISA is confirmed.
+- Remaining open leads (tracked in detail in [../followup_roadmap.md](../followup_roadmap.md)):
+  - **Body Control CPU (Section C / `KB541CPU.BIN`) ISA confirmed** as **Fujitsu FR family (`MB91Fxxx`)**, mapped at `0x00080000–0x000FFFFF` with `TBR = 0x000FFC00` (14 unique ISRs) and reset `0x0008B55C`; full disassembly and 61-command IPC mapping are tracked as **P0-1**.
+  - Map the 2 out-of-band `INT #0x40` targets outside `0x100F924E..0x100FDD0C` (`0x101F756E`, `0x10480A6C`), all 51 `TBR @ 0x10001C00` ISRs, and exact μITRON service IDs for `uitron_kern_*` (**P1-3**).
+  - Identify the exact UI screen class behind `0x102AA564`, OSD/VRAM layout, and render a custom HUD in FrEmulator (**P0-2**).
+  - Inspect `0x10100000–0x101DFFFF` packed data/blobs, imaging/Live View/movie pipeline (**P1-4**), and USB `PC VENDOR` commands including `0x1049E2F8(mgr, 0/2)` (**P2-5**).
   - Hardware verification of untested `SYSPARAM.TXT`, `AUTORUN.541`, and `TEST MODE` paths.
 
 ## Environment
@@ -92,9 +96,16 @@ Raw decompiler output (`notes/dec_*.c`) is derived from the copyrighted firmware
 - Re-import and analyse (about 30 minutes):
 
 ```sh
+# Main FR80 firmware (about 25 minutes on macOS)
 GHIDRA_HEADLESS_MAXMEM=8G $GHIDRA_HOME/support/analyzeHeadless ghidra K5IIs \
   -import fw/fwdc218b_dec.bin -overwrite -loader BinaryLoader -loader-baseAddr 0x10000000 \
   -processor fr81:BE:16:default -cspec fcc911 -scriptPath tools/ghidra_scripts \
   -preScript SeedFunctions.java notes/seed_functions.txt \
-  -postScript ReportStats.java notes/ghidra_report.txt -analysisTimeoutPerFile 7200
+  -postScript SetupK5MemoryAndNames.java tools/names.tsv \
+  -postScript ReportStats.java ghidra/report_dig.txt -analysisTimeoutPerFile 7200
+
+# Sub-CPU FM3 ARM Cortex-M3 firmware (about 1 minute)
+GHIDRA_HEADLESS_MAXMEM=4G $GHIDRA_HOME/support/analyzeHeadless ghidra K5IIs_SubCPU \
+  -import fw/subcpu_arm.bin -overwrite -loader BinaryLoader -loader-baseAddr 0x00000000 \
+  -processor ARM:LE:32:Cortex -analysisTimeoutPerFile 1200
 ```

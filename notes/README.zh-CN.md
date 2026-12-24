@@ -11,6 +11,8 @@
 | `k5_2s107.zip`（官方下载） | `c2352d91669c8dce47fe84298baa47dedaa438b156a834a8a8a130f84e14db1f` |
 | `fw/fwdc218b.bin`（原始，加扰） | `36b626a9ecd02e22161a1f3ef4e764f7641c2565bb82c866977aeb9eaad5ac97` |
 | `fw/fwdc218b_dec.bin`（pfwtool 解密） | `8379b15c058dfa6cb597ef159b3920c50722c033c7e83a0e8a55a46a91ffecd1` |
+| `fw/fwdc218b_full_dec.bin`（三段完整解密） | `a31b6c8e88fefc634280235a3540486475aa349927b93137f0cfdf287eb4f4d3` |
+| `fw/subcpu_arm.bin`（S 段，FM3 Cortex-M3） | `8d105c94b344ff11bb9ba159ac72e8ad4fe489e593af96bb70c14d1e971a4b84` |
 
 大小 0xAC0000。头部 `HOKKTKIYHTNTMU`，`Copyright` 位于 0x24，对应 pfwtool 的大端分支：
 `[0x100, 0xA00000)` 和 `[0xA00100, 0xA80000)` 两段用 IV@0 去混淆。
@@ -23,15 +25,16 @@
   - 证据 2：字符串引用语义正确，例如 `0x10245F6A` 引用 `"DEBUG MODE"`（0x10710AD8）。
   - 另有候选 0x0F87A000 / 0x0F86D000，命中数虽高，但属于假命中：这些立即数实际指向 0x102xxxxx 的函数，只是碰巧落在文件 0x97xxxx 一带的字符串密集区。
 - 大致布局（按文件偏移）：
-  - `0x000000`：文件头
-  - `0x100000–0x1FFFFF`：表格和数据，混有疑似压缩数据
+  - `0x000000`：文件头（含位于 `0x10001C00` 的 FR80 `TBR` 中断向量表，256 项 / 51 个唯一 ISR）
+  - `0x100000–0x1DFFFF`：打包数据/表区（Ghidra 解码错误主要集中在此；主代码 `0x10200000–0x106FFFFF` 仅有 6 处 `LDI:32` 引用指向 `0x101B4F4C..0x101B4F7C`）
+  - `0x1E0000–0x1FFFFF`：RTOS 封装函数簇与运行库（含 495 个 FR 函数序言）
   - `0x200000–0x6FFFFF`：主代码
-  - `0x700000+`：字符串和资源
-- 外设和 IO 地址：代码中大量出现 `0xFFFxxxxx` 和 `0xC000xxxx`（例如 `_DAT_c000468c` 是 0/1/2 的模式值，决定标签显示 `DEBUG MODE` 还是 `PC VENDOR`，并不是调试模式开关，见 [debug-mode-consumers.zh-CN.md](debug-mode-consumers.zh-CN.md) 第 5 节），尚未建立内存块。
+  - `0x700000+`：字符串、资源及两块大体积 `0xFF` 空白区（`0x107CCF7E` 204.1 KiB、`0x109E5F40` 104.2 KiB）
+- 外设和 IO 地址：代码中大量出现 `0xFFFxxxxx` 和 `0xC000xxxx`（例如 `_DAT_c000468c` 是 0/1/2 的模式值，决定标签显示 `DEBUG MODE` 还是 `PC VENDOR`，并不是调试模式开关，见 [debug-mode-consumers.zh-CN.md](debug-mode-consumers.zh-CN.md) 第 5 节）。`SetupK5MemoryAndNames.java` 已自动建立 `IO_LO`、`SDRAM_WORK`、`IO_HI` 内存块并导入 309 个符号。
 
 ## Ghidra 分析结果（`notes/ghidra_report.txt`）
-- 种子函数 9514 个（`tools/gen_seeds.py` → `notes/seed_functions.txt`），自动分析后共 33,927 个函数、1,537,956 条指令。
-- 解码失败 2,381 处，其中 2,363 处在 0x101xxxxx 数据区，属于把数据误当成代码。主代码区 0x10200000–0x106FFFFF 只有 2 处。
+- 种子函数 9514 个（`tools/gen_seeds.py` → `notes/seed_functions.txt`），在 Ghidra 12.2 自动分析后共 **33,933 个函数**、**1,545,252 条指令**（由 `SetupK5MemoryAndNames.java` 自动建块并导入 `tools/names.tsv` 的 309 个符号）。
+- 解码失败 2,381 处，其中 2,363 处在 `0x10100000–0x101DFFFF` 打包数据区，属于把数据误当成代码。主代码区 `0x10200000–0x106FFFFF` 只有 2 处。
   **结论：现有 FR81 SLEIGH 已能完整覆盖 FR80 代码，暂时不需要补指令。**
 - 反编译正常，例如：
   - `FUN_10245f40`：`ui_show_debug_mode_label`，`_DAT_c000468c` 为 0 时显示 `"DEBUG MODE"`，否则显示 `"PC VENDOR"`
@@ -70,10 +73,11 @@
   - `C:\%08d.bin`（`DAC_DUMP`）与 `C:\%08d.jpg`（`DAC_STORE_IMG`）— 见 [sd-file-entrypoints.zh-CN.md](sd-file-entrypoints.zh-CN.md)。
   - `AUTORUN.541` 初始化握手 `0x1060B090` → `0x1060B7BA(0x20, 0x08)` 返回 `0x82` 的根因（内层闸门 `0x1049E2F8(mgr,0) == 1`，外层闸门 `mgr[2] ∈ {2,3}`），已在 FrEmulator 中通过 `--probe-handshake` 动态验证 — 见 [autorun.zh-CN.md](autorun.zh-CN.md)。
   - `ENABLE_RELEASE_LAP_TIME_DISPLAY` 消费方（`0x102AA564`，条件 `obj+0x350 == 1`）— 见 [sysparam.zh-CN.md](sysparam.zh-CN.md)。
-- 仍待深入的方向：
-  - 核实 `0x100F924E..0x100FDD0C` 之外的 2 处 `INT #0x40` 目标（`0x101F756E`、`0x10480A6C`），并进一步标注未命名 `uitron_kern_*` 的具体 μITRON 服务语义。
-  - 识别 `0x102AA564` 对应的具体 UI 界面类以及 `0x1049E2F8(mgr, 0)` / `(mgr, 2)` 的实机含义。
-  - 确认 C 段机身控制 CPU（`KB541CPU.BIN`）指令集后继续反汇编分析。
+- 仍待深入的方向（详表见根目录 [../followup_roadmap.md](../followup_roadmap.md)）：
+  - **C 段机身控制 CPU（`KB541CPU.BIN`）指令集已确认为富士通 FR 系列（`MB91Fxxx`）**，线性映射于 `0x00080000–0x000FFFFF`，`TBR = 0x000FFC00`（14 个唯一 ISR），复位向量 `0x0008B55C`；完整反汇编与 61 项 IPC 语义映射列为 **P0-1**。
+  - 核实 `0x100F924E..0x100FDD0C` 之外的 2 处 `INT #0x40` 目标（`0x101F756E`、`0x10480A6C`）、`TBR @ 0x10001C00` 全部 51 个 ISR 以及未命名 `uitron_kern_*` 的具体 μITRON 服务语义（**P1-3**）。
+  - 识别 `0x102AA564` 对应的具体 UI 界面类与 OSD/VRAM 显存布局，并在 FrEmulator 中渲染自定义 HUD（**P0-2**）。
+  - 剖析 `0x10100000–0x101DFFFF` 打包数据/表区、成像/Live View/视频管线（**P1-4**），以及 USB `PC VENDOR` 协议与 `0x1049E2F8(mgr, 0/2)` 写入方（**P2-5**）。
   - 在有实机条件时验证其余 `SYSPARAM.TXT`、`AUTORUN.541` 和 `TEST MODE` 路径。
 
 ## 环境与使用
@@ -87,9 +91,16 @@
 - 重新导入和分析（约 30 分钟）：
 
 ```sh
+# 主固件 FR80（macOS 下约 25 分钟）
 GHIDRA_HEADLESS_MAXMEM=8G $GHIDRA_HOME/support/analyzeHeadless ghidra K5IIs \
   -import fw/fwdc218b_dec.bin -overwrite -loader BinaryLoader -loader-baseAddr 0x10000000 \
   -processor fr81:BE:16:default -cspec fcc911 -scriptPath tools/ghidra_scripts \
   -preScript SeedFunctions.java notes/seed_functions.txt \
-  -postScript ReportStats.java notes/ghidra_report.txt -analysisTimeoutPerFile 7200
+  -postScript SetupK5MemoryAndNames.java tools/names.tsv \
+  -postScript ReportStats.java ghidra/report_dig.txt -analysisTimeoutPerFile 7200
+
+# 副处理器 FM3 ARM Cortex-M3（约 1 分钟）
+GHIDRA_HEADLESS_MAXMEM=4G $GHIDRA_HOME/support/analyzeHeadless ghidra K5IIs_SubCPU \
+  -import fw/subcpu_arm.bin -overwrite -loader BinaryLoader -loader-baseAddr 0x00000000 \
+  -processor ARM:LE:32:Cortex -analysisTimeoutPerFile 1200
 ```

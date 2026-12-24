@@ -62,7 +62,13 @@ On Ricoh's GR IV, a single `[OPEN_FACTORY_DEBUG_MENU]` line plus `DEVELOP.MOD` o
 
 **Only one "exclusive action" (a dump, clear and so on) runs per power-on**, so do backups one at a time.
 
-**Strongly recommended:** after enabling debug mode, run the four `backup-*` presets first and keep the files on your computer. If calibration data is ever wiped, these backups are the only way to restore it.
+**Strongly recommended:** after enabling debug mode, run the four `backup-*` presets first and keep the files on your computer. If calibration data is ever wiped, these backups are the only way to restore it. You can verify the saved dump structure offline and read-only without printing camera-unique values or serial numbers:
+
+```bash
+python3 tools/parse_cam_log.py inspect-log backups/k5iis-107/KB541CAM.LOG
+python3 tools/parse_cam_log.py inspect-adj backups/k5iis-107/KB541.ADJ
+python3 tools/parse_cam_log.py inspect-cpu-adj backups/k5iis-107/KB541CPU.ADJ
+```
 
 Do **not** publish or share these dumps. They contain Ricoh's copyrighted firmware and your camera's individual calibration data.
 
@@ -90,8 +96,8 @@ In debug mode, the normal MENU gains a TEST MODE page (page 0x0D) after setup pa
 
 | Item | Description | Advice |
 | --- | --- | --- |
-| CAPTURE/SYSTEM TEST | 5 editable rows (`Test Item0`..`Test Item4`, `SysParam_mgr+0x30[0..4]`) | Read-only to view and exit with `MENU`; **do NOT press `OK`** (writes via `0x10231E70` → `0x104A5E7E` + `0x104A8B6C`) |
-| AF TEST | 3 editable rows (`AF Area Test`, `AF Area Number`, `FocusCorr` `[um]` bar gauge) | Read-only to view and exit with `MENU`; **do NOT press `OK`** (writes via `0x1022ADFC` → `0x104F8366` / `0x104F83F2`) |
+| CAPTURE/SYSTEM TEST | 5 editable rows (`Test Item0`..`Test Item4`, `SysParam_mgr+0x30[0..4]`) | Read-only to view and exit with `MENU`. Static analysis shows `0x104A5E7E` writes **volatile RAM only** (no EEPROM commit; resets on power-off; sole external consumer `0x10242168`), but still exit with `MENU` unless intentionally testing |
+| AF TEST | 3 editable rows (`AF Area Test`, `AF Area Number`, `FocusCorr` `[um]` bar gauge) | Read-only to view and exit with `MENU`. **Do NOT press `OK`** — `0x104F8366` / `0x104F83F2` immediately send Body-CPU IPC cmds `0x24` (`mode 0..3`) and `0x25` (signed BE16 `FocusCorr [um]`) and write counter slot 2 via `0x1062DB2E` |
 | STRINGS DISP TEST | Shows UI strings one by one | Read-only, safe to look at |
 | Icon Test | Shows icons | Read-only, safe to look at |
 | **DEBUG MODE DISABLE** | Opens `DISABLE DEBUG MODE ?`; choose `DISABLE` to leave debug mode | Fallback exit path, see section 4 |
@@ -121,7 +127,7 @@ The safest first experiment is `sdcard/sysparam-laptime/SYSPARAM.TXT`:
 #
 ```
 
-Expected effect: the release time is shown after a shot.
+Static analysis and hardware tests show `0x1052AE12` averages burst frames 2..10 (9 intervals) into `half[0x6E8]` and dispatches event `0x00D00027`, while the UI consumer `0x102AA564` only updates when `obj+0x350 == 1` — so no overlay appears on normal single or continuous shooting UI (see [notes/sysparam.md](../notes/sysparam.md#5-high-value-consumers-and-ui-gating) for details and other interesting keys).
 
 The other keys (all 93 verified in FrEmulator, with offsets and `make_sysparam.py` validation) are in [notes/sysparam.md](../notes/sysparam.md) and [notes/sd-file-entrypoints.md](../notes/sd-file-entrypoints.md).
 - Some keys change image output, such as `DISABLENR` and `CAPTURE_ALL_PIXEL`.
@@ -133,7 +139,7 @@ Try those only after lap-time works, one key at a time.
 
 If the card holds `AUTORUN.541` at power-on (and `SCRIPT_EN_MODE` is on), the camera loads this 25-keyword BASIC-like script (max 20,000 bytes, CRLF line endings required, `//` comments) and appends `FILEOUT` output to `CHKDAT.541`.
 
-All 25 keywords, error codes, and `tools/make_autorun.py` / `K5AutorunHarness.java` are documented in [notes/autorun.md](../notes/autorun.md). There is **no external camera-command table**; unknown lines return `id = 0x1A` and are skipped. On real hardware, the pre-script handshake (`0x1060B090` → `0x1060B7BA(0x20, 0x08)`) returned `Command is Rejected` (`0x82`) before line 1 executed.
+All 25 keywords, error codes, and `tools/make_autorun.py` / `K5AutorunHarness.java` are documented in [notes/autorun.md](../notes/autorun.md). There is **no external camera-command table**; unknown lines return `id = 0x1A` and are skipped. On real hardware, the pre-script handshake (`0x1060B090` → `0x1060B7BA(0x20, 0x08)`) returned `Command is Rejected` (`0x82`) before line 1 executed. Static disassembly and FrEmulator (`tools/fremu/build.sh --autorun --probe-handshake`) identified the root cause in `InternalCmdBroker` slot `0x20`: the outer gate checks `0x1049E2F8(mgr, 2) ∈ {2,3}` (else `0x84`) and the inner gate checks `0x1049E2F8(mgr, 0) == 1` (else `0x82`).
 
 ## 4. Exit and recovery
 
@@ -171,4 +177,4 @@ Recorded on **PENTAX K-5 IIs (firmware 1.07)** on **2026-12-24** using `tools/hw
 | 8b | TEST MODE page → CAPTURE/SYSTEM TEST (`0x67`) / AF TEST (`0x65`), exit with `MENU` | Display current values without modifying state | **PASS (read-only view)** — `0x67` showed `Test Item0`–`Test Item4` (`0`); `0x65` showed `AF Area Test` (`0`), `AF Area Number` (`0`), `FocusCorr` (`0 [um]` bar) | Did **not** press `OK` (avoids writes via `0x10231E70` / `0x1022ADFC`) |
 | 9 | TEST MODE page → DEBUG MODE DISABLE → DISABLE | TEST MODE page disappears | **PASS** — cleanly exited Debug Mode | Card-free exit verified |
 | 10 | `disable` card | Turns off `DEBUG_MODE`, `SW_DEBUG_MENU`, `SCRIPT_EN_MODE` | **PASS** — card script executed; entry files removed via `hw_test.py stage ... clean --clean-chkdat` | Verify `TEST MODE` page is gone on next normal boot |
-| 11 | `enable-autorun` + `autorun-hello` (`AUTORUN.541`) | Displays `K-5 IIs AUTORUN OK` and writes `CHKDAT.541` | **Loaded & showed 2 lines**: `Command is Rejected` / `Script is Finished` (no `CHKDAT.541` created) | Pre-script handshake `0x1060B090` → `0x1060B7BA(0x20, 0x08)` returned `0x82` before line 1 executed |
+| 11 | `enable-autorun` + `autorun-hello` (`AUTORUN.541`) | Displays `K-5 IIs AUTORUN OK` and writes `CHKDAT.541` | **Loaded & showed 2 lines**: `Command is Rejected` / `Script is Finished` (no `CHKDAT.541` created) | Pre-script handshake `0x1060B090` → `0x1060B7BA(0x20, 0x08)` returned `0x82` before line 1 executed; root cause later verified in FrEmulator (`InternalCmdBroker` slot `0x20` requires `0x1049E2F8(mgr,2) ∈ {2,3}` and `mgr[0] == 1`) |

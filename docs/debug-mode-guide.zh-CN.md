@@ -60,7 +60,13 @@ python3 tools/hw_test.py stage "/Volumes/K-5 II s" 0
 
 **每次开机只会执行一个"独占动作"**（导出、清除等），所以多项备份要分几次进行。
 
-**强烈建议**开启调试模式后，先依次执行 4 个 `backup-*`，并把导出的文件保存到电脑。校准数据一旦被误清除，就只能靠这些备份恢复。
+**强烈建议**开启调试模式后，先依次执行 4 个 `backup-*`，并把导出的文件保存到电脑。校准数据一旦被误清除，就只能靠这些备份恢复。可在离线、只读模式下校验备份文件尺寸、分区结构与非空占比（不输出个人校准字节或序列号）：
+
+```bash
+python3 tools/parse_cam_log.py inspect-log backups/k5iis-107/KB541CAM.LOG
+python3 tools/parse_cam_log.py inspect-adj backups/k5iis-107/KB541.ADJ
+python3 tools/parse_cam_log.py inspect-cpu-adj backups/k5iis-107/KB541CPU.ADJ
+```
 
 这些导出文件**不要公开或分享**：里面包含理光享有版权的固件，以及你这台相机独有的校准数据。
 
@@ -88,8 +94,8 @@ K-5 IIs 1.07 `SWITCH TEST` 实测确认：**`DISP`（按键码 10）为回放键
 
 | 项目 | 说明 | 建议 |
 | --- | --- | --- |
-| CAPTURE/SYSTEM TEST | 5 个可调项（`Test Item0`–`Test Item4`，`SysParam_mgr+0x30[0..4]`） | 仅查看并按 `MENU` 退出为只读；**切勿按 `OK`**（经 `0x10231E70` → `0x104A5E7E` + `0x104A8B6C` 写入） |
-| AF TEST | 3 个可调项（`AF Area Test`、`AF Area Number`、`FocusCorr` `[um]` 标尺） | 仅查看并按 `MENU` 退出为只读；**切勿按 `OK`**（经 `0x1022ADFC` → `0x104F8366` / `0x104F83F2` 写入） |
+| CAPTURE/SYSTEM TEST | 5 个可调项（`Test Item0`–`Test Item4`，`SysParam_mgr+0x30[0..4]`） | 仅查看并按 `MENU` 退出为只读；静态反汇编表明 `0x104A5E7E` **仅改写易失 RAM**（不写 EEPROM，断电恢复，唯一外部消费方为 `0x10242168`），但无明确测试需求时仍建议按 `MENU` 退出 |
+| AF TEST | 3 个可调项（`AF Area Test`、`AF Area Number`、`FocusCorr` `[um]` 标尺） | 仅查看并按 `MENU` 退出为只读；**严禁在实机随意按 `OK`** — `0x104F8366` / `0x104F83F2` 会立即向机身控制 CPU 发送 IPC `0x24`（`mode 0..3`）和 `0x25`（有符号 BE16 `FocusCorr [um]`），并调用 `0x1062DB2E` 写计数器槽 2 |
 | STRINGS DISP TEST | 逐条显示界面字符串 | 只读，可以看 |
 | Icon Test | 显示图标 | 只读，可以看 |
 | **DEBUG MODE DISABLE** | 弹出 `DISABLE DEBUG MODE ?`，选 `DISABLE` 关闭调试模式 | 备用退出方式，见第 4 节 |
@@ -119,7 +125,7 @@ K-5 IIs 1.07 `SWITCH TEST` 实测确认：**`DISP`（按键码 10）为回放键
 #
 ```
 
-预期效果：拍摄后显示快门释放的耗时。
+静态分析与实机测试表明：`0x1052AE12` 对连拍第 2..10 张（9 个间隔）求均值写入 `half[0x6E8]` 并派发事件 `0x00D00027`，但 UI 消费方 `0x102AA564` 仅在 `obj+0x350 == 1` 时更新显示，因此常规单拍与连拍界面不会叠加显示耗时（详见 [notes/sysparam.zh-CN.md](../notes/sysparam.zh-CN.md#5-高价值消费方与-ui-门控)）。
 
 其余全部 93 个经 FrEmulator 验证的键名、对象偏移与 `make_sysparam.py` 校验方法见 [notes/sysparam.zh-CN.md](../notes/sysparam.zh-CN.md) 与 [notes/sd-file-entrypoints.zh-CN.md](../notes/sd-file-entrypoints.zh-CN.md)。像 `DISABLENR` 和 `CAPTURE_ALL_PIXEL` 这类会改变出片的键，以及 `STORE*` 这类会把 RAW 中间数据写满卡的键，请在确认 lap-time 生效之后再逐个尝试。每次只改一个键。
 
@@ -127,7 +133,7 @@ K-5 IIs 1.07 `SWITCH TEST` 实测确认：**`DISP`（按键码 10）为回放键
 
 开启 `SCRIPT_EN_MODE` 且卡根目录存在 `AUTORUN.541` 时，相机会加载这套 25 关键字的 BASIC 风格脚本（上限 20,000 字节，必须 CRLF 换行，`//` 注释），`FILEOUT` 追加写入 `CHKDAT.541`。
 
-完整的 25 项关键字、错误码以及 `tools/make_autorun.py` / `K5AutorunHarness.java` 见 [notes/autorun.zh-CN.md](../notes/autorun.zh-CN.md)。解释器内**不存在外部相机命令表**，未匹配行返回 `id = 0x1A` 并静默跳过。实机启动时，第 1 行脚本前的握手指令（`0x1060B090` → `0x1060B7BA(0x20, 0x08)`）返回了 `Command is Rejected`（`0x82`）。
+完整的 25 项关键字、错误码以及 `tools/make_autorun.py` / `K5AutorunHarness.java` 见 [notes/autorun.zh-CN.md](../notes/autorun.zh-CN.md)。解释器内**不存在外部相机命令表**，未匹配行返回 `id = 0x1A` 并静默跳过。实机启动时，第 1 行脚本前的握手指令（`0x1060B090` → `0x1060B7BA(0x20, 0x08)`）返回了 `Command is Rejected`（`0x82`）。后续静态反汇编与 FrEmulator（`tools/fremu/build.sh --autorun --probe-handshake`）已定位根因位于 `InternalCmdBroker` 槽 `0x20` 双层状态闸门：外层要求 `0x1049E2F8(mgr, 2) ∈ {2,3}`（否则 `0x84`），内层要求 `0x1049E2F8(mgr, 0) == 1`（否则 `0x82`）。
 
 ## 4. 退出与恢复
 
@@ -165,4 +171,4 @@ K-5 IIs 1.07 `SWITCH TEST` 实测确认：**`DISP`（按键码 10）为回放键
 | 8b | TEST MODE 页 → CAPTURE/SYSTEM TEST（`0x67`）/ AF TEST（`0x65`），按 `MENU` 退出 | 查看当前值且不修改状态 | **通过（只读查看）** — `0x67` 显示 `Test Item0`–`Test Item4`（全 `0`）；`0x65` 显示 `AF Area Test`（`0`）、`AF Area Number`（`0`）、`FocusCorr`（`0 [um]` 条形标尺） | **未按 `OK`**（避免触发 `0x10231E70` / `0x1022ADFC` 写参数） |
 | 9 | TEST MODE 页 → DEBUG MODE DISABLE → DISABLE | TEST MODE 页消失 | **通过** — 正常退出调试模式 | 免卡退出路径已验证 |
 | 10 | `disable` 卡 | 关闭 `DEBUG_MODE`、`SW_DEBUG_MENU`、`SCRIPT_EN_MODE` | **通过** — 已执行退出脚本；SD 卡已用 `hw_test.py stage ... clean --clean-chkdat` 清理 | 下次关门正常开机确认 `TEST MODE` 页已消失 |
-| 11 | `enable-autorun` + `autorun-hello`（`AUTORUN.541`） | 显示 `K-5 IIs AUTORUN OK` 并写入 `CHKDAT.541` | **已加载并显示 2 行**：`Command is Rejected` / `Script is Finished`（未生成 `CHKDAT.541`） | 执行第 1 行前的握手指令 `0x1060B090` → `0x1060B7BA(0x20, 0x08)` 返回 `0x82` |
+| 11 | `enable-autorun` + `autorun-hello`（`AUTORUN.541`） | 显示 `K-5 IIs AUTORUN OK` 并写入 `CHKDAT.541` | **已加载并显示 2 行**：`Command is Rejected` / `Script is Finished`（未生成 `CHKDAT.541`） | 执行第 1 行前的握手指令 `0x1060B090` → `0x1060B7BA(0x20, 0x08)` 返回 `0x82`；根因已在 FrEmulator 复现（`InternalCmdBroker` 槽 `0x20` 要求 `0x1049E2F8(mgr,2) ∈ {2,3}` 且 `mgr[0] == 1`） |
