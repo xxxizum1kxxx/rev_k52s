@@ -104,8 +104,9 @@ def test_fremu_filmsim_demo_integration(tmp_path: pathlib.Path) -> None:
         check=True,
     )
     assert "PASS: Full native call-chain FilmSim" in proc.stdout
-    assert "menuKill=1 singleErase=1 standby4WD=1" in proc.stdout
-    assert "chordErase=0 modal4WD=0" in proc.stdout
+    assert "menuKill=1 singleErase=1 standby4WD=1 riseStandby=1" in proc.stdout
+    assert "chordErase=0 modal4WD=0 modalR=0 modalF=0 modalRp=0" in proc.stdout
+    assert "topLeftPx=0 badgePx=" in proc.stdout
     assert "kyushuMatDiff=0 pdcuDiff=1" in proc.stdout
     assert "swsRet=1 clearedPx=0" in proc.stdout
     imgs = [

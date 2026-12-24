@@ -593,3 +593,7 @@
 10596bf0	input_poll_key_ui
 1069d5a8	lcd_dma_set_osd_pitch
 1069d5b8	lcd_dma_get_osd_pitch
+104b744e	key_is_rising
+104b747c	key_is_falling
+104b74aa	key_is_repeat
+1069d2e4	lcd_dma_get_osd_height

@@ -67,6 +67,9 @@ def test_s2_full_whitelist_and_protected_regions() -> None:
     diffs = [i for i, (a, b) in enumerate(zip(stock_dec, dec, strict=True)) if a != b]
     allowed = (
         (bfw.HOOK_KEY_OFF, bfw.HOOK_KEY_OFF + 8),
+        (bfw.HOOK_RISING_OFF, bfw.HOOK_RISING_OFF + 8),
+        (bfw.HOOK_FALLING_OFF, bfw.HOOK_FALLING_OFF + 8),
+        (bfw.HOOK_REPEAT_OFF, bfw.HOOK_REPEAT_OFF + 8),
         (bfw.HOOK_CCM_OFF, bfw.HOOK_CCM_OFF + 8),
         (bfw.HOOK_OSD_PTR_OFF, bfw.HOOK_OSD_PTR_OFF + 4),
         (bfw.CAVE_START, bfw.CAVE_END),

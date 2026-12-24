@@ -51,6 +51,10 @@ CAVE_START = 0x7CD800
 CAVE_END = 0x7CF000
 
 HOOK_KEY_OFF = 0x4B73A2
+HOOK_RISING_OFF = 0x4B744E
+HOOK_FALLING_OFF = 0x4B747C
+HOOK_REPEAT_OFF = 0x4B74AA
+EXPECTED_KEY_PROLOGUE = bytes.fromhex("17811708c36caac5")
 HOOK_CCM_OFF = 0x4F04F8
 HOOK_OSD_PTR_OFF = 0x4AF652
 EXPECTED_OSD_PTR = 0x1069D482
@@ -231,8 +235,21 @@ def build_stage_bytes(
                 f"Unexpected pointer at {BASE + HOOK_OSD_PTR_OFF:#x}: "
                 f"{orig_ptr:#x} != {EXPECTED_OSD_PTR:#x}"
             )
+        for off, label in (
+            (HOOK_RISING_OFF, "key_is_rising"),
+            (HOOK_FALLING_OFF, "key_is_falling"),
+            (HOOK_REPEAT_OFF, "key_is_repeat"),
+        ):
+            if stock_dec[off : off + 8] != EXPECTED_KEY_PROLOGUE:
+                raise SystemExit(
+                    f"Unexpected prologue at {label} ({BASE + off:#x}): "
+                    f"{stock_dec[off : off + 8].hex()}"
+                )
         labels = bundle["labels"]
         key_hook = int(labels["filmsim_key_hook"], 16)
+        rising_hook = int(labels["filmsim_rising_hook"], 16)
+        falling_hook = int(labels["filmsim_falling_hook"], 16)
+        repeat_hook = int(labels["filmsim_repeat_hook"], 16)
         ccm_hook = int(labels["filmsim_ccm_hook"], 16)
         osd_hook = int(labels["filmsim_osd_commit_hook"], 16)
 
@@ -244,12 +261,18 @@ def build_stage_bytes(
         dec = bytearray(stock_dec)
         dec[cave_off : cave_off + len(blob)] = blob
         dec[HOOK_KEY_OFF : HOOK_KEY_OFF + 8] = _jump_stub(key_hook)
+        dec[HOOK_RISING_OFF : HOOK_RISING_OFF + 8] = _jump_stub(rising_hook)
+        dec[HOOK_FALLING_OFF : HOOK_FALLING_OFF + 8] = _jump_stub(falling_hook)
+        dec[HOOK_REPEAT_OFF : HOOK_REPEAT_OFF + 8] = _jump_stub(repeat_hook)
         dec[HOOK_CCM_OFF : HOOK_CCM_OFF + 8] = _jump_stub(ccm_hook)
         struct.pack_into(">I", dec, HOOK_OSD_PTR_OFF, osd_hook)
         _fix_main_sum_in_memory(dec)
         out_enc = pfw.transform(bytes(dec))
         whitelist = [
             (HOOK_KEY_OFF, HOOK_KEY_OFF + 8),
+            (HOOK_RISING_OFF, HOOK_RISING_OFF + 8),
+            (HOOK_FALLING_OFF, HOOK_FALLING_OFF + 8),
+            (HOOK_REPEAT_OFF, HOOK_REPEAT_OFF + 8),
             (HOOK_CCM_OFF, HOOK_CCM_OFF + 8),
             (HOOK_OSD_PTR_OFF, HOOK_OSD_PTR_OFF + 4),
             (cave_off, cave_off + len(blob)),
@@ -258,6 +281,9 @@ def build_stage_bytes(
         meta["blob_size"] = len(blob)
         meta["hooks"] = {
             "key": hex(key_hook),
+            "rising": hex(rising_hook),
+            "falling": hex(falling_hook),
+            "repeat": hex(repeat_hook),
             "ccm": hex(ccm_hook),
             "osd_commit": hex(osd_hook),
         }
