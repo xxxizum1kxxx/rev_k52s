@@ -44,7 +44,7 @@ K-5 IIs 的固件里（对比可知 K-5 也一样）有一个工厂脚本模式�
 - **`SYSPARAM.TXT`** 图像管线调试开关；
 - 类 BASIC 的 **AUTORUN** 测试语言。
 
-核心 SD 卡工厂调试流程**已在 K-5 IIs（1.07）实机验证**；仓库同时建成了**早期 Magic Lantern 级全固件逆向基建**，涵盖三 CPU 架构（FR80 主 SoC + 富士通 FR `MB91Fxxx` 机身控制 CPU + 富士通 FM3 ARM Cortex-M3 防抖副核）、μITRON `INT #0x40` 系统调用与启动表、54 项按键矩阵与 OSD 框架、309 符号 C 桩头文件（`notes/k5iis_107_stubs.h`）、FrEmulator 纯内存 Trampoline Hook PoC 以及 Unicorn 副核模拟器。下一阶段主攻方向见 [followup_roadmap.md](followup_roadmap.md)。
+核心 SD 卡工厂调试流程**已在 K-5 IIs（1.07）实机验证**；仓库同时建成了 **Magic Lantern 级全固件逆向基建**，涵盖三 CPU 架构（FR80 主 SoC + 富士通 FR `MB91Fxxx` 机身控制 CPU + 富士通 FM3 ARM Cortex-M3 防抖副核）、`TBR @ 0x10001C00` 与 μITRON `INT #0x40` 系统调用、54 项按键矩阵与 `24×48` OSD 字库引擎（含 FrEmulator 实时渲染 HUD PNG PoC）、`0x10100000` 799 项 UI 精灵包、USB `PC VENDOR` 协议、**三核共 526 个已验证符号**（`notes/k5iis_107_stubs.h` 含 `433` 个 FR80 符号）、FrEmulator 纯内存 Trampoline Hook PoC 以及 Unicorn 副核模拟器。进度与剩余开放方向见 [followup_roadmap.md](followup_roadmap.md)。
 
 ## 快速上手（测试者）
 
@@ -98,11 +98,11 @@ python3 tools/firmware_setup.py status
 | `tools/make_sysparam.py` | 基于 93 个已模拟键生成并校验 `SYSPARAM.TXT` |
 | `tools/make_autorun.py` | 基于 25 个内置关键字生成并校验 `AUTORUN.541` |
 | `tools/hw_test.py` | 分步投递/清理 SD 卡测试文件并只读归档相机备份 |
-| `tools/parse_cam_log.py` | 只读检查 `KB541CAM.LOG`、`KB541.ADJ` 与 `KB541CPU.ADJ` 结构 |
-| `tools/pentax_fw.py` | 固件容器编解码、自检、完整性检查和修正（离线使用） |
-| `tools/emulate_parse.py`、`tools/emulate_subcpu.py`、`tools/fremu/` | 在 Ghidra P-code / Nikon FrEmulator 中运行解析器/握手/内存 Hook PoC，在 Unicorn 中模拟 FM3 ARM 副处理器 |
+| `tools/parse_cam_log.py`、`tools/inspect_blob_101.py` | 只读检查 `KB541CAM.LOG`/`*.ADJ` 导出结构与 `0x10100000` UI 精灵包 |
+| `tools/pentax_fw.py` | 固件容器编解码、自检、`extract-body`/`extract-sub`、完整性检查和修正（离线使用） |
+| `tools/emulate_parse.py`、`tools/emulate_subcpu.py`、`tools/fremu/` | 在 FrEmulator 中运行 FR80 解析器/握手/Hook/OSD-PNG/复位探测与机身 CPU 复位，在 Unicorn 中模拟 FM3 ARM 副核 |
 | `tools/gh.py`、`mkfunc.py`、`callers.py`、`containing.py`、`port_names.py`、`dump_decomp.py`、`gen_stubs.py`、`ghidra_scripts/` | Ghidra / GhidraMCP 辅助工具与 C 桩头文件生成器 |
-| `tools/names.tsv`、`notes/*.tsv` | 地址到函数名的对照表（309 个已验证 FR80 符号 + 副处理器符号表） |
+| `tools/names.tsv`、`notes/*.tsv` | 地址到函数名的对照表（433 FR80 + 48 机身 CPU + 45 副核 = 526 个已验证符号） |
 
 所有文档都有英文版（`*.md`，默认）和简体中文版（`*.zh-CN.md`）。
 

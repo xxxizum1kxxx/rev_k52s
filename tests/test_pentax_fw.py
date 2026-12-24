@@ -134,8 +134,12 @@ def test_cli_help_invalid_container_and_extract_sub(tmp_path, capsys, synthetic_
 
     _dec_541, enc_541 = synthetic_k5iis
     enc_path = tmp_path / "k5iis_enc.bin"
+    body_path = tmp_path / "body.bin"
     sub_path = tmp_path / "sub.bin"
     enc_path.write_bytes(enc_541)
+    pfw.main(["extract-body", str(enc_path), str(body_path)])
+    assert len(body_path.read_bytes()) == 0x80000
+    assert struct.unpack_from(">I", body_path.read_bytes(), 0x60)[0] == 541
     pfw.main(["extract-sub", str(enc_path), str(sub_path)])
     assert len(sub_path.read_bytes()) == 0x40000
     assert struct.unpack_from(">I", sub_path.read_bytes(), 0x10000)[0] == 0x200037B8

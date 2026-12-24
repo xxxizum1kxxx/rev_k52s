@@ -23,14 +23,15 @@ ROM_CAVES = (
 LINE_RE = re.compile(r"^([0-9a-f]{8})\t([A-Za-z_][A-Za-z0-9_]*)$")
 
 CATEGORIES: list[tuple[str, tuple[str, ...]]] = [
-    ("Boot & Init", ("Boot_", "init_hub", "fwup_", "fwhdr_")),
-    ("RTOS (uITRON Kernel Entries)", ("uitron_kern_",)),
+    ("Boot & Init", ("reset_", "boot_", "Boot_", "init_hub", "fwup_", "fwhdr_")),
+    ("Interrupts & IRQ Dispatch", ("isr_", "irq_")),
+    ("RTOS (uITRON Kernel Entries)", ("uitron_kern_", "uitron_int40_")),
     (
         "RTOS Wrappers & Heap / C Library",
         ("uitron_", "mutex_", "sleep_ms", "op_new", "op_delete", "sprintf", "strcmp"),
     ),
     (
-        "GUI, OSD, Keys & Mode Dial",
+        "GUI, OSD, Sprites, Keys & Mode Dial",
         ("ui_", "factory_osd_", "osd_", "SwitchTest_", "key_", "keys_", "mode_dial_"),
     ),
     (
@@ -42,7 +43,10 @@ CATEGORIES: list[tuple[str, tuple[str, ...]]] = [
         ("FileSystem_", "FileInfo_", "fs_", "flash_", "cam_log_", "adj_", "dac_", "write_cf_vndr"),
     ),
     ("ScriptMode & AUTORUN.541", ("ScriptMode_", "script_", "Autorun", "AutoTest_")),
-    ("Command Brokers (Internal & USB Vendor)", ("InternalCmdBroker_", "UsbVendorBroker_", "BrokerSlot_")),
+    (
+        "Command Brokers (Internal & USB Vendor)",
+        ("InternalCmdBroker_", "UsbVendorBroker_", "usb_vendor_", "BrokerSlot_"),
+    ),
     ("Body-CPU IPC & Camera State", ("body_ipc_", "body_state_")),
     ("Capture, Live View & Shake Reduction", ("release_lap_", "lv_", "sr_")),
 ]

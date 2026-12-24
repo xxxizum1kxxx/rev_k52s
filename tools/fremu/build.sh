@@ -39,7 +39,9 @@ fi
 
 mkdir -p "$out/harness"
 "$JAVAC" -nowarn -cp "$out/classes:$emu/lib/*" -d "$out/harness" \
-    "$here/K5ParseHarness.java" "$here/K5SysParamHarness.java" "$here/K5AutorunHarness.java" "$here/K5HookDemoHarness.java"
+    "$here/K5ParseHarness.java" "$here/K5SysParamHarness.java" "$here/K5AutorunHarness.java" \
+    "$here/K5HookDemoHarness.java" "$here/K5OsdRenderHarness.java" "$here/K5BodyCpuHarness.java" \
+    "$here/K5BootProbeHarness.java"
 
 if [ $# -gt 0 ]; then
     if [ ! -f "$root/fw/fwdc218b_dec.bin" ]; then
@@ -55,6 +57,15 @@ if [ $# -gt 0 ]; then
     elif [ "$1" = "--hook-demo" ]; then
         shift
         "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*" K5HookDemoHarness "$root/fw/fwdc218b_dec.bin" "$@"
+    elif [ "$1" = "--osd-demo" ]; then
+        shift
+        "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*" K5OsdRenderHarness "$root/fw/fwdc218b_dec.bin" "$@"
+    elif [ "$1" = "--body-cpu" ]; then
+        shift
+        "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*" K5BodyCpuHarness "$root/fw/bodycpu_fr.bin" "$@"
+    elif [ "$1" = "--boot-probe" ]; then
+        shift
+        "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*" K5BootProbeHarness "$root/fw/fwdc218b_dec.bin" "$@"
     else
         "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*" K5ParseHarness "$root/fw/fwdc218b_dec.bin" "$@"
     fi

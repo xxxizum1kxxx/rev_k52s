@@ -15,7 +15,8 @@ encode == decode.
   pentax_fw.py decode IN OUT
   pentax_fw.py encode IN OUT
   pentax_fw.py selftest IN        # decode->encode must reproduce IN byte for byte
-  pentax_fw.py extract-sub IN OUT # write the decoded sub-CPU image
+  pentax_fw.py extract-body IN OUT # write the decoded Body-CPU FR image (Section C)
+  pentax_fw.py extract-sub IN OUT  # write the decoded sub-CPU image (Section S)
   pentax_fw.py checksum IN        # model markers + word sums (IN may be encoded or decoded)
   pentax_fw.py fix IN OUT [--section main|sub] [--at OFFSET]
                                   # rewrite one word so the section sums to 0 again;
@@ -193,6 +194,10 @@ def main(argv=None):
         print("decoded sha256:", hashlib.sha256(dec).hexdigest())
         print("roundtrip identical:", enc == data)
         sys.exit(0 if enc == data else 1)
+    elif cmd == "extract-body":
+        if not rest:
+            raise SystemExit("usage: pentax_fw.py extract-body IN OUT")
+        pathlib.Path(rest[0]).write_bytes(transform(data)[0xA00000:0xA80000])
     elif cmd == "extract-sub":
         if not rest:
             raise SystemExit("usage: pentax_fw.py extract-sub IN OUT")

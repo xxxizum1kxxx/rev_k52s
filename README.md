@@ -44,7 +44,7 @@ With the card door open at power-on, the camera runs the script. From there you 
 - **`SYSPARAM.TXT`** image-pipeline debug switches;
 - a BASIC-like **AUTORUN** test language.
 
-Core SD-card factory debug workflows are **verified on real K-5 IIs (1.07) hardware**, alongside an **early Magic Lantern-grade reverse-engineering foundation** covering the triple-CPU architecture (FR80 main SoC + Fujitsu FR `MB91Fxxx` Body Control CPU + Fujitsu FM3 ARM Cortex-M3 SR/DR/AH Sub-CPU), μITRON `INT #0x40` syscalls and boot flow, the 54-entry key matrix and OSD stack, a 309-symbol C stubs header (`notes/k5iis_107_stubs.h`), an in-memory FrEmulator trampoline hook PoC, and a Unicorn Sub-CPU emulator. See [followup_roadmap.md](followup_roadmap.md) for the active next-phase research roadmap.
+Core SD-card factory debug workflows are **verified on real K-5 IIs (1.07) hardware**, alongside a **Magic Lantern-grade reverse-engineering foundation** covering all three CPUs (FR80 main SoC + Fujitsu FR `MB91Fxxx` Body Control CPU + Fujitsu FM3 ARM Cortex-M3 SR/DR/AH Sub-CPU), `TBR @ 0x10001C00` & μITRON `INT #0x40` syscalls, the 54-entry key matrix & `24×48` OSD font engine (live FrEmulator HUD PNG rendering PoC), the `0x10100000` 799-entry UI sprite pack, USB `PC VENDOR` protocol, **526 verified symbols across all 3 CPUs** (`433` FR80 in `notes/k5iis_107_stubs.h`), an in-memory FrEmulator trampoline hook PoC, and a Unicorn Sub-CPU emulator. See [followup_roadmap.md](followup_roadmap.md) for completion status and remaining open directions.
 
 ## Quick start (testers)
 
@@ -98,11 +98,11 @@ To update the camera itself to 1.07, follow Ricoh's own procedure on that page: 
 | `tools/make_sysparam.py` | Generate and validate `SYSPARAM.TXT` against all 93 emulated keys |
 | `tools/make_autorun.py` | Generate and validate `AUTORUN.541` against all 25 built-in keywords |
 | `tools/hw_test.py` | Stage/clean SD-card test steps and archive read-only camera backups |
-| `tools/parse_cam_log.py` | Read-only structural inspector for `KB541CAM.LOG`, `KB541.ADJ`, and `KB541CPU.ADJ` |
-| `tools/pentax_fw.py` | Firmware container codec, self-test, integrity check/fix (offline use) |
-| `tools/emulate_parse.py`, `tools/emulate_subcpu.py`, `tools/fremu/` | Emulate FR80 parser/handshake/in-memory hook PoC (Ghidra P-code / Nikon FrEmulator) and FM3 ARM Sub-CPU (Unicorn) |
+| `tools/parse_cam_log.py`, `tools/inspect_blob_101.py` | Read-only inspectors for `KB541CAM.LOG`/`*.ADJ` dumps and the `0x10100000` UI sprite pack |
+| `tools/pentax_fw.py` | Firmware container codec, self-test, `extract-body`/`extract-sub`, integrity check/fix (offline use) |
+| `tools/emulate_parse.py`, `tools/emulate_subcpu.py`, `tools/fremu/` | Emulate FR80 parser/handshake/hook/OSD-PNG/boot-probe + Body-CPU reset (FrEmulator) and FM3 ARM Sub-CPU (Unicorn) |
 | `tools/gh.py`, `mkfunc.py`, `callers.py`, `containing.py`, `port_names.py`, `dump_decomp.py`, `gen_stubs.py`, `ghidra_scripts/` | Ghidra / GhidraMCP helpers and C stub header generator |
-| `tools/names.tsv`, `notes/*.tsv` | Address → name tables (309 verified FR80 symbols + Sub-CPU map) |
+| `tools/names.tsv`, `notes/*.tsv` | Address → name tables (433 FR80 + 48 Body-CPU + 45 Sub-CPU = 526 verified symbols) |
 
 Every document exists in English (`*.md`, default) and Simplified Chinese (`*.zh-CN.md`).
 

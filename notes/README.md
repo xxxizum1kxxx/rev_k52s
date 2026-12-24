@@ -46,13 +46,18 @@ The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at
 ## Documents
 
 - [memory-map.md](memory-map.md): container layout, triple-CPU overview, address spaces, system flags
+- [bodycpu-fr.md](bodycpu-fr.md), `bodycpu-names.tsv`: Fujitsu FR (`MB91Fxxx`) Body Control CPU (`KB541CPU.BIN`) Ghidra analysis, 61-command IPC wire tables, and FrEmulator reset execution (`tools/fremu/K5BodyCpuHarness.java`)
 - [subcpu-arm.md](subcpu-arm.md), `subcpu-names.tsv`: Fujitsu FM3 (ARM Cortex-M3) SR/DR/AH/Astrotracer Sub-CPU analysis and Unicorn verification (`tools/emulate_subcpu.py`)
 - [rtos-and-boot.md](rtos-and-boot.md): triple-CPU boot flow, singleton init hub, corrected μITRON `INT #0x40` syscall table, heap
+- [mmio-and-interrupts.md](mmio-and-interrupts.md): FR80 `TBR @ 0x10001C00` (51 unique ISRs), μITRON SRAM object pools, `IO_HI` register map, and FrEmulator early-boot reset probe (`tools/fremu/K5BootProbeHarness.java`)
 - [gui-and-input.md](gui-and-input.md): OSD/screen framework, complete 54-entry key matrix, 16-entry mode dial table
+- [osd-and-vram.md](osd-and-vram.md): `osd_draw_string` (`0x1048354A`) / `24×48` 2-bpp bitmap font engine and FrEmulator HUD PNG rendering PoC (`tools/fremu/K5OsdRenderHarness.java`)
+- [imaging-and-liveview.md](imaging-and-liveview.md): `0x10100000` 799-entry UI sprite pack (`tools/inspect_blob_101.py`), Live View / RAW / AVI anchors, `LV_DEBUG_SW`, and `ENABLE_PHASE_CTL_GUI`
+- [usb-vendor-protocol.md](usb-vendor-protocol.md): complete USB `PC VENDOR` handler map (13 Group `0x02`, 26 real Group `0x03`, 14 stubs, `0x10/0x05`, `0x11/0x40`) and `AUTORUN` state manager (`0x1049319E`)
 - [camera-subsystems.md](camera-subsystems.md): settings store, flash partitions, `InternalCmdBroker`, USB/`PC VENDOR` broker, Body-CPU IPC, capture/LV/SR hooks
 - [code-exec-and-patching.md](code-exec-and-patching.md): SD/USB code-load audit, crypto signature audit, ROM caves, in-memory FrEmulator hook PoC (`tools/fremu/K5HookDemoHarness.java`)
 - [camera-logs-and-adj.md](camera-logs-and-adj.md): `KB541CAM.LOG`, `KB541.ADJ`, and `KB541CPU.ADJ` layouts and read-only parser (`tools/parse_cam_log.py`)
-- [k5iis_107_stubs.h](k5iis_107_stubs.h): Magic Lantern-style C stubs header generated from `tools/names.tsv` (309 verified FR80 symbols) via `tools/gen_stubs.py`
+- [k5iis_107_stubs.h](k5iis_107_stubs.h): Magic Lantern-style C stubs header generated from `tools/names.tsv` (433 verified FR80 symbols; 526 across all 3 CPUs) via `tools/gen_stubs.py`
 - [sd-file-entrypoints.md](sd-file-entrypoints.md): every SD-card entry file (`KBCHG.BIN`, `NOWAIT`, `C:\%08d.bin`/`.jpg`, `WRITE_CF_VNDR`)
 - [debug-script.md](debug-script.md): factory script file name, entry conditions, command table, execution semantics
 - `emulate_parse_all.txt`: P-code emulation results
@@ -65,9 +70,9 @@ The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at
 - [autorun.md](autorun.md), [fremulator_autorun_probe.txt](fremulator_autorun_probe.txt): all 25 `AUTORUN.541` keywords, error codes, `0x82` handshake root cause, and FrEmulator probe results
 - Tools:
   - Card files and emulation: `tools/make_debug_card.py`, `tools/make_sysparam.py`, `tools/make_autorun.py`, `tools/hw_test.py`, `tools/emulate_parse.py`, `tools/emulate_subcpu.py`
-  - Firmware & logs: `tools/firmware_setup.py`, `tools/pentax_fw.py`, `tools/parse_cam_log.py`
+  - Firmware & logs: `tools/firmware_setup.py`, `tools/pentax_fw.py` (`extract-body`, `extract-sub`), `tools/parse_cam_log.py`, `tools/inspect_blob_101.py`
   - Analysis helpers & stubs: `tools/port_names.py`, `tools/containing.py`, `tools/dump_decomp.py`, `tools/gen_stubs.py`, `tools/ghidra_scripts/SetupK5MemoryAndNames.java`
-  - FrEmulator build & PoC: `tools/fremu/build.sh` (`--autorun --probe-handshake`, `--hook-demo`)
+  - FrEmulator build & PoCs: `tools/fremu/build.sh` (`--autorun --probe-handshake`, `--hook-demo`, `--osd-demo`, `--body-cpu`, `--boot-probe`)
 
 Raw decompiler output (`notes/dec_*.c`) is derived from the copyrighted firmware and is not committed. Regenerate it locally with `tools/dump_decomp.py`.
 
@@ -77,11 +82,10 @@ Raw decompiler output (`notes/dec_*.c`) is derived from the copyrighted firmware
   - `C:\%08d.bin` (`DAC_DUMP`) and `C:\%08d.jpg` (`DAC_STORE_IMG`) — see [sd-file-entrypoints.md](sd-file-entrypoints.md).
   - `AUTORUN.541` handshake `0x1060B090` → `0x1060B7BA(0x20, 0x08)` `0x82` root cause (`0x1049E2F8(mgr,0) == 1` inner gate, `mgr[2] ∈ {2,3}` outer gate) — verified in FrEmulator (`--probe-handshake`); see [autorun.md](autorun.md).
   - `ENABLE_RELEASE_LAP_TIME_DISPLAY` consumer (`0x102AA564`, gated on `obj+0x350 == 1`) — see [sysparam.md](sysparam.md).
-- Remaining open leads (tracked in detail in [../followup_roadmap.md](../followup_roadmap.md)):
-  - **Body Control CPU (Section C / `KB541CPU.BIN`) ISA confirmed** as **Fujitsu FR family (`MB91Fxxx`)**, mapped at `0x00080000–0x000FFFFF` with `TBR = 0x000FFC00` (14 unique ISRs) and reset `0x0008B55C`; full disassembly and 61-command IPC mapping are tracked as **P0-1**.
-  - Map the 2 out-of-band `INT #0x40` targets outside `0x100F924E..0x100FDD0C` (`0x101F756E`, `0x10480A6C`), all 51 `TBR @ 0x10001C00` ISRs, and exact μITRON service IDs for `uitron_kern_*` (**P1-3**).
-  - Identify the exact UI screen class behind `0x102AA564`, OSD/VRAM layout, and render a custom HUD in FrEmulator (**P0-2**).
-  - Inspect `0x10100000–0x101DFFFF` packed data/blobs, imaging/Live View/movie pipeline (**P1-4**), and USB `PC VENDOR` commands including `0x1049E2F8(mgr, 0/2)` (**P2-5**).
+- Remaining open leads (tracked in [../followup_roadmap.md](../followup_roadmap.md)):
+  - **P2-6**: K-5 1.16 (`k5_v116m.zip`) cross-generation symbol porting (blocked: `k5_v116m.zip` not present locally).
+  - Deeper Body-CPU semantics (all 61 `body_ipc_cmd_*` hardware actions & lens protocol) and full μITRON 4.0 service-ID naming for remaining `uitron_kern_*` entries.
+  - Decode compression format of the 799-entry UI sprite pack (`0x10103E78`) to export individual icons as PNGs.
   - Hardware verification of untested `SYSPARAM.TXT`, `AUTORUN.541`, and `TEST MODE` paths.
 
 ## Environment

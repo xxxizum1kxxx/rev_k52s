@@ -83,3 +83,32 @@ def test_fremu_handshake_and_hook_poc():
     assert r2.returncode == 0, r2.stdout + r2.stderr
     assert 'ret=541 (0x21D) buf="ML-POC:541"' in r2.stdout
     assert "PASS: in-memory FR80 trampoline hook" in r2.stdout
+
+
+def test_fremu_osd_bodycpu_and_boot_probe(tmp_path):
+    import subprocess
+
+    body_fw = ROOT / "fw" / "bodycpu_fr.bin"
+    if not (mar.DEC_FW.exists() and body_fw.exists() and mar.FREMU_DIR.is_dir()):
+        pytest.skip("firmware not imported locally")
+    build_sh = str(ROOT / "tools" / "fremu" / "build.sh")
+
+    out_png = tmp_path / "osd_poc.png"
+    r1 = subprocess.run(
+        [build_sh, "--osd-demo", "--out", str(out_png)], capture_output=True, text=True, check=False
+    )
+    assert r1.returncode == 0, r1.stdout + r1.stderr
+    assert out_png.exists() and out_png.stat().st_size > 1000
+    assert "PASS: real firmware osd_draw_string rendered HUD PNG" in r1.stdout
+
+    r2 = subprocess.run([build_sh, "--body-cpu"], capture_output=True, text=True, check=False)
+    assert r2.returncode == 0, r2.stdout + r2.stderr
+    assert 'magic="OIOSMUO"' in r2.stdout
+    assert "bss_word=0x00000000" in r2.stdout
+    assert "PASS: Body-CPU FR image verified" in r2.stdout
+
+    r3 = subprocess.run([build_sh, "--boot-probe"], capture_output=True, text=True, check=False)
+    assert r3.returncode == 0, r3.stdout + r3.stderr
+    assert "tbr=0x10001C00" in r3.stdout
+    assert "CS0@0x00000600=0x10000165" in r3.stdout
+    assert "PASS: FR80 reset 0x100F04AE executed" in r3.stdout

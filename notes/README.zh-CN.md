@@ -43,13 +43,18 @@
 ## 文档索引
 
 - [memory-map.zh-CN.md](memory-map.zh-CN.md)：容器布局、三 CPU 概览、地址空间、系统标志
+- [bodycpu-fr.zh-CN.md](bodycpu-fr.zh-CN.md)、`bodycpu-names.tsv`：富士通 FR（`MB91Fxxx`）机身控制 CPU（`KB541CPU.BIN`）Ghidra 分析、61 项 IPC 线协议表与 FrEmulator 复位执行（`tools/fremu/K5BodyCpuHarness.java`）
 - [subcpu-arm.zh-CN.md](subcpu-arm.zh-CN.md)、`subcpu-names.tsv`：富士通 FM3（ARM Cortex-M3）SR/DR/AH/天体追踪副处理器分析与 Unicorn 验证（`tools/emulate_subcpu.py`）
 - [rtos-and-boot.zh-CN.md](rtos-and-boot.zh-CN.md)：三 CPU 启动流程、单例初始化中枢、勘误后的 μITRON `INT #0x40` 系统调用表与堆函数
+- [mmio-and-interrupts.zh-CN.md](mmio-and-interrupts.zh-CN.md)：FR80 `TBR @ 0x10001C00`（51 个唯一 ISR）、μITRON SRAM 对象池、`IO_HI` 寄存器分布与 FrEmulator 早期复位探测（`tools/fremu/K5BootProbeHarness.java`）
 - [gui-and-input.zh-CN.md](gui-and-input.zh-CN.md)：OSD/界面框架、完整 54 项按键矩阵、16 项模式拨盘跳转表
+- [osd-and-vram.zh-CN.md](osd-and-vram.zh-CN.md)：`osd_draw_string`（`0x1048354A`）/ `24×48` 2-bpp 点阵字库引擎与 FrEmulator HUD PNG 渲染 PoC（`tools/fremu/K5OsdRenderHarness.java`）
+- [imaging-and-liveview.zh-CN.md](imaging-and-liveview.zh-CN.md)：`0x10100000` 799 项 UI 精灵包（`tools/inspect_blob_101.py`）、Live View / RAW / AVI 锚点、`LV_DEBUG_SW` 与 `ENABLE_PHASE_CTL_GUI`
+- [usb-vendor-protocol.zh-CN.md](usb-vendor-protocol.zh-CN.md)：完整 USB `PC VENDOR` 处理函数表（Group `0x02` 13 项、Group `0x03` 26 项真实 + 14 项空桩、`0x10/0x05`、`0x11/0x40`）与 `AUTORUN` 状态管理器（`0x1049319E`）
 - [camera-subsystems.zh-CN.md](camera-subsystems.zh-CN.md)：中央设置库、Flash 分区、`InternalCmdBroker`、USB/`PC VENDOR` 代理、机身 CPU IPC、拍摄/LV/SR 挂钩点
 - [code-exec-and-patching.zh-CN.md](code-exec-and-patching.zh-CN.md)：SD/USB 代码加载面审计、签名审计、ROM 空白区、纯内存 FrEmulator Hook PoC（`tools/fremu/K5HookDemoHarness.java`）
 - [camera-logs-and-adj.zh-CN.md](camera-logs-and-adj.zh-CN.md)：`KB541CAM.LOG`、`KB541.ADJ` 与 `KB541CPU.ADJ` 结构与只读解析工具（`tools/parse_cam_log.py`）
-- [k5iis_107_stubs.h](k5iis_107_stubs.h)：由 `tools/gen_stubs.py` 从 `tools/names.tsv`（309 个已验证 FR80 符号）生成的 Magic Lantern 风格 C 桩头文件
+- [k5iis_107_stubs.h](k5iis_107_stubs.h)：由 `tools/gen_stubs.py` 从 `tools/names.tsv`（433 个已验证 FR80 符号；三核共 526 个）生成的 Magic Lantern 风格 C 桩头文件
 - [sd-file-entrypoints.zh-CN.md](sd-file-entrypoints.zh-CN.md)：全部 SD 卡入口文件（`KBCHG.BIN`、`NOWAIT`、`C:\%08d.bin`/`.jpg`、`WRITE_CF_VNDR`）
 - [debug-script.zh-CN.md](debug-script.zh-CN.md)：工厂脚本的文件名、进入条件、命令表、执行语义
 - `notes/emulate_parse_all.txt`：P-code 模拟验证结果
@@ -62,9 +67,9 @@
 - [autorun.zh-CN.md](autorun.zh-CN.md)、[fremulator_autorun_probe.txt](fremulator_autorun_probe.txt)：经 FrEmulator 验证的全部 25 个 `AUTORUN.541` 关键字、错误码、`0x82` 握手根因与探测输出
 - 工具：
   - 卡文件与模拟：`tools/make_debug_card.py`、`tools/make_sysparam.py`、`tools/make_autorun.py`、`tools/hw_test.py`、`tools/emulate_parse.py`、`tools/emulate_subcpu.py`
-  - 固件与日志：`tools/firmware_setup.py`、`tools/pentax_fw.py`、`tools/parse_cam_log.py`
+  - 固件与日志：`tools/firmware_setup.py`、`tools/pentax_fw.py`（`extract-body`、`extract-sub`）、`tools/parse_cam_log.py`、`tools/inspect_blob_101.py`
   - 分析辅助与桩生成：`tools/port_names.py`、`tools/containing.py`、`tools/dump_decomp.py`、`tools/gen_stubs.py`、`tools/ghidra_scripts/SetupK5MemoryAndNames.java`
-  - FrEmulator 构建与 PoC：`tools/fremu/build.sh`（`--autorun --probe-handshake`、`--hook-demo`）
+  - FrEmulator 构建与 PoC：`tools/fremu/build.sh`（`--autorun --probe-handshake`、`--hook-demo`、`--osd-demo`、`--body-cpu`、`--boot-probe`）
 
 原始反编译输出（`notes/dec_*.c`）属于受版权保护固件的派生内容，不提交到仓库，可以用 `tools/dump_decomp.py` 在本地重新生成。
 
@@ -74,10 +79,9 @@
   - `AUTORUN.541` 初始化握手 `0x1060B090` → `0x1060B7BA(0x20, 0x08)` 返回 `0x82` 的根因（内层闸门 `0x1049E2F8(mgr,0) == 1`，外层闸门 `mgr[2] ∈ {2,3}`），已在 FrEmulator 中通过 `--probe-handshake` 动态验证 — 见 [autorun.zh-CN.md](autorun.zh-CN.md)。
   - `ENABLE_RELEASE_LAP_TIME_DISPLAY` 消费方（`0x102AA564`，条件 `obj+0x350 == 1`）— 见 [sysparam.zh-CN.md](sysparam.zh-CN.md)。
 - 仍待深入的方向（详表见根目录 [../followup_roadmap.md](../followup_roadmap.md)）：
-  - **C 段机身控制 CPU（`KB541CPU.BIN`）指令集已确认为富士通 FR 系列（`MB91Fxxx`）**，线性映射于 `0x00080000–0x000FFFFF`，`TBR = 0x000FFC00`（14 个唯一 ISR），复位向量 `0x0008B55C`；完整反汇编与 61 项 IPC 语义映射列为 **P0-1**。
-  - 核实 `0x100F924E..0x100FDD0C` 之外的 2 处 `INT #0x40` 目标（`0x101F756E`、`0x10480A6C`）、`TBR @ 0x10001C00` 全部 51 个 ISR 以及未命名 `uitron_kern_*` 的具体 μITRON 服务语义（**P1-3**）。
-  - 识别 `0x102AA564` 对应的具体 UI 界面类与 OSD/VRAM 显存布局，并在 FrEmulator 中渲染自定义 HUD（**P0-2**）。
-  - 剖析 `0x10100000–0x101DFFFF` 打包数据/表区、成像/Live View/视频管线（**P1-4**），以及 USB `PC VENDOR` 协议与 `0x1049E2F8(mgr, 0/2)` 写入方（**P2-5**）。
+  - **P2-6**：K-5 1.16（`k5_v116m.zip`）跨代符号移植（阻塞：本地未存放 `k5_v116m.zip`）。
+  - 继续细化机身控制 CPU 61 条 `body_ipc_cmd_*` 的物理动作/镜头协议语义，以及未命名 `uitron_kern_*` 的具体 μITRON 服务 ID。
+  - 解码 `0x10103E78` 处 799 项 UI 精灵包的压缩格式以批量导出 PNG 图标。
   - 在有实机条件时验证其余 `SYSPARAM.TXT`、`AUTORUN.541` 和 `TEST MODE` 路径。
 
 ## 环境与使用
