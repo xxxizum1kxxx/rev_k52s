@@ -78,6 +78,10 @@ EXPECTED_KEY_PROLOGUE = bytes.fromhex("17811708c36caac5")
 HOOK_CCM_OFF = 0x4F04F8
 HOOK_OSD_PTR_OFF = 0x4AF652
 EXPECTED_OSD_PTR = 0x1069D482
+HOOK_CI_ENTER_PTR_OFF = 0x70FF24
+EXPECTED_CI_ENTER_PTR = 0x10234392
+HOOK_CI_EXIT_PTR_OFF = 0x70FF2C
+EXPECTED_CI_EXIT_PTR = 0x10230228
 
 PROTECTED_RANGES = (
     (0x000000, 0x010000, "BootROM/reset/factory-ID"),
@@ -266,6 +270,18 @@ def build_stage_bytes(
                 f"Unexpected pointer at {BASE + HOOK_OSD_PTR_OFF:#x}: "
                 f"{orig_ptr:#x} != {EXPECTED_OSD_PTR:#x}"
             )
+        orig_ci_enter = struct.unpack_from(">I", stock_dec, HOOK_CI_ENTER_PTR_OFF)[0]
+        if orig_ci_enter != EXPECTED_CI_ENTER_PTR:
+            raise SystemExit(
+                f"Unexpected vtable pointer at {BASE + HOOK_CI_ENTER_PTR_OFF:#x}: "
+                f"{orig_ci_enter:#x} != {EXPECTED_CI_ENTER_PTR:#x}"
+            )
+        orig_ci_exit = struct.unpack_from(">I", stock_dec, HOOK_CI_EXIT_PTR_OFF)[0]
+        if orig_ci_exit != EXPECTED_CI_EXIT_PTR:
+            raise SystemExit(
+                f"Unexpected vtable pointer at {BASE + HOOK_CI_EXIT_PTR_OFF:#x}: "
+                f"{orig_ci_exit:#x} != {EXPECTED_CI_EXIT_PTR:#x}"
+            )
         for off, label in (
             (HOOK_RISING_OFF, "key_is_rising"),
             (HOOK_FALLING_OFF, "key_is_falling"),
@@ -277,6 +293,8 @@ def build_stage_bytes(
                     f"{stock_dec[off : off + 8].hex()}"
                 )
         labels = bundle["labels"]
+        ci_enter_hook = int(labels["filmsim_ci_enter_hook"], 16)
+        ci_exit_hook = int(labels["filmsim_ci_exit_hook"], 16)
         key_hook = int(labels["filmsim_key_hook"], 16)
         rising_hook = int(labels["filmsim_rising_hook"], 16)
         falling_hook = int(labels["filmsim_falling_hook"], 16)
@@ -310,6 +328,8 @@ def build_stage_bytes(
         dec[HOOK_REPEAT_OFF : HOOK_REPEAT_OFF + 8] = _jump_stub(repeat_hook)
         dec[HOOK_CCM_OFF : HOOK_CCM_OFF + 8] = _jump_stub(ccm_hook)
         struct.pack_into(">I", dec, HOOK_OSD_PTR_OFF, osd_hook)
+        struct.pack_into(">I", dec, HOOK_CI_ENTER_PTR_OFF, ci_enter_hook)
+        struct.pack_into(">I", dec, HOOK_CI_EXIT_PTR_OFF, ci_exit_hook)
         _fix_main_sum_in_memory(dec)
         out_enc = pfw.transform(bytes(dec))
         whitelist = [
@@ -320,6 +340,8 @@ def build_stage_bytes(
             (HOOK_REPEAT_OFF, HOOK_REPEAT_OFF + 8),
             (HOOK_CCM_OFF, HOOK_CCM_OFF + 8),
             (HOOK_OSD_PTR_OFF, HOOK_OSD_PTR_OFF + 4),
+            (HOOK_CI_ENTER_PTR_OFF, HOOK_CI_ENTER_PTR_OFF + 4),
+            (HOOK_CI_EXIT_PTR_OFF, HOOK_CI_EXIT_PTR_OFF + 4),
             (cave_off, cave_off + len(blob)),
             (I18N_CAVE_OFF, i18n_cur),
             (COMP_WORD_OFF, COMP_WORD_OFF + COMP_WORD_LEN),
@@ -327,6 +349,8 @@ def build_stage_bytes(
         meta["blob_size"] = len(blob)
         meta["i18n_patched_cols"] = len(i18n_ptrs)
         meta["hooks"] = {
+            "ci_enter": hex(ci_enter_hook),
+            "ci_exit": hex(ci_exit_hook),
             "key": hex(key_hook),
             "rising": hex(rising_hook),
             "falling": hex(falling_hook),

@@ -11,42 +11,50 @@ import java.awt.image.BufferedImage;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Full native-call-chain Virtual Film Magazine verification inside Nikon FrEmulator.
+ * Full native-call-chain Virtual Film Magazine verification inside Nikon FrEmulator (720x480).
  *
- * Installs ALL 6 real hooks strictly in emulator RAM:
- *   - key_is_pressed (0x104B73A2)  -> filmsim_key_hook
- *   - key_is_rising  (0x104B744E)  -> filmsim_rising_hook
+ * Installs ALL 8 real hooks strictly in emulator RAM:
+ *   - Screen 0x0113 vtable +0x80 (0x1070FF24) -> filmsim_ci_enter_hook
+ *   - Screen 0x0113 vtable +0x88 (0x1070FF2C) -> filmsim_ci_exit_hook
+ *   - key_is_pressed (0x104B73A2)  -> filmsim_key_hook (strictly read-only!)
+ *   - key_is_rising  (0x104B744E)  -> filmsim_rising_hook (sole UI-thread poller)
  *   - key_is_falling (0x104B747C)  -> filmsim_falling_hook
  *   - key_is_repeat  (0x104B74AA)  -> filmsim_repeat_hook
  *   - custom_image_get_ccm_desc (0x104F04F8) -> filmsim_ccm_hook
  *   - 4-byte pointer at 0x104AF652 -> filmsim_osd_commit_hook
  *
  * Verifies:
- *   - T0: Dirty 0xA5A5A5A5 cold-boot SRAM + MENU+Power-ON kill-switch
- *   - T1: Playback single ERASE & Standby 4WD across pressed/rising/falling/repeat
- *   - T2: GREEN+ERASE chord, modal swallow across ALL 4 key hooks, full-screen 640x480 fill
- *   - T3: Full R0..R3 & R6..R11 ABI sentinel preservation in filmsim_ccm_hook
- *   - T4: Q13 matmul vs PDCU-MOD K-5 IIs (<= 2 LSB), 3 pages, MUTED/GLOBAL, GREEN A/B,
- *         640x580 PNG captures (full-screen 480px OSD + 100px swatch bar below)
- *   - T5: Relocated standby badge at (col=12, row=5) above INFO AF indicator + full clear on SWS
+ *   - T0: INFO home screen / cold-boot isolation (0 bytes touched, ERASE/GREEN+ERASE unswallowed)
+ *   - T1: Enter Photo 2 (0x1070FF24), GREEN stays unswallowed, MENU+ERASE kill-switch works
+ *   - T2: Single ERASE opens 720x480 full-screen menu; modal swallow across all 4 key hooks
+ *   - T3: Full R0..R3 & R6..R11 ABI sentinels, Q13 matmul vs PDCU-MOD (<= 2 LSB), 3-page captures
+ *   - T4: Close via OK triggers widget_invalidate_all + ui_screen_request_redraw, same-tick
+ *         key_is_falling swallowed by swallow_grace, badge strictly inside (col=10..20, row=7),
+ *         MUTED slot!=5 hides badge, Digital Preview (+0x9C -> +0x14 == 1) hides badge & passes ERASE
+ *   - T5: Abrupt exit (0x1070FF2C) while menu_open==1 clears state with needs_clear==0,
+ *         INFO home screen 720x480 pattern 100% untouched, Playback ERASE returns 1, CCM stays active
  */
 public class K5FilmSimHarness {
     static final int FB_ADDR = 0xC0800000;
-    static final int FB_W = 640;
+    static final int FB_W = 720;
     static final int FB_H = 480;
     static final int FB_SIZE = FB_W * FB_H;
     static final int SWATCH_BAR_H = 100;
+
     static final int STATE_BASE = 0x6A017800;
     static final int VIRT_DESC = 0x6A017840;
     static final int KEYOBJ_ADDR = 0xC0900040;
     static final int DISP_OBJ = 0xC0900080;
     static final int HW_DISP_OBJ = 0xC09000C0;
     static final int MAT_DST = 0xC0900100;
+    static final int CI_OBJ = 0xC0900200;
+    static final int CI_ROOT_WIDGET = 0xC0900400;
+    static final int CI_PREVIEW_OBJ = 0xC0900500;
+    static final int STUB_COUNTERS = 0xC0900600;
     static final int OSD_CTX = 0xC004CF2C;
     static final int STACK_TOP = 0xC0F80000;
     static final int RET_SENTINEL = 0x10ABFFF0;
@@ -67,12 +75,22 @@ public class K5FilmSimHarness {
     static final int LCD_DMA_SET_OSD_ADDR = 0x1069D482;
     static final int OSD_COMMIT_STUB_A = 0x1051C72A;
     static final int OSD_COMMIT_STUB_B = 0x1069D15C;
+    static final int CI_ENTER_VTABLE_SITE = 0x1070FF24;
+    static final int CI_EXIT_VTABLE_SITE = 0x1070FF2C;
+    static final int CI_SCREEN_ON_ENTER = 0x10234392;
+    static final int UI_SCREEN_ON_EXIT = 0x10230228;
+    static final int WIDGET_INVALIDATE_ALL = 0x104FB81E;
+    static final int UI_SCREEN_REQUEST_REDRAW = 0x10230018;
     static final int CCM_INIT = 0x106360BC;
     static final int MATMUL_Q13 = 0x104EAE70;
     static final int CPP_ATEXIT = 0x106F1402;
     static final int M0_ADDR = 0x107AE890;
 
+    static final int CISC_SENTINEL = 0x43495343;
+    static final int FLM1_SENTINEL = 0x464C4D31;
+
     static final int KEY_SWS = 0x00;
+    static final int KEY_OK = 0x06;
     static final int KEY_MENU = 0x07;
     static final int KEY_INFO = 0x09;
     static final int KEY_4WU = 0x11;
@@ -106,6 +124,12 @@ public class K5FilmSimHarness {
         return out;
     }
 
+    static void writeBytes(DebuggableMemory mem, int addr, String hex) {
+        for (int i = 0; i < hex.length(); i += 2) {
+            mem.store8(addr + i / 2, Integer.parseInt(hex.substring(i, i + 2), 16));
+        }
+    }
+
     static void installJumpHook(DebuggableMemory mem, int addr, int target) {
         mem.store8(addr + 0, 0x9F);
         mem.store8(addr + 1, 0x8C);
@@ -117,19 +141,20 @@ public class K5FilmSimHarness {
         mem.store8(addr + 7, 0x0C);
     }
 
+    static void fillFb(DebuggableMemory mem, int val) {
+        for (int i = 0; i < FB_SIZE; i++) mem.store8(FB_ADDR + i, val & 0xFF);
+    }
+
     static void clearKeys(DebuggableMemory mem) {
         for (int i = 0; i < 0x48; i++) {
-            // +0x04..+0x14 pressed (active low = 0xFF); +0x15..+0x47 rising/falling/repeat (active high = 0x00)
             int v = (i >= 0x04 && i < 0x15) ? 0xFF : 0x00;
             mem.store8(KEYOBJ_ADDR + i, v);
         }
     }
 
     static void setKeyState(DebuggableMemory mem, int byteIdx, int mask, boolean down) {
-        // Pressed (active low @ +0x04)
         int p = mem.loadUnsigned8(KEYOBJ_ADDR + 0x04 + byteIdx);
         mem.store8(KEYOBJ_ADDR + 0x04 + byteIdx, down ? (p & ~mask) : (p | mask));
-        // Rising (+0x15), Falling (+0x26), Repeat (+0x37) (active high)
         int r = mem.loadUnsigned8(KEYOBJ_ADDR + 0x15 + byteIdx);
         int f = mem.loadUnsigned8(KEYOBJ_ADDR + 0x26 + byteIdx);
         int rp = mem.loadUnsigned8(KEYOBJ_ADDR + 0x37 + byteIdx);
@@ -141,6 +166,7 @@ public class K5FilmSimHarness {
     static void pressKey(DebuggableMemory mem, int keyCode, boolean down) {
         switch (keyCode) {
             case KEY_SWS: setKeyState(mem, 0, 0x01, down); break;
+            case KEY_OK: setKeyState(mem, 0, 0x40, down); break;
             case KEY_MENU: setKeyState(mem, 0, 0x80, down); break;
             case KEY_INFO: setKeyState(mem, 2, 0x01, down); break;
             case KEY_4WU: setKeyState(mem, 3, 0x01, down); break;
@@ -210,13 +236,14 @@ public class K5FilmSimHarness {
         return cpu.getReg(4);
     }
 
+    /** Drives UI-thread key_is_rising (the sole polling hook) for one press+release cycle. */
     static int tapKeyNative(FrEmulator emu, FrCPUState cpu, DebuggableMemory mem, int keyCode) throws Exception {
         clearKeys(mem);
         pressKey(mem, keyCode, true);
-        int downRet = call(emu, cpu, KEY_IS_PRESSED, KEYOBJ_ADDR, keyCode, 0, 0);
+        int riseRet = call(emu, cpu, KEY_IS_RISING, KEYOBJ_ADDR, keyCode, 0, 0);
         clearKeys(mem);
-        call(emu, cpu, KEY_IS_PRESSED, KEYOBJ_ADDR, keyCode, 0, 0);
-        return downRet;
+        call(emu, cpu, KEY_IS_RISING, KEYOBJ_ADDR, keyCode, 0, 0);
+        return riseRet;
     }
 
     static int countNonZeroPixels(DebuggableMemory mem, int y0, int y1, int x0, int x1) {
@@ -227,6 +254,14 @@ public class K5FilmSimHarness {
             }
         }
         return nz;
+    }
+
+    static int countNotEqual(DebuggableMemory mem, int val) {
+        int bad = 0;
+        for (int i = 0; i < FB_SIZE; i++) {
+            if (mem.loadUnsigned8(FB_ADDR + i) != (val & 0xFF)) bad++;
+        }
+        return bad;
     }
 
     static short[] readMat9(DebuggableMemory mem, int addr) {
@@ -276,11 +311,6 @@ public class K5FilmSimHarness {
         return 0xFF000000 | (linToSrgbByte(nr) << 16) | (linToSrgbByte(ng) << 8) | linToSrgbByte(nb);
     }
 
-    /**
-     * Captures a 640x580 composite PNG:
-     *   - top 480 px: exact full-screen 8-bpp OSD framebuffer with K-5 IIs CLUT colors
-     *   - bottom 100 px: native vs Q13 R_style color swatch comparison strip
-     */
     static void captureLiveFbPng(DebuggableMemory mem, short[] rStyle, Path outPng) throws Exception {
         BufferedImage img = new BufferedImage(FB_W, FB_H + SWATCH_BAR_H, BufferedImage.TYPE_INT_ARGB);
         for (int y = 0; y < FB_H; y++) {
@@ -298,7 +328,6 @@ public class K5FilmSimHarness {
                 img.setRGB(x, y, argb);
             }
         }
-        // Bottom swatch strip (y = 480..579)
         for (int y = FB_H; y < FB_H + SWATCH_BAR_H; y++) {
             for (int x = 0; x < FB_W; x++) img.setRGB(x, y, 0xFF0B1120);
         }
@@ -330,6 +359,8 @@ public class K5FilmSimHarness {
 
         int org = parseHexField(json, "org");
         byte[] patch = parseBytesHex(json);
+        int ciEnterHook = parseHexField(json, "filmsim_ci_enter_hook");
+        int ciExitHook = parseHexField(json, "filmsim_ci_exit_hook");
         int keyHook = parseHexField(json, "filmsim_key_hook");
         int risingHook = parseHexField(json, "filmsim_rising_hook");
         int fallingHook = parseHexField(json, "filmsim_falling_hook");
@@ -350,23 +381,43 @@ public class K5FilmSimHarness {
         mem.store32(LCD_OSD_ADDR_REG, 0);
         mem.store32(DISP_OBJ + 0x38, HW_DISP_OBJ);
 
-        int origCommitPtr = mem.load32(OSD_COMMIT_PTR_SITE);
-        if (origCommitPtr != LCD_DMA_SET_OSD_ADDR) {
-            throw new AssertionError(String.format(
-                    "Unexpected pointer at 0x%08X: 0x%08X (expected 0x%08X)",
-                    OSD_COMMIT_PTR_SITE, origCommitPtr, LCD_DMA_SET_OSD_ADDR));
+        // Simulated Screen 0x0113 object
+        mem.store32(CI_OBJ + 0x54, CI_ROOT_WIDGET);
+        mem.store32(CI_OBJ + 0x9C, CI_PREVIEW_OBJ);
+        mem.store8(CI_OBJ + 0xD6, 0);
+        mem.store16(CI_OBJ + 0xD8, 5); // FILM (Muted) slot
+        mem.store32(CI_PREVIEW_OBJ + 0x14, 0); // Digital Preview off
+
+        // Verify stock pointer sites BEFORE patching
+        if (mem.load32(OSD_COMMIT_PTR_SITE) != LCD_DMA_SET_OSD_ADDR) {
+            throw new AssertionError("Unexpected pointer at OSD_COMMIT_PTR_SITE");
+        }
+        if (mem.load32(CI_ENTER_VTABLE_SITE) != CI_SCREEN_ON_ENTER) {
+            throw new AssertionError("Unexpected vtable pointer at CI_ENTER_VTABLE_SITE");
+        }
+        if (mem.load32(CI_EXIT_VTABLE_SITE) != UI_SCREEN_ON_EXIT) {
+            throw new AssertionError("Unexpected vtable pointer at CI_EXIT_VTABLE_SITE");
         }
 
-        for (int stubAddr : new int[]{CPP_ATEXIT, OSD_COMMIT_STUB_A, OSD_COMMIT_STUB_B}) {
+        // Stub out external RTOS/UI-manager calls in emulator RAM
+        for (int stubAddr : new int[]{
+            CPP_ATEXIT, OSD_COMMIT_STUB_A, OSD_COMMIT_STUB_B,
+            CI_SCREEN_ON_ENTER, UI_SCREEN_ON_EXIT
+        }) {
             mem.store8(stubAddr, 0x97);
             mem.store8(stubAddr + 1, 0x20);
         }
+        // Counter stubs: widget_invalidate_all (0xC0900600, R4->+0x08),
+        // ui_screen_request_redraw (0xC0900604, R4->+0x08, R5->+0x0C)
+        writeBytes(mem, WIDGET_INVALIDATE_ALL, "9f81c09006000410a0101410c08d10149720");
+        writeBytes(mem, UI_SCREEN_REQUEST_REDRAW, "9f81c09006040410a0101410c08d1014c0cd10159720");
+        for (int i = 0; i < 0x20; i += 4) mem.store32(STUB_COUNTERS + i, 0);
 
+        // Load FilmSim blob & dirty cold-boot SRAM (0xA5A5A5A5)
         for (int i = 0; i < patch.length; i++) mem.store8(org + i, patch[i] & 0xFF);
         mem.store32(OSD_CTX, 0);
-        for (int i = 0; i < 0x100; i++) mem.store8(STATE_BASE + i, 0xA5); // dirty cold-boot SRAM
+        for (int i = 0; i < 0x100; i++) mem.store8(STATE_BASE + i, 0xA5);
         clearKeys(mem);
-        for (int i = 0; i < FB_SIZE; i++) mem.store8(FB_ADDR + i, 0);
 
         FrCPUState cpu = new FrCPUState();
         MasterClock clock = new MasterClock();
@@ -386,7 +437,9 @@ public class K5FilmSimHarness {
             throw new AssertionError("Unexpected stock CCM descriptors");
         }
 
-        // 2) Install ALL 6 real hooks strictly in emulator RAM
+        // 2) Install ALL 8 real hooks strictly in emulator RAM
+        mem.store32(CI_ENTER_VTABLE_SITE, ciEnterHook);
+        mem.store32(CI_EXIT_VTABLE_SITE, ciExitHook);
         installJumpHook(mem, KEY_IS_PRESSED, keyHook);
         installJumpHook(mem, KEY_IS_RISING, risingHook);
         installJumpHook(mem, KEY_IS_FALLING, fallingHook);
@@ -394,93 +447,92 @@ public class K5FilmSimHarness {
         installJumpHook(mem, GET_CCM_DESC, ccmHook);
         mem.store32(OSD_COMMIT_PTR_SITE, osdCommitHook);
 
-        // T0: Cold boot zero side effects + MENU+Power-ON kill-switch
+        // T0: INFO home screen / cold-boot isolation (zero writes, zero swallows)
+        fillFb(mem, 0x55);
         call(emu, cpu, OSD_DMA_COMMIT, DISP_OBJ, FB_ADDR, 0, 0);
-        int expectedDmaAddr = FB_ADDR & 0x3FFFFFF0;
-        if (mem.load32(LCD_OSD_ADDR_REG) != expectedDmaAddr || countNonZeroPixels(mem, 0, FB_H, 0, FB_W) != 0) {
-            throw new AssertionError("T0: Cold boot OSD_DMA_COMMIT failed");
+        if (mem.load32(LCD_OSD_ADDR_REG) != (FB_ADDR & 0x3FFFFFF0) || countNotEqual(mem, 0x55) != 0) {
+            throw new AssertionError("T0: INFO home screen modified on cold boot");
         }
+        pressKey(mem, KEY_ERASE, true);
+        int infoEraseP = call(emu, cpu, KEY_IS_PRESSED, KEYOBJ_ADDR, KEY_ERASE, 0, 0);
+        int infoEraseR = call(emu, cpu, KEY_IS_RISING, KEYOBJ_ADDR, KEY_ERASE, 0, 0);
+        clearKeys(mem);
+        if (infoEraseP != 1 || infoEraseR != 1 || mem.load32(STATE_BASE) == FLM1_SENTINEL) {
+            throw new AssertionError("T0: ERASE intercepted or activated on INFO home screen");
+        }
+        pressKey(mem, KEY_GREEN, true);
+        pressKey(mem, KEY_ERASE, true);
+        int infoChordR = call(emu, cpu, KEY_IS_RISING, KEYOBJ_ADDR, KEY_ERASE, 0, 0);
+        clearKeys(mem);
+        if (infoChordR != 1 || mem.load32(STATE_BASE) == FLM1_SENTINEL) {
+            throw new AssertionError("T0: GREEN+ERASE activated on INFO home screen");
+        }
+
+        // T1: Enter Photo 2 (Screen 0x0113) via vtable 0x1070FF24
+        call(emu, cpu, mem.load32(CI_ENTER_VTABLE_SITE), CI_OBJ, 0, 0, 0);
+        if (mem.load32(STATE_BASE + 0x70) != CISC_SENTINEL || mem.load32(STATE_BASE + 0x74) != CI_OBJ) {
+            throw new AssertionError("T1: onEnter failed to publish CISC sentinel / ci_this");
+        }
+        // MENU+ERASE kill-switch inside Photo 2 must NOT activate
         pressKey(mem, KEY_MENU, true);
+        pressKey(mem, KEY_ERASE, true);
+        int killMenuR = call(emu, cpu, KEY_IS_RISING, KEYOBJ_ADDR, KEY_MENU, 0, 0);
+        clearKeys(mem);
+        if (killMenuR != 1 || mem.load32(STATE_BASE) == FLM1_SENTINEL) {
+            throw new AssertionError("T1: MENU+ERASE kill-switch failed inside Photo 2");
+        }
+        // GREEN inside Photo 2 (menu closed) stays 100% unswallowed (stock slider reset!)
         pressKey(mem, KEY_GREEN, true);
-        pressKey(mem, KEY_ERASE, true);
-        int menuKillRet = call(emu, cpu, KEY_IS_PRESSED, KEYOBJ_ADDR, KEY_MENU, 0, 0);
-        if (menuKillRet != 1 || mem.load32(STATE_BASE) == 0x464C4D31) {
-            throw new AssertionError("T0: MENU+Power-ON kill-switch failed");
-        }
+        int greenP = call(emu, cpu, KEY_IS_PRESSED, KEYOBJ_ADDR, KEY_GREEN, 0, 0);
+        int greenR = call(emu, cpu, KEY_IS_RISING, KEYOBJ_ADDR, KEY_GREEN, 0, 0);
         clearKeys(mem);
-
-        // T1: Playback single ERASE & Standby 4WD across pressed AND rising
-        pressKey(mem, KEY_ERASE, true);
-        int eraseSingle = call(emu, cpu, KEY_IS_PRESSED, KEYOBJ_ADDR, KEY_ERASE, 0, 0);
-        clearKeys(mem);
-        if (eraseSingle != 1 || mem.load32(STATE_BASE) == 0x464C4D31) {
-            throw new AssertionError("T1: Single ERASE intercepted");
-        }
-        pressKey(mem, KEY_4WD, true);
-        int downStandby = call(emu, cpu, KEY_IS_PRESSED, KEYOBJ_ADDR, KEY_4WD, 0, 0);
-        int riseStandby = call(emu, cpu, KEY_IS_RISING, KEYOBJ_ADDR, KEY_4WD, 0, 0);
-        clearKeys(mem);
-        if (downStandby != 1 || riseStandby != 1) {
-            throw new AssertionError("T1: Standby 4WD leaked/swallowed: p=" + downStandby + " r=" + riseStandby);
+        if (greenP != 1 || greenR != 1) {
+            throw new AssertionError("T1: GREEN slider reset was swallowed in Photo 2");
         }
 
-        // T2: GREEN+ERASE chord + modal swallow across ALL 4 key hooks + full-screen fill
-        mem.store32(LCD_OSD_ADDR_REG, 0);
-        pressKey(mem, KEY_GREEN, true);
+        // T2: Single ERASE activates & opens full-screen 720x480 FilmSim menu
+        fillFb(mem, 0);
         pressKey(mem, KEY_ERASE, true);
-        int chordEraseRet = call(emu, cpu, KEY_IS_PRESSED, KEYOBJ_ADDR, KEY_ERASE, 0, 0);
+        int openEraseR = call(emu, cpu, KEY_IS_RISING, KEYOBJ_ADDR, KEY_ERASE, 0, 0);
         clearKeys(mem);
-        call(emu, cpu, KEY_IS_PRESSED, KEYOBJ_ADDR, KEY_ERASE, 0, 0);
+        call(emu, cpu, KEY_IS_RISING, KEYOBJ_ADDR, KEY_ERASE, 0, 0);
+        if (openEraseR != 0 || mem.load32(STATE_BASE) != FLM1_SENTINEL || mem.load32(STATE_BASE + 0x04) != 1) {
+            throw new AssertionError("T2: Single ERASE failed to open FilmSim in Photo 2");
+        }
         int openPixels = countNonZeroPixels(mem, 0, FB_H, 0, FB_W);
-        int botRightPx = mem.loadUnsigned8(FB_ADDR + (FB_H - 1) * FB_W + (FB_W - 1));
-        int midRightPx = mem.loadUnsigned8(FB_ADDR + 200 * FB_W + (FB_W - 1));
-        if (chordEraseRet != 0 || mem.load32(STATE_BASE) != 0x464C4D31 || mem.load32(STATE_BASE + 0x04) != 1) {
-            throw new AssertionError("T2: GREEN+ERASE chord failed");
-        }
         int topRightPx = mem.loadUnsigned8(FB_ADDR + (FB_W - 1));
+        int midRightPx = mem.loadUnsigned8(FB_ADDR + 200 * FB_W + (FB_W - 1));
         int botLeftPx = mem.loadUnsigned8(FB_ADDR + (FB_H - 1) * FB_W);
-        // Note: osd_draw_string draws 0x00 glyph outlines, so non-zero coverage is ~86%
-        if (openPixels < 250_000 || topRightPx != 0x2E || midRightPx != 0x7F
+        int botRightPx = mem.loadUnsigned8(FB_ADDR + (FB_H - 1) * FB_W + (FB_W - 1));
+        if (openPixels < 290_000 || topRightPx != 0x2E || midRightPx != 0x7F
                 || botLeftPx != 0x2E || botRightPx != 0x2E) {
             throw new AssertionError(String.format(
-                    "T2: Full-screen fill check failed: openPx=%d tr=0x%02X mr=0x%02X bl=0x%02X br=0x%02X",
+                    "T2: Full-screen 720x480 fill failed: openPx=%d tr=0x%02X mr=0x%02X bl=0x%02X br=0x%02X",
                     openPixels, topRightPx, midRightPx, botLeftPx, botRightPx));
         }
 
-        // Check modal swallow on ALL 4 key hooks (pressed, rising, falling, repeat)
+        // Modal swallow across ALL 4 key hooks (pressed, rising, falling, repeat)
         pressKey(mem, KEY_4WD, true);
         int modalP = call(emu, cpu, KEY_IS_PRESSED, KEYOBJ_ADDR, KEY_4WD, 0, 0);
         int modalR = call(emu, cpu, KEY_IS_RISING, KEYOBJ_ADDR, KEY_4WD, 0, 0);
         int modalF = call(emu, cpu, KEY_IS_FALLING, KEYOBJ_ADDR, KEY_4WD, 0, 0);
         int modalRp = call(emu, cpu, KEY_IS_REPEAT, KEYOBJ_ADDR, KEY_4WD, 0, 0);
         clearKeys(mem);
-        call(emu, cpu, KEY_IS_PRESSED, KEYOBJ_ADDR, KEY_4WD, 0, 0);
-        pressKey(mem, KEY_4WU, true);
-        int modalUpR = call(emu, cpu, KEY_IS_RISING, KEYOBJ_ADDR, KEY_4WU, 0, 0);
-        clearKeys(mem);
-        call(emu, cpu, KEY_IS_PRESSED, KEYOBJ_ADDR, KEY_4WU, 0, 0);
-        if (modalP != 0 || modalR != 0 || modalF != 0 || modalRp != 0 || modalUpR != 0) {
-            throw new AssertionError(String.format(
-                    "T2: Key leaked to INFO screen! p=%d r=%d f=%d rp=%d upR=%d",
-                    modalP, modalR, modalF, modalRp, modalUpR));
+        call(emu, cpu, KEY_IS_RISING, KEYOBJ_ADDR, KEY_4WD, 0, 0);
+        if (modalP != 0 || modalR != 0 || modalF != 0 || modalRp != 0) {
+            throw new AssertionError("T2: Modal 4WD leaked across key hooks");
         }
 
-        // Navigate Page 1: 4WD x3 -> id=3 (KYUSHU)
+        // T3: modalR above already stepped 4WD once (0 -> 1); two more taps reach KYUSHU (3)
+        if (mem.load32(STATE_BASE + 0x08) != 1) throw new AssertionError("T3: Expected HARUBENI (1) after modal 4WD");
         tapKeyNative(emu, cpu, mem, KEY_4WD);
         tapKeyNative(emu, cpu, mem, KEY_4WD);
-        tapKeyNative(emu, cpu, mem, KEY_4WD);
-        if (mem.load32(STATE_BASE + 0x08) != 3) {
-            throw new AssertionError("T2: Expected KYUSHU (3), got " + mem.load32(STATE_BASE + 0x08));
-        }
-
-        // T3: Full R0..R3 & R6..R11 ABI sentinel preservation
+        if (mem.load32(STATE_BASE + 0x08) != 3) throw new AssertionError("T3: Expected KYUSHU (3)");
         int brightDuringMuted = callCcmWithSentinels(emu, cpu, 1, "passthrough-Bright");
         int mutedDuringKyushu = callCcmWithSentinels(emu, cpu, 5, "override-Muted-KYUSHU");
         if (brightDuringMuted != 0xC006CACC || mutedDuringKyushu != VIRT_DESC) {
             throw new AssertionError("T3: Carrier multiplexing failed");
         }
-
-        // T4: Q13 matmul vs PDCU-MOD + full-screen captures across all 3 pages
         int rStylePtr = mem.load32(VIRT_DESC + 0x04);
         short[] kyushuR = readMat9(mem, rStylePtr);
         short[] m0 = readMat9(mem, M0_ADDR);
@@ -494,59 +546,121 @@ public class K5FilmSimHarness {
         };
         int pdcuDiff = maxDiff(fwKyushuAbs, pdcuKyushu);
         if (kyushuDiff > 1 || pdcuDiff > 2) {
-            throw new AssertionError("T4: KYUSHU matmul mismatch");
+            throw new AssertionError("T3: KYUSHU matmul mismatch");
         }
         captureLiveFbPng(mem, kyushuR, outDir.resolve("filmsim_page1_kyushu.png"));
 
         tapKeyNative(emu, cpu, mem, KEY_4WR);
         tapKeyNative(emu, cpu, mem, KEY_4WD);
-        if (mem.load32(STATE_BASE + 0x08) != 5) throw new AssertionError("T4: Expected SATOBI (5)");
+        if (mem.load32(STATE_BASE + 0x08) != 5) throw new AssertionError("T3: Expected SATOBI (5)");
         callCcmWithSentinels(emu, cpu, 5, "override-Muted-SATOBI");
         short[] satobiR = readMat9(mem, mem.load32(VIRT_DESC + 0x04));
         captureLiveFbPng(mem, satobiR, outDir.resolve("filmsim_page2_satobi.png"));
 
         tapKeyNative(emu, cpu, mem, KEY_4WR);
-        if (mem.load32(STATE_BASE + 0x08) != 8) throw new AssertionError("T4: Expected CLASSIC CHROME (8)");
-        tapKeyNative(emu, cpu, mem, KEY_INFO);
-        int brightGlobal = callCcmWithSentinels(emu, cpu, 1, "override-GLOBAL-Bright");
-        if (brightGlobal != VIRT_DESC) throw new AssertionError("T4: GLOBAL mount failed");
+        if (mem.load32(STATE_BASE + 0x08) != 8) throw new AssertionError("T3: Expected CLASSIC CHROME (8)");
+        callCcmWithSentinels(emu, cpu, 5, "override-Muted-CCHROME");
         short[] chromeR = readMat9(mem, mem.load32(VIRT_DESC + 0x04));
         captureLiveFbPng(mem, chromeR, outDir.resolve("filmsim_page3_chrome.png"));
 
-        // T5A: Close menu with active_id=8 via SWS -> full screen cleared, standby badge at (col=12, row=5) ONLY
-        pressKey(mem, KEY_SWS, true);
-        int swsRet = call(emu, cpu, KEY_IS_PRESSED, KEYOBJ_ADDR, KEY_SWS, 0, 0);
-        clearKeys(mem);
-        int topLeftPx = countNonZeroPixels(mem, 0, 48, 0, 200);
-        int badgePx = countNonZeroPixels(mem, 240, 288, 288, 640);
-        if (swsRet != 1 || topLeftPx != 0 || badgePx == 0) {
+        // T4: Close menu via OK -> native redraw + same-tick falling-edge swallow + badge@(col=10, row=7)
+        pressKey(mem, KEY_OK, true);
+        int closeOkR = call(emu, cpu, KEY_IS_RISING, KEYOBJ_ADDR, KEY_OK, 0, 0);
+        int invalCount = mem.load32(STUB_COUNTERS + 0x00);
+        int redrawCount = mem.load32(STUB_COUNTERS + 0x04);
+        int invalR4 = mem.load32(STUB_COUNTERS + 0x08);
+        int redrawR4 = mem.load32(STUB_COUNTERS + 0x0C);
+        int redrawR5 = mem.load32(STUB_COUNTERS + 0x10);
+        if (closeOkR != 0 || mem.load32(STATE_BASE + 0x04) != 0 || mem.load32(STATE_BASE + 0x2C) != 0
+                || invalCount != 1 || invalR4 != CI_ROOT_WIDGET
+                || redrawCount != 1 || redrawR4 != CI_OBJ || redrawR5 != 1) {
             throw new AssertionError(String.format(
-                    "T5A: Standby badge placement failed: swsRet=%d topLeftPx=%d badgePx=%d",
-                    swsRet, topLeftPx, badgePx));
+                    "T4: Close/redraw failed: okR=%d open=%d nc=%d inval=%d(0x%08X) redraw=%d(0x%08X,%d)",
+                    closeOkR, mem.load32(STATE_BASE + 0x04), mem.load32(STATE_BASE + 0x2C),
+                    invalCount, invalR4, redrawCount, redrawR4, redrawR5));
         }
 
-        // T5B: Re-open with GREEN+ERASE, toggle active_id=0 via GREEN, close via SWS -> entire 640x480 cleared to 0
-        pressKey(mem, KEY_GREEN, true);
+        // Release OK: same-tick rising THEN falling MUST BOTH be swallowed via swallow_grace!
+        clearKeys(mem);
+        int relOkR = call(emu, cpu, KEY_IS_RISING, KEYOBJ_ADDR, KEY_OK, 0, 0);
+        int relOkF = call(emu, cpu, KEY_IS_FALLING, KEYOBJ_ADDR, KEY_OK, 0, 0);
+        if (relOkR != 0 || relOkF != 0) {
+            throw new AssertionError("T4: Same-tick OK falling edge leaked! r=" + relOkR + " f=" + relOkF);
+        }
+        // Next tick clears both swallow_mask and swallow_grace
+        call(emu, cpu, KEY_IS_RISING, KEYOBJ_ADDR, KEY_OK, 0, 0);
+        if (mem.load32(STATE_BASE + 0x38) != 0 || mem.load32(STATE_BASE + 0x78) != 0) {
+            throw new AssertionError("T4: swallow_mask / swallow_grace did not clear next tick");
+        }
+
+        // Badge placement strictly inside (col=10..20, row=7) => x=[240..480), y=[336..384)
+        fillFb(mem, 0);
+        call(emu, cpu, OSD_DMA_COMMIT, DISP_OBJ, FB_ADDR, 0, 0);
+        int allBadgePx = countNonZeroPixels(mem, 0, FB_H, 0, FB_W);
+        int boxBadgePx = countNonZeroPixels(mem, 336, 384, 240, 480);
+        if (boxBadgePx == 0 || boxBadgePx != allBadgePx) {
+            throw new AssertionError(String.format(
+                    "T4: Badge leaked outside (col=10..20, row=7): box=%d all=%d",
+                    boxBadgePx, allBadgePx));
+        }
+        captureLiveFbPng(mem, chromeR, outDir.resolve("filmsim_photo2_badge.png"));
+
+        // MUTED slot gating: switch dial to Bright (slot 1) -> 0 pixels drawn
+        mem.store16(CI_OBJ + 0xD8, 1);
+        fillFb(mem, 0);
+        call(emu, cpu, OSD_DMA_COMMIT, DISP_OBJ, FB_ADDR, 0, 0);
+        int otherSlotPx = countNonZeroPixels(mem, 0, FB_H, 0, FB_W);
+        if (otherSlotPx != 0) {
+            throw new AssertionError("T4: Badge drawn on non-FILM slot in MUTED mode: px=" + otherSlotPx);
+        }
+
+        // Digital Preview sub-state (+0x9C -> +0x14 == 1) on slot 5 -> 0 px & ERASE unswallowed
+        mem.store16(CI_OBJ + 0xD8, 5);
+        mem.store32(CI_PREVIEW_OBJ + 0x14, 1);
+        fillFb(mem, 0);
+        call(emu, cpu, OSD_DMA_COMMIT, DISP_OBJ, FB_ADDR, 0, 0);
+        int prevPx = countNonZeroPixels(mem, 0, FB_H, 0, FB_W);
         pressKey(mem, KEY_ERASE, true);
-        call(emu, cpu, KEY_IS_PRESSED, KEYOBJ_ADDR, KEY_ERASE, 0, 0);
+        int prevEraseR = call(emu, cpu, KEY_IS_RISING, KEYOBJ_ADDR, KEY_ERASE, 0, 0);
         clearKeys(mem);
-        call(emu, cpu, KEY_IS_PRESSED, KEYOBJ_ADDR, KEY_ERASE, 0, 0);
-        tapKeyNative(emu, cpu, mem, KEY_GREEN); // active_id -> 0
-        pressKey(mem, KEY_SWS, true);
-        swsRet = call(emu, cpu, KEY_IS_PRESSED, KEYOBJ_ADDR, KEY_SWS, 0, 0);
+        if (prevPx != 0 || prevEraseR != 1) {
+            throw new AssertionError("T4: Preview sub-state leak: px=" + prevPx + " eraseR=" + prevEraseR);
+        }
+        mem.store32(CI_PREVIEW_OBJ + 0x14, 0);
+
+        // T5: Re-open menu, then abruptly exit Photo 2 via vtable 0x1070FF2C
+        tapKeyNative(emu, cpu, mem, KEY_ERASE);
+        if (mem.load32(STATE_BASE + 0x04) != 1) throw new AssertionError("T5: Expected menu re-open");
+        call(emu, cpu, mem.load32(CI_EXIT_VTABLE_SITE), CI_OBJ, 0, 0, 0);
+        if (mem.load32(STATE_BASE + 0x70) != 0 || mem.load32(STATE_BASE + 0x74) != 0
+                || mem.load32(STATE_BASE + 0x04) != 0 || mem.load32(STATE_BASE + 0x2C) != 0
+                || mem.load32(STATE_BASE + 0x38) != 0 || mem.load32(STATE_BASE + 0x78) != 0
+                || mem.load32(STATE_BASE + 0x08) != 8) {
+            throw new AssertionError("T5: onExit cleanup or active_id preservation failed");
+        }
+        // INFO home screen pattern MUST be 100% untouched
+        fillFb(mem, 0x55);
+        call(emu, cpu, OSD_DMA_COMMIT, DISP_OBJ, FB_ADDR, 0, 0);
+        int infoBadPx = countNotEqual(mem, 0x55);
+        pressKey(mem, KEY_ERASE, true);
+        int pbEraseR = call(emu, cpu, KEY_IS_RISING, KEYOBJ_ADDR, KEY_ERASE, 0, 0);
         clearKeys(mem);
-        int clearedPx = countNonZeroPixels(mem, 0, FB_H, 0, FB_W);
-        if (swsRet != 1 || clearedPx != 0) {
-            throw new AssertionError("T5B: Full-screen clear failed: clearedPx=" + clearedPx);
+        int ccmAfterExit = callCcmWithSentinels(emu, cpu, 5, "post-exit-CCHROME");
+        if (infoBadPx != 0 || pbEraseR != 1 || ccmAfterExit != VIRT_DESC) {
+            throw new AssertionError(String.format(
+                    "T5: Post-exit check failed: infoBadPx=%d pbEraseR=%d ccm=0x%08X",
+                    infoBadPx, pbEraseR, ccmAfterExit));
         }
 
         System.out.printf(
-                "FilmSim patch=%dB@0x%08X state@0x%08X menuKill=%d singleErase=%d standby4WD=%d riseStandby=%d "
-                        + "chordErase=%d modal4WD=%d modalR=%d modalF=%d modalRp=%d openPx=%d "
-                        + "topLeftPx=%d badgePx=%d kyushuMatDiff=%d pdcuDiff=%d globalBright=0x%08X swsRet=%d clearedPx=%d%n",
-                patch.length, org, STATE_BASE, menuKillRet, eraseSingle, downStandby, riseStandby,
-                chordEraseRet, modalP, modalR, modalF, modalRp, openPixels,
-                topLeftPx, badgePx, kyushuDiff, pdcuDiff, brightGlobal, swsRet, clearedPx);
-        System.out.println("PASS: Full native call-chain FilmSim (6 hooks, full-screen UI, badge@col12/row5, T0-T5).");
+                "FilmSim 720x480 patch=%dB@0x%08X state@0x%08X infoCold=%d greenReset=%d openEraseR=%d "
+                        + "openPx=%d modal=(%d,%d,%d,%d) kyushuDiff=%d pdcuDiff=%d "
+                        + "inval=%d redraw=%d relOk=(%d,%d) badgePx=%d/%d otherSlotPx=%d prevPx=%d "
+                        + "infoBadPx=%d pbEraseR=%d ccmAfterExit=0x%08X%n",
+                patch.length, org, STATE_BASE, infoEraseR, greenR, openEraseR,
+                openPixels, modalP, modalR, modalF, modalRp, kyushuDiff, pdcuDiff,
+                invalCount, redrawCount, relOkR, relOkF, boxBadgePx, allBadgePx, otherSlotPx, prevPx,
+                infoBadPx, pbEraseR, ccmAfterExit);
+        System.out.println("PASS: Full native call-chain FilmSim (8 hooks, 720x480, Photo 2 scoped, T0-T5).");
     }
 }

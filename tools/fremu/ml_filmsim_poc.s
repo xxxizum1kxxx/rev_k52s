@@ -1,16 +1,23 @@
 // Virtual Film Magazine (12-slot Custom Image / Four-Seasons / Film Sim) for PENTAX K-5 IIs 1.07.
-// Real-hardware UX & isolation build:
+// Screen 0x0113 (Custom Image / Photo 2) scoped build — 8 hooks, zero INFO home screen impact:
+//   - Screen 0x0113 vtable +0x80 (0x1070FF24, stock 0x10234392) -> filmsim_ci_enter_hook
+//   - Screen 0x0113 vtable +0x88 (0x1070FF2C, stock 0x10230228) -> filmsim_ci_exit_hook
 //   - Full 4-hook key isolation (key_is_pressed 0x104B73A2, key_is_rising 0x104B744E,
-//     key_is_falling 0x104B747C, key_is_repeat 0x104B74AA) so INFO screen Up/Down NEVER leaks.
-//   - Cold-boot dirty-SRAM safe sentinels ("FLM1" / "POLL" / "FBV1") + MENU+Power-ON kill-switch.
-//   - GREEN(0x16)+ERASE(0x26) zero-conflict modal chord (Playback single ERASE untouched).
+//     key_is_falling 0x104B747C, key_is_repeat 0x104B74AA); polling runs ONLY in UI-thread
+//     key_is_rising (0x104B744E), while key_is_pressed is strictly read-only.
+//   - Single-button ERASE(0x26) summon inside Photo 2 (NO-OP in stock Screen 0x0113);
+//     GREEN(0x16) remains stock slider reset outside the FilmSim menu.
+//   - Cold-boot dirty-SRAM safe sentinels ("FLM1" / "POLL" / "FBV1" / "CISC") + MENU kill-switch.
+//   - Native full-screen redraw on menu close via widget_invalidate_all (0x104FB81E) +
+//     ui_screen_request_redraw (0x10230018); 2-phase swallow_grace eliminates falling-edge leaks.
 //   - Edge-to-edge full-screen modal UI using live OSD geometry (0x400400C4 / 0x400400C6 / 0x400400CC).
-//   - Standby badge "[%.12s]" relocated to (col=12, row=5) above INFO screen AF focus indicator.
-//   - Full R0..R3 ABI save/restore in filmsim_ccm_hook (0x104F04F8).
+//   - Compact standby badge "[%s]" (<=10 chars) strictly inside Photo 2 at (col=10, row=7)
+//     above the bottom-center Check label; slot-gated & hidden during Digital Preview.
+//   - Full R0..R3 ABI save/restore in filmsim_ccm_hook (0x104F04F8), active across shooting/LV.
 //   - 4-byte OSD DMA commit pointer hook at 0x104AF652 (replaces 0x1069D482 inside 0x104AF622).
 //
 // Memory layout:
-//   Code & read-only preset tables : ROM cave 0x107CD800 (inside 0x107CD800..0x107CEFFF, 6,144 B)
+//   Code & read-only preset tables : ROM cave 0x107CD800 (inside 0x107CD800..0x107CE7FF, 4,096 B)
 //   Mutable state, desc & line_buf : on-chip SRAM 0x6A017800..0x6A0178FF (zero FW refs > 0x6A017000)
 //
 // SRAM state layout @ 0x6A017800 (STATE_BASE):
@@ -25,12 +32,15 @@
 //   +0x20 last_hw_disp (cached R4 passed to lcd_dma_set_osd_addr)
 //   +0x24 last_fb_ptr  (cached R5 passed to lcd_dma_set_osd_addr)
 //   +0x28 in_poll      (re-entrancy sentinel: 0x504F4C4C "POLL" when active)
-//   +0x2C needs_clear  (1 after menu close -> clears full screen to 0x00 transparent)
+//   +0x2C needs_clear  (kept 0 on exit/redraw; fallback clear flag)
 //   +0x30 live_pitch   (cached OSD line pitch in bytes >= live_w)
 //   +0x34 fb_valid     (0x46425631 "FBV1" once osd_dma_commit has captured handles)
 //   +0x38 swallow_mask (closing key bits 0xC1 = OK|MENU|ERASE held until release)
 //   +0x3C live_wh      (packed (live_w << 16) | live_h)
 //   +0x40 virtual_ccm_desc (0x2C bytes copied from Muted descriptor 0xC006CBD4)
+//   +0x70 in_ci_screen (0x43495343 "CISC" while inside Screen 0x0113)
+//   +0x74 ci_this      (Screen 0x0113 CustomImageScreen instance pointer)
+//   +0x78 swallow_grace (previous-tick swallow_mask so same-tick key_is_falling is swallowed)
 //   +0x80 line_buf     (64 bytes scratch buffer for firmware sprintf)
 
 .org 0x107CD800
@@ -45,17 +55,127 @@ orig_key_is_pressed:
     LDI:32 #0x104B73AA, R12
     JMP @R12
 
+// ---------------- Screen 0x0113 Vtable Hooks (0x1070FF24 / 0x1070FF2C) ----------------
+// onEnter: construct stock widgets FIRST, then publish ci_this & "CISC" sentinel.
+filmsim_ci_enter_hook:
+    ST RP, @-R15
+    ST R8, @-R15
+    MOV R4, R8
+    LDI:32 #ci_screen_on_enter, R12
+    CALL @R12                   // 0x10234392(ci_this)
+    LDI:32 #0x6A017800, R1
+    LDI:8 #0x74, R13
+    ST R8, @(R13,R1)            // ci_this = R8
+    LDI:32 #0x43495343, R0      // "CISC"
+    LDI:8 #0x70, R13
+    ST R0, @(R13,R1)            // in_ci_screen = "CISC"
+    LD @R1, R0
+    LDI:32 #0x464C4D31, R12
+    CMP R12, R0
+    BNE cie_done
+    LDI:8 #0x1C, R13
+    LD @(R13,R1), R0            // prev_keys
+    LDI:8 #0x01, R12            // mask ERASE bit so held ERASE on entry cannot false-trigger
+    OR R12, R0
+    ST R0, @(R13,R1)
+cie_done:
+    LD @R15+, R8
+    LD @R15+, RP
+    RET
+
+// onExit: clear "CISC" & modal state BEFORE stock widget destruction; NEVER set needs_clear=1.
+// Preserves R4..R11 & RP for tail-jump to shared ui_screen_on_exit (0x10230228).
+filmsim_ci_exit_hook:
+    LDI:32 #0x6A017800, R1
+    LDI:8 #0x00, R0
+    LDI:8 #0x70, R13
+    ST R0, @(R13,R1)            // in_ci_screen = 0
+    LDI:8 #0x74, R13
+    ST R0, @(R13,R1)            // ci_this = 0
+    LD @R1, R12
+    LDI:32 #0x464C4D31, R13
+    CMP R13, R12
+    BNE cix_tail
+    LDI:8 #0x04, R13
+    ST R0, @(R13,R1)            // menu_open = 0
+    LDI:8 #0x2C, R13
+    ST R0, @(R13,R1)            // needs_clear = 0 (NEVER wipe INFO home screen!)
+    LDI:8 #0x38, R13
+    ST R0, @(R13,R1)            // swallow_mask = 0
+    LDI:8 #0x78, R13
+    ST R0, @(R13,R1)            // swallow_grace = 0
+cix_tail:
+    LDI:32 #ui_screen_on_exit, R12
+    JMP @R12
+
+// ---------------- Shared Helper: filmsim_is_ci_ready() ----------------
+// Returns R4 = 1 iff inside Screen 0x0113 with Digital Preview inactive; else 0.
+// Clobbers only R0, R1, R4, R12, R13 (preserves R2, R3, R5..R11).
+filmsim_is_ci_ready:
+    LDI:32 #0x6A017800, R1
+    LDI:8 #0x70, R13
+    LD @(R13,R1), R0
+    LDI:32 #0x43495343, R12     // "CISC"
+    CMP R12, R0
+    BNE icr_no
+    LDI:8 #0x74, R13
+    LD @(R13,R1), R1            // R1 = ci_this
+    CMP #0x0, R1
+    BEQ icr_no
+    LDI:8 #0xD6, R13
+    LDUB @(R13,R1), R0          // *(u8*)(ci_this + 0xD6) == 0
+    CMP #0x0, R0
+    BNE icr_no
+    LDI:8 #0x9C, R13
+    LD @(R13,R1), R1            // p9c = *(u32*)(ci_this + 0x9C)
+    CMP #0x0, R1
+    BEQ icr_yes
+    LDI:8 #0x14, R13
+    LD @(R13,R1), R0            // *(u32*)(p9c + 0x14) == 0
+    CMP #0x0, R0
+    BNE icr_no
+icr_yes:
+    LDI:8 #0x01, R4
+    RET
+icr_no:
+    LDI:8 #0x00, R4
+    RET
+
 // ---------------- Shared Helper: filmsim_should_swallow(R4 = key_code) ----------------
 // Returns R4 = 1 if key_code must be swallowed across all 4 key hooks, else 0.
-// Preserves R8..R11.
+// Preserves R8..R11. Strictly scoped to ready Screen 0x0113; self-heals on exit/preview.
 filmsim_should_swallow:
+    ST RP, @-R15
+    MOV R4, R2                  // R2 = key_code (preserved by filmsim_is_ci_ready)
+    CALL filmsim_is_ci_ready
     LDI:32 #0x6A017800, R1
+    CMP #0x0, R4
+    BNE ss_ci_ready
+
+    // Outside ready Screen 0x0113: self-heal modal flags & pass through 100% of keys.
     LD @R1, R0
     LDI:32 #0x464C4D31, R12
     CMP R12, R0
     BNE ss_no
+    LDI:8 #0x00, R0
+    LDI:8 #0x04, R13
+    ST R0, @(R13,R1)            // menu_open = 0
+    LDI:8 #0x2C, R13
+    ST R0, @(R13,R1)            // needs_clear = 0
+    LDI:8 #0x38, R13
+    ST R0, @(R13,R1)            // swallow_mask = 0
+    LDI:8 #0x78, R13
+    ST R0, @(R13,R1)            // swallow_grace = 0
+    BRA ss_no
 
-    // menu_open == 1 -> swallow modal key set
+ss_ci_ready:
+    MOV R2, R4                  // restore key_code
+    LD @R1, R0
+    LDI:32 #0x464C4D31, R12
+    CMP R12, R0
+    BNE ss_chk_erase_only
+
+    // menu_open == 1 -> swallow modal key set (leave SWS/SWR/DISP/PRV/MODE/LIVE unswallowed)
     LDI:8 #0x04, R13
     LD @(R13,R1), R0
     CMP #0x0, R0
@@ -79,7 +199,7 @@ filmsim_should_swallow:
     LDI:8 #0x14, R12            // 4WL
     CMP R12, R4
     BEQ ss_yes
-    LDI:8 #0x16, R12            // GREEN
+    LDI:8 #0x16, R12            // GREEN (A/B compare inside modal menu)
     CMP R12, R4
     BEQ ss_yes
     LDI:8 #0x26, R12            // ERASE
@@ -94,26 +214,18 @@ filmsim_should_swallow:
     BRA ss_no
 
 ss_closed:
-    // Suppress residual closing key press/release stored in swallow_mask (0xC1)
-    // and suppress ERASE while GREEN is still held after chord close.
+    // Single-button ERASE (0x26) is swallowed in Photo 2; GREEN (0x16) stays stock!
+    // Closing OK/MENU use (swallow_mask | swallow_grace) to catch same-tick key_is_falling.
+    LDI:8 #0x26, R12            // ERASE
+    CMP R12, R4
+    BEQ ss_yes
+
     LDI:8 #0x38, R13
     LD @(R13,R1), R0            // swallow_mask
-    LDI:8 #0x26, R12            // ERASE (bit 0)
-    CMP R12, R4
-    BNE ss_chk_ok
-    LDI:8 #0x01, R12
-    AND R0, R12
-    CMP #0x0, R12
-    BNE ss_yes
-    LDI:8 #0x1C, R13
-    LD @(R13,R1), R0            // prev_keys
-    LDI:20 #0x00200, R12        // GREEN bit (bit 9)
-    AND R12, R0
-    CMP #0x0, R0
-    BNE ss_yes
-    BRA ss_no
+    LDI:8 #0x78, R13
+    LD @(R13,R1), R12           // swallow_grace
+    OR R12, R0                  // eff_mask = swallow_mask | swallow_grace
 
-ss_chk_ok:
     CMP #0x06, R4               // OK (bit 6 = 0x40)
     BNE ss_chk_menu
     LDI:8 #0x40, R12
@@ -129,16 +241,25 @@ ss_chk_menu:
     AND R0, R12
     CMP #0x0, R12
     BNE ss_yes
+    BRA ss_no
+
+ss_chk_erase_only:
+    LDI:8 #0x26, R12            // ERASE (NO-OP in stock Screen 0x0113)
+    CMP R12, R4
+    BEQ ss_yes
 
 ss_no:
     LDI:8 #0x00, R4
+    LD @R15+, RP
     RET
 ss_yes:
     LDI:8 #0x01, R4
+    LD @R15+, RP
     RET
 
 // ---------------- Shared Helper: filmsim_poll_check(R4 = key_obj) ----------------
-// Runs lazy GREEN+ERASE activation (with MENU+Power-ON kill-switch) or active polling.
+// Runs ONLY on UI thread via key_is_rising (0x104B744E) and ONLY inside ready Screen 0x0113.
+// Lazy single-button ERASE (0x26) activation (with MENU kill-switch) or active polling.
 // Re-entrancy guarded via exact 32-bit sentinel "POLL" (0x504F4C4C).
 filmsim_poll_check:
     ST RP, @-R15
@@ -154,6 +275,10 @@ filmsim_poll_check:
 
     ST R1, @(R13,R9)            // in_poll = "POLL"
 
+    CALL filmsim_is_ci_ready
+    CMP #0x0, R4
+    BEQ pc_clear_done
+
     LD @R9, R0
     LDI:32 #0x464C4D31, R1      // "FLM1"
     CMP R1, R0
@@ -166,20 +291,14 @@ filmsim_poll_check:
     CMP #0x0, R4
     BNE pc_clear_done
 
-    // Activation chord: GREEN(0x16) held AND ERASE(0x26) held
-    MOV R8, R4
-    LDI:8 #0x16, R5
-    CALL orig_key_is_pressed
-    CMP #0x0, R4
-    BEQ pc_clear_done
-
+    // Single-button activation inside Photo 2: ERASE(0x26) held
     MOV R8, R4
     LDI:8 #0x26, R5
     CALL orig_key_is_pressed
     CMP #0x0, R4
     BEQ pc_clear_done
 
-    // Initialize SRAM state (preserve +0x20/+0x24/+0x34 live OSD handles!)
+    // Initialize SRAM state (preserve +0x20/+0x24/+0x34/+0x70/+0x74 handles!)
     LDI:32 #0x464C4D31, R0
     ST R0, @R9                  // magic = "FLM1"
     LDI:8 #0x01, R0
@@ -198,7 +317,7 @@ filmsim_poll_check:
     ST R0, @(R13,R9)            // cursor = 0
     LDI:8 #0x18, R13
     ST R0, @(R13,R9)            // mount_mode = 0 (MUTED)
-    LDI:20 #0x00201, R0         // prev_keys = ERASE(bit0) | GREEN(bit9)
+    LDI:8 #0x01, R0             // prev_keys = ERASE(bit0)
     LDI:8 #0x1C, R13
     ST R0, @(R13,R9)
     LDI:8 #0x00, R0
@@ -206,6 +325,8 @@ filmsim_poll_check:
     ST R0, @(R13,R9)            // needs_clear = 0
     LDI:8 #0x38, R13
     ST R0, @(R13,R9)            // swallow_mask = 0
+    LDI:8 #0x78, R13
+    ST R0, @(R13,R9)            // swallow_grace = 0
 
     LDI:32 #filmsim_refresh_live_osd, R12
     CALL @R12
@@ -226,6 +347,7 @@ pc_done:
     RET
 
 // ---------------- HOOK 1A: key_is_pressed (0x104B73A2) ----------------
+// Pure read-only (never polls input or draws OSD from background RTOS tasks!).
 filmsim_key_hook:
     ST RP, @-R15
     STM1 (R8,R9,R10)
@@ -233,16 +355,12 @@ filmsim_key_hook:
     MOV R5, R9                  // R9 = key_code
     LDI:32 #0x6A017800, R10     // R10 = STATE_BASE
 
-    // Avoid re-entrant polling when orig_key_is_pressed is called internally
+    // Avoid re-entrancy when orig_key_is_pressed is called internally
     LDI:8 #0x28, R13
     LD @(R13,R10), R0
     LDI:32 #0x504F4C4C, R1
     CMP R1, R0
     BEQ kh_passthrough
-
-    // Update state machine
-    MOV R8, R4
-    CALL filmsim_poll_check
 
     // Raw pressed state
     MOV R8, R4
@@ -250,7 +368,7 @@ filmsim_key_hook:
     CALL orig_key_is_pressed
     MOV R4, R0
 
-    // Instant shutter escape on SWS (0x00) or SWR (0x01) when menu is open
+    // Instant external escape on SWS(0x00)/SWR(0x01)/DISP(0x0A)/PRV(0x18)/LIVE(0x22)
     LD @R10, R1
     LDI:32 #0x464C4D31, R12
     CMP R12, R1
@@ -259,25 +377,32 @@ filmsim_key_hook:
     LD @(R13,R10), R1
     CMP #0x0, R1
     BEQ kh_chk_sw
-    CMP #0x00, R9
-    BEQ kh_shutter
-    CMP #0x01, R9
-    BEQ kh_shutter
+    CMP #0x0, R0
+    BEQ kh_chk_sw
+    CMP #0x00, R9               // SWS
+    BEQ kh_escape
+    CMP #0x01, R9               // SWR
+    BEQ kh_escape
+    CMP #0x0A, R9               // DISP (Playback)
+    BEQ kh_escape
+    LDI:8 #0x18, R12            // PRV
+    CMP R12, R9
+    BEQ kh_escape
+    LDI:8 #0x22, R12            // LIVE
+    CMP R12, R9
+    BEQ kh_escape
     BRA kh_chk_sw
 
-kh_shutter:
-    CMP #0x0, R0
-    BEQ kh_ret_r0
+kh_escape:
     LDI:8 #0x00, R2
     LDI:8 #0x04, R13
     ST R2, @(R13,R10)           // menu_open = 0
+    LDI:8 #0x2C, R13
+    ST R2, @(R13,R10)           // needs_clear = 0
     LDI:8 #0x38, R13
     ST R2, @(R13,R10)           // swallow_mask = 0
-    LDI:8 #0x01, R2
-    LDI:8 #0x2C, R13
-    ST R2, @(R13,R10)           // needs_clear = 1
-    LDI:32 #filmsim_refresh_live_osd, R12
-    CALL @R12
+    LDI:8 #0x78, R13
+    ST R2, @(R13,R10)           // swallow_grace = 0
     LDI:8 #0x01, R4
     BRA kh_done
 
@@ -478,6 +603,12 @@ filmsim_osd_commit_hook:
     CMP #0x0, R9
     BEQ oc_commit
 
+    // Strictly scoped to ready Screen 0x0113 (zero writes on INFO / LV / Playback / Preview)
+    LDI:32 #filmsim_is_ci_ready, R12
+    CALL @R12
+    CMP #0x0, R4
+    BEQ oc_commit
+
     LDI:8 #0x04, R13
     LD @(R13,R10), R0
     CMP #0x0, R0
@@ -503,6 +634,23 @@ oc_chk_badge:
     LD @(R13,R10), R0
     CMP #0x0, R0
     BEQ oc_commit
+
+    // Slot gating: MUTED -> only slot 5 (FILM); GLOBAL -> all except slot 8 (Monochrome)
+    LDI:8 #0x74, R13
+    LD @(R13,R10), R1           // ci_this (non-null since is_ci_ready passed)
+    LDI:8 #0xD8, R13
+    LDUH @(R13,R1), R1          // active Custom Image slot (0..8)
+    LDI:8 #0x18, R13
+    LD @(R13,R10), R0           // mount_mode (0=MUTED, 1=GLOBAL)
+    CMP #0x0, R0
+    BNE oc_chk_global
+    CMP #0x5, R1
+    BNE oc_commit
+    BRA oc_draw_badge
+oc_chk_global:
+    CMP #0x8, R1
+    BEQ oc_commit
+oc_draw_badge:
     MOV R9, R4
     LDI:32 #filmsim_render_osd, R12
     CALL @R12
@@ -696,11 +844,14 @@ filmsim_poll_input:
     AND R10, R0
     MOV R0, R11
 
-    // Release any cleared bits in swallow_mask (swallow_mask &= curr)
+    // 2-phase swallow latch: swallow_grace keeps previous mask for same-tick key_is_falling
     LDI:8 #0x38, R13
     LD @(R13,R9), R0
+    LDI:8 #0x78, R13
+    ST R0, @(R13,R9)            // swallow_grace = old swallow_mask
     AND R10, R0
-    ST R0, @(R13,R9)
+    LDI:8 #0x38, R13
+    ST R0, @(R13,R9)            // swallow_mask = old & curr
 
     CMP #0x0, R11
     BNE pi_has_edge
@@ -713,17 +864,12 @@ pi_has_edge:
     CMP #0x0, R0
     BNE pi_menu_open
 
-    // Re-open ONLY on GREEN held + ERASE rising + MENU not held
+    // Re-open on single ERASE rising + MENU not held (GREEN stays stock slider reset!)
     MOV R10, R0
     LDI:8 #0x80, R1
     AND R1, R0
     CMP #0x0, R0
     BNE pi_closed_exit
-    MOV R10, R0
-    LDI:20 #0x00200, R1
-    AND R1, R0
-    CMP #0x0, R0
-    BEQ pi_closed_exit
     MOV R11, R0
     LDI:8 #0x01, R1
     AND R1, R0
@@ -738,6 +884,8 @@ pi_has_edge:
     ST R0, @(R13,R9)            // needs_clear = 0
     LDI:8 #0x38, R13
     ST R0, @(R13,R9)            // swallow_mask = 0
+    LDI:8 #0x78, R13
+    ST R0, @(R13,R9)            // swallow_grace = 0
     LDI:32 #pi_redraw_exit, R12
     JMP @R12
 
@@ -746,7 +894,7 @@ pi_closed_exit:
     JMP @R12
 
 pi_menu_open:
-    // SWS (bit 1): close immediately with swallow_mask = 0
+    // SWS (bit 1): close immediately without wiping; firmware exits Photo 2 to shoot
     MOV R11, R0
     LDI:8 #0x02, R1
     AND R1, R0
@@ -755,16 +903,17 @@ pi_menu_open:
     LDI:8 #0x00, R0
     LDI:8 #0x04, R13
     ST R0, @(R13,R9)
-    LDI:8 #0x38, R13
-    ST R0, @(R13,R9)
-    LDI:8 #0x01, R0
     LDI:8 #0x2C, R13
     ST R0, @(R13,R9)
-    LDI:32 #pi_redraw_exit, R12
+    LDI:8 #0x38, R13
+    ST R0, @(R13,R9)
+    LDI:8 #0x78, R13
+    ST R0, @(R13,R9)
+    LDI:32 #pi_exit, R12
     JMP @R12
 
 pi_chk_close:
-    // ERASE(bit0) / OK(bit6) / MENU(bit7): close and latch swallow_mask until release
+    // ERASE(bit0) / OK(bit6) / MENU(bit7): close, latch both masks, request native Photo 2 redraw
     MOV R11, R0
     LDI:8 #0xC1, R1
     AND R1, R0
@@ -773,15 +922,18 @@ pi_chk_close:
     LDI:8 #0x00, R0
     LDI:8 #0x04, R13
     ST R0, @(R13,R9)
+    LDI:8 #0x2C, R13
+    ST R0, @(R13,R9)            // needs_clear = 0 (native redraw repaints full Photo 2)
     MOV R10, R0
     LDI:8 #0xC1, R1
     AND R1, R0
     LDI:8 #0x38, R13
     ST R0, @(R13,R9)            // swallow_mask = curr & 0xC1
-    LDI:8 #0x01, R0
-    LDI:8 #0x2C, R13
-    ST R0, @(R13,R9)
-    LDI:32 #pi_redraw_exit, R12
+    LDI:8 #0x78, R13
+    ST R0, @(R13,R9)            // swallow_grace = curr & 0xC1
+    LDI:32 #filmsim_close_and_redraw_ci, R12
+    CALL @R12
+    LDI:32 #pi_exit, R12
     JMP @R12
 
 pi_chk_info:
@@ -938,8 +1090,47 @@ pi_bit_ret:
     LD @R15+, RP
     RET
 
+// Helper: trigger stock full-screen redraw of Screen 0x0113 when closing modal menu
+filmsim_close_and_redraw_ci:
+    ST RP, @-R15
+    STM1 (R8,R9)
+    LDI:32 #0x6A017800, R9
+    LDI:8 #0x74, R13
+    LD @(R13,R9), R8            // R8 = ci_this
+    CMP #0x0, R8
+    BEQ crc_fallback
+    LDI:8 #0x54, R13
+    LD @(R13,R8), R4            // R4 = root widget *(ci_this + 0x54)
+    CMP #0x0, R4
+    BEQ crc_fallback
+    LDI:32 #widget_invalidate_all, R12
+    CALL @R12                   // 0x104FB81E(root)
+    MOV R8, R4
+    LDI:8 #0x01, R5
+    LDI:32 #ui_screen_request_redraw, R12
+    CALL @R12                   // 0x10230018(ci_this, 1)
+    BRA crc_done
+crc_fallback:
+    LDI:8 #0x34, R13
+    LD @(R13,R9), R0
+    LDI:32 #0x46425631, R1
+    CMP R1, R0
+    BNE crc_done
+    LDI:8 #0x24, R13
+    LD @(R13,R9), R4
+    CMP #0x0, R4
+    BEQ crc_done
+    LDI:32 #filmsim_clear_osd_box, R12
+    CALL @R12
+    LDI:32 #filmsim_refresh_live_osd, R12
+    CALL @R12
+crc_done:
+    LDM1 (R8,R9)
+    LD @R15+, RP
+    RET
+
 // ---------------- OSD Renderer: filmsim_render_osd(R4 = fb_ptr) ----------------
-// Edge-to-edge full-screen menu (10 rows on 480 px) & relocated standby badge (col=12, row=5).
+// Edge-to-edge full-screen menu (10 rows on 480 px) & Photo 2 badge at (col=10, row=7).
 filmsim_render_osd:
     ST RP, @-R15
     STM1 (R8,R9,R10,R11)
@@ -954,20 +1145,24 @@ filmsim_render_osd:
     CMP #0x0, R0
     BNE ro_draw_menu
 
-    // Standby badge above INFO screen AF focus indicator: (col=12, row=5)
+    // Compact standby badge directly above Check label inside Photo 2: (col=10, row=7)
     LDI:8 #0x08, R13
     LD @(R13,R9), R4
     CMP #0x0, R4
     BEQ ro_done_jmp
-    CALL entry_name_ptr
-    MOV R4, R6
+    CMP #0x0C, R4
+    BNC ro_done_jmp
+    LSL #2, R4
+    MOV R4, R13
+    LDI:32 #badge_names, R1
+    LD @(R13,R1), R6
     LDI:32 #0x6A017880, R4
-    LDI:32 #fmt_badge, R5       // "[%.12s]"
+    LDI:32 #fmt_badge, R5       // "[%s]"
     LDI:32 #sprintf, R12
     CALL @R12
     LDI:32 #0x6A017880, R5
-    LDI:8 #0x0C, R6             // col = 12 (288 px)
-    LDI:8 #0x05, R7             // row = 5 (240 px, above INFO AF indicator)
+    LDI:8 #0x0A, R6             // col = 10 (240 px, directly above Check)
+    LDI:8 #0x07, R7             // row = 7 (336 px)
     LDI:8 #0x14, R0             // yellow fg
     LDI:8 #0x7F, R1             // translucent dark pill bg
     CALL ro_draw_str
@@ -1201,13 +1396,31 @@ page_titles:
 fmt_title:   .asciz " FILMSIM %d/3 [%-10s]"
 fmt_status:  .asciz " %-6s > %-14.14s"
 fmt_item:    .asciz " %c %02d %-14s %c"
-fmt_badge:   .asciz "[%.12s]"
-str_divider: .asciz " ------------------------"
+fmt_badge:   .asciz "[%s]"
+str_divider: .asciz " ----------------------------"
 str_muted:   .asciz "MUTED"
 str_global:  .asciz "GLOBAL"
 str_hint1:   .asciz " INF:MNT(MUTED/GLOBAL)"
-str_hint2:   .asciz " GRN:A/B  OK/ERASE:EXIT"
+str_hint2:   .asciz " GRN:A/B  OK/MENU/ERS:EXIT"
 str_footer:  .asciz " UD:SEL LR:PG SWS:SHOOT"
+
+bn_0:  .asciz "NATIVE"
+bn_1:  .asciz "HARUBENI"
+bn_2:  .asciz "KATEN"
+bn_3:  .asciz "KYUSHU"
+bn_4:  .asciz "FUYUNO"
+bn_5:  .asciz "SATOBI"
+bn_6:  .asciz "FLAT"
+bn_7:  .asciz "GOLD"
+bn_8:  .asciz "C.CHROME"
+bn_9:  .asciz "VELVIA50"
+bn_10: .asciz "KODACH64"
+bn_11: .asciz "PORTRA"
+
+.align 4
+badge_names:
+    .word bn_0, bn_1, bn_2, bn_3, bn_4, bn_5
+    .word bn_6, bn_7, bn_8, bn_9, bn_10, bn_11
 
 .align 4
 film_table:

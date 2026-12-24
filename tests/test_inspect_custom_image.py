@@ -103,17 +103,19 @@ def test_fremu_filmsim_demo_integration(tmp_path: pathlib.Path) -> None:
         text=True,
         check=True,
     )
-    assert "PASS: Full native call-chain FilmSim" in proc.stdout
-    assert "menuKill=1 singleErase=1 standby4WD=1 riseStandby=1" in proc.stdout
-    assert "chordErase=0 modal4WD=0 modalR=0 modalF=0 modalRp=0" in proc.stdout
-    assert "topLeftPx=0 badgePx=" in proc.stdout
-    assert "kyushuMatDiff=0 pdcuDiff=1" in proc.stdout
-    assert "swsRet=1 clearedPx=0" in proc.stdout
+    assert "PASS: Full native call-chain FilmSim (8 hooks, 720x480, Photo 2 scoped, T0-T5)." in proc.stdout
+    assert "infoCold=1 greenReset=1 openEraseR=0" in proc.stdout
+    assert "modal=(0,0,0,0)" in proc.stdout
+    assert "kyushuDiff=0 pdcuDiff=1" in proc.stdout
+    assert "inval=1 redraw=1 relOk=(0,0)" in proc.stdout
+    assert "badgePx=8518/8518 otherSlotPx=0 prevPx=0" in proc.stdout
+    assert "infoBadPx=0 pbEraseR=1 ccmAfterExit=0x6A017840" in proc.stdout
     imgs = [
         tmp_path / "filmsim_page1_kyushu.png",
         tmp_path / "filmsim_page2_satobi.png",
         tmp_path / "filmsim_page3_chrome.png",
+        tmp_path / "filmsim_photo2_badge.png",
     ]
     raws = [p.read_bytes() for p in imgs]
     assert all(r[:8] == b"\x89PNG\r\n\x1a\n" for r in raws)
-    assert len(set(raws)) == 3
+    assert len(set(raws)) == 4

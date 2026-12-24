@@ -74,6 +74,8 @@ def test_s2_full_whitelist_and_protected_regions() -> None:
         (bfw.HOOK_REPEAT_OFF, bfw.HOOK_REPEAT_OFF + 8),
         (bfw.HOOK_CCM_OFF, bfw.HOOK_CCM_OFF + 8),
         (bfw.HOOK_OSD_PTR_OFF, bfw.HOOK_OSD_PTR_OFF + 4),
+        (bfw.HOOK_CI_ENTER_PTR_OFF, bfw.HOOK_CI_ENTER_PTR_OFF + 4),
+        (bfw.HOOK_CI_EXIT_PTR_OFF, bfw.HOOK_CI_EXIT_PTR_OFF + 4),
         (bfw.CAVE_START, bfw.CAVE_END),
         (bfw.COMP_WORD_OFF, bfw.COMP_WORD_OFF + bfw.COMP_WORD_LEN),
     )
@@ -98,4 +100,17 @@ def test_s2_full_whitelist_and_protected_regions() -> None:
         struct.unpack_from(">I", dec, bfw.STR_ROW_619_OFF + 9 * 4)[0]
         == struct.unpack_from(">I", stock_dec, bfw.STR_ROW_619_OFF + 9 * 4)[0]
     )
+    # Screen 0x0113 vtable pointers redirected into ROM cave; all other 133 refs untouched
+    ci_enter_ptr = struct.unpack_from(">I", dec, bfw.HOOK_CI_ENTER_PTR_OFF)[0]
+    ci_exit_ptr = struct.unpack_from(">I", dec, bfw.HOOK_CI_EXIT_PTR_OFF)[0]
+    assert bfw.BASE + bfw.CAVE_START <= ci_enter_ptr < bfw.BASE + bfw.I18N_CAVE_OFF
+    assert bfw.BASE + bfw.CAVE_START <= ci_exit_ptr < bfw.BASE + bfw.I18N_CAVE_OFF
+    other_exit_refs = 0
+    for off in range(0x6E0000, 0x760000, 4):
+        if off == bfw.HOOK_CI_EXIT_PTR_OFF:
+            continue
+        if struct.unpack_from(">I", stock_dec, off)[0] == bfw.EXPECTED_CI_EXIT_PTR:
+            assert struct.unpack_from(">I", dec, off)[0] == bfw.EXPECTED_CI_EXIT_PTR
+            other_exit_refs += 1
+    assert other_exit_refs == 133
     assert hashlib.sha256(bfw.STOCK_DEC.read_bytes()).hexdigest() == bfw.STOCK_DEC_SHA256

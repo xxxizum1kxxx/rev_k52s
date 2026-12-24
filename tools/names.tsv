@@ -597,3 +597,7 @@
 104b747c	key_is_falling
 104b74aa	key_is_repeat
 1069d2e4	lcd_dma_get_osd_height
+10234392	ci_screen_on_enter
+10230228	ui_screen_on_exit
+10230018	ui_screen_request_redraw
+104fb81e	widget_invalidate_all

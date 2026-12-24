@@ -44,14 +44,17 @@ After Stage S1 succeeds, stage the full hardened build (runs FrEmulator native c
 python3 tools/build_filmsim_fw.py write-sd --stage s2-full --sd-root "/Volumes/K-5 II s"
 ```
 
-Controls on camera:
-- **Standby / Playback**: single `ERASE` deletes photos normally; single `4WD` opens Flash menu normally.
-- **Open Virtual Film Magazine**: hold **`GREEN` + press `ERASE`**.
+Controls on camera (8-hook build, strictly scoped to the Custom Image screen `Screen 0x0113`):
+- **INFO Home Screen / Playback / LiveView / Menus**: **100% untouched** — zero badge pixels drawn, zero screen wipes on exit, `ERASE` deletes photos in Playback normally, and `GREEN` works normally everywhere.
+- **Enter Custom Image (`FILM` / Muted slot, `Screen 0x0113`)**: press `►` or INFO → Custom Image.
+  - Standby badge (e.g. `[HARUBENI]`, `[KATEN]`, `[C.CHROME]`, `[VELVIA50]`, `[KODACH64]`, `[PORTRA]`) appears **only** in the empty space directly above `Check` (`col=10, row=7` on `720×480`), **only** when a simulated roll (`active_id != 0`) is selected on the `FILM` slot (`MUTED` mode) or any non-Monochrome slot (`GLOBAL` mode), and hides automatically during Digital Preview (`Check`).
+  - **`GREEN`**: remains stock Pentax slider reset when the FilmSim menu is closed.
+  - **Single-press `ERASE` (🗑️)**: opens/closes the full-screen `720×480` Virtual Film Magazine menu (NO-OP in stock `Screen 0x0113`).
 - **Navigate inside menu**:
-  - `▲` / `▼` (`4WU` / `4WD`): select film roll (`▼` is swallowed — Flash menu will not open).
+  - `▲` / `▼` (`4WU` / `4WD`): select film roll (all 4 key hooks isolated — underlying screen never moves).
   - `◄` / `►` (`4WL` / `4WR`): switch pages (`1/3 4-SEASONS`, `2/3 PENTAX EXT`, `3/3 FILM SIM`).
   - `INFO`: toggle mount mode (`MUTED` carrier slot vs `GLOBAL` override).
   - `GREEN`: instant A/B compare toggle (`active roll ↔ NATIVE`).
-  - `OK` / `MENU` / `ERASE`: close menu and clear overlay cleanly to transparent `0x00`.
-  - **Half-press shutter (`SWS`)**: immediately closes menu, clears overlay, and proceeds straight to AF/metering/capture.
+  - `OK` / `MENU` / `ERASE`: close menu and trigger native `Screen 0x0113` full-screen redraw (`widget_invalidate_all` + `ui_screen_request_redraw`) so sliders & hexagon return immediately (2-phase `swallow_grace` blocks same-tick falling-edge leaks).
+  - **Half-press shutter (`SWS`) / `LV` / `DISP` / `PRV`**: immediately closes menu and exits cleanly without wiping the next screen.
 - **Emergency rollback**: power off → hold **`MENU`** + power on with stock `FWDC218B.BIN` (`s0-stock`).
