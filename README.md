@@ -44,7 +44,7 @@ With the card door open at power-on, the camera runs the script. From there you 
 - **`SYSPARAM.TXT`** image-pipeline debug switches;
 - a BASIC-like **AUTORUN** test language.
 
-Core SD-card factory debug workflows are **verified on real K-5 IIs (1.07) hardware**, alongside a **Magic Lantern-grade triple-CPU reverse-engineering foundation** covering FR80 main SoC + Fujitsu FR `MB91Fxxx` Body-CPU + Fujitsu FM3 ARM Cortex-M3 SR Sub-CPU, `TBR @ 0x10001C00` & 50 μITRON `INT #0x40` calls (+ 28 `acre_tsk` sites), `BOARD TEST` (10–38) hardware mapping, `(DebugMapper)` telemetry & 64 C++ service classes, OpenDML `MJPG` AVI muxer, Body-CPU dispatch tables & `KB541ADJ.CSV`/`LENSEEP.LNS` schemas, `903×21` UI string table & `955/955` Stage-1 Zero-RLE sprites (+ PRIME II HW codec @ `0x40090000`), USB `PC VENDOR` & `LMTPClassDriver`/`PtpFileService`, **703 verified symbols across all 3 CPUs** (`565` FR80 in `notes/k5iis_107_stubs.h` + `93` Body-CPU + `45` Sub-CPU), an FR80 symbolic micro-assembler (`tools/fr80_asm.py`) driving an interactive two-page ML OSD menu PoC (`--menu-demo`) and a Video Assist HUD PoC (`--video-hud`: 2.35:1 cropmarks, Zebra, Focus Peaking, L/R VU bars) in FrEmulator, plus a Unicorn Sub-CPU emulator. See [followup_roadmap.md](followup_roadmap.md) for completion status and remaining open directions.
+Core SD-card factory debug workflows are **verified on real K-5 IIs (1.07) hardware**, alongside a **Magic Lantern-grade triple-CPU reverse-engineering foundation** covering FR80 main SoC + Fujitsu FR `MB91Fxxx` Body-CPU + Fujitsu FM3 ARM Cortex-M3 SR Sub-CPU, `TBR @ 0x10001C00` & 50 μITRON `INT #0x40` calls (+ 28 `acre_tsk` sites), `BOARD TEST` (10–38) hardware mapping, `(DebugMapper)` telemetry & 64 C++ service classes, OpenDML `MJPG` AVI muxer, Body-CPU dispatch tables & `KB541ADJ.CSV`/`LENSEEP.LNS` schemas, `903×21` UI string table & `955/955` Stage-1 Zero-RLE sprites (+ PRIME II HW codec @ `0x40090000`), USB `PC VENDOR` & `LMTPClassDriver`/`PtpFileService`, **726 verified symbols across all 3 CPUs** (`588` FR80 in `notes/k5iis_107_stubs.h` + `93` Body-CPU + `45` Sub-CPU), an FR80 symbolic micro-assembler (`tools/fr80_asm.py`) driving an interactive two-page ML OSD menu PoC (`--menu-demo`), a Video Assist HUD PoC (`--video-hud`: 2.35:1 cropmarks, Zebra, Focus Peaking, L/R VU bars), and a 12-slot Virtual Film Magazine PoC (`--filmsim-demo`: Pentax Four-Seasons + `SATOBI`/`FLAT`/`GOLD` + 4 classic film simulations with `ERASE` modal key swallowing & `MUTED`/`GLOBAL` carrier mounting) in FrEmulator, plus a Unicorn Sub-CPU emulator. See [followup_roadmap.md](followup_roadmap.md) for completion status and remaining open directions.
 
 ## Quick start (testers)
 
@@ -98,11 +98,11 @@ To update the camera itself to 1.07, follow Ricoh's own procedure on that page: 
 | `tools/make_sysparam.py` | Generate and validate `SYSPARAM.TXT` against all 93 emulated keys |
 | `tools/make_autorun.py` | Generate and validate `AUTORUN.541` against all 25 built-in keywords |
 | `tools/hw_test.py` | Stage/clean SD-card test steps and archive read-only camera backups |
-| `tools/parse_cam_log.py`, `tools/inspect_blob_101.py` | Read-only inspectors for `KB541CAM.LOG`/`*.ADJ` dumps and the `0x10100000` UI sprite pack |
+| `tools/parse_cam_log.py`, `tools/inspect_blob_101.py`, `tools/inspect_video_tables.py`, `tools/inspect_custom_image.py` | Read-only inspectors for `KB541CAM.LOG`/`*.ADJ` dumps, `0x10100000` UI sprites, M-JPEG/video tables, and Custom Image Q13 film simulation matrices/previews |
 | `tools/pentax_fw.py` | Firmware container codec, self-test, `extract-body`/`extract-sub`, integrity check/fix (offline use) |
 | `tools/emulate_parse.py`, `tools/emulate_subcpu.py`, `tools/fremu/` | Emulate FR80 parser/handshake/hook/OSD-PNG/boot-probe + Body-CPU reset (FrEmulator) and FM3 ARM Sub-CPU (Unicorn) |
 | `tools/gh.py`, `mkfunc.py`, `callers.py`, `containing.py`, `port_names.py`, `dump_decomp.py`, `gen_stubs.py`, `ghidra_scripts/` | Ghidra / GhidraMCP helpers and C stub header generator |
-| `tools/names.tsv`, `notes/*.tsv` | Address → name tables (433 FR80 + 48 Body-CPU + 45 Sub-CPU = 526 verified symbols) |
+| `tools/names.tsv`, `notes/*.tsv` | Address → name tables (588 FR80 + 93 Body-CPU + 45 Sub-CPU = 726 verified symbols) |
 
 Every document exists in English (`*.md`, default) and Simplified Chinese (`*.zh-CN.md`).
 

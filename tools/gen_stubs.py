@@ -57,6 +57,10 @@ CATEGORIES: list[tuple[str, tuple[str, ...]]] = [
         ("jpeg_", "video_", "lcd_dma_"),
     ),
     (
+        "Custom Image ISP, MakerNote & Recovery",
+        ("custom_image_", "makernote_", "input_poll_", "boot_recovery_", "fwup_version_"),
+    ),
+    (
         "Board Test, Lens, CSV & Named Pool",
         ("board_test_", "sdram_", "lens_", "csv_", "mem_pool_", "mem_alloc_", "mem_free_"),
     ),

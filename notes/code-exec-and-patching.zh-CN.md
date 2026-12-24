@@ -81,3 +81,24 @@ Menu patch=508B@0x107CD000 Frame0(page=0 cur=0 steps=829365) Frame1(page=1 cur=1
 PASS: symbolic FR80 ML OSD menu responded to key_is_pressed and rendered both pages.
 ```
 两帧渲染结果 `ml_menu_page0.png`（`ML-K5IIs 1/2 [INFO]`、`>MODEL:541 FR80`）与 `ml_menu_page1.png`（`ML-K5IIs 2/2 [PARAM]`、`>PHASE_CTL_GUI: ON`）均已人工目视核验。
+
+## 7. 实机刷入与应急恢复准备度清单（Track F4 审计）
+
+> 安全提示：本节为纯只读静态审计结果。**在具备独立硬件救砖方案之前，切勿向实机刷入修改版固件。**
+
+1. **开机早期应急恢复引导（`boot_recovery_updater` @ `0x100F0CA4`）**：
+   - 在复位向量后、`boot_crt0`（`0x100F242A`）**之前**直接执行（调用点 `0x100F04CE`）。
+   - 双重 GPIO 门禁：`(*(0x000005A3) & 0x40) != 0`（`0x100F0D3C`）且通过 `0x100F0E94(0x1E)` / `(*(0x000005A8) & 0x01)`（`0x100F0D50`）检测卡槽/按键条件。
+   - 按步长 `0x100` 扇区从 SD 卡原始扇区 `0..0x4FFF` 读取映像（`0x100F0F3C` → `0x100F10B6`），经 `0x100F0D6C` 校验 `0x100F23F0` 机型标记表（`541` + `0xA55A5AA5`）后，将 RAM 刷写器拷贝至 `0xC0000000` 并跳转 `0xC0000002` 执行。
+2. **同版本重刷门禁（`fwup_version_check` @ `0x101F7280`，调用点 `0x104B4FCE`）**：
+   - 主段（section `0`）拼接当前与目标 BCD 版本号并掩掉末字节（`& 0xFFFF00FF`）做无符号比较 `CMP R1, R12; BC fail` —— **因此 `file_ver >= cur_ver`（含 `1.07 → 1.07` 同版本重刷）会被放行**。
+   - 机身段（`1`）与副核段（`4`）恒返回 `1`。
+   - 任何字节修改后必须通过 `tools/pentax_fw.py fix` 补平 `0x9FFFEC` 大端零字和。
+3. **UI 线程无撕裂 OSD 刷新挂钩点**：
+   - `lcd_dma_set_osd_addr`（`0x1069D482`，寄存器 `0x400400C8`）全固件仅有一处直接调用点 **`0x104AF650`**（位于 UI 合成帧提交函数末尾 `0x104AF660`），传入 `R5`（`R9`）即为即将锁存的 8-bpp OSD 帧缓冲地址。
+   - 该位置运行于 UI 线程而非中断上下文，是实机挂接 `filmsim_render_osd(fb_ptr)` 的最佳无闪烁点。
+4. **免刷机写内存 / `KB541.USR` 审计结论**：
+   - `ScriptMode_load_script`（`0x1060F700`）中的 `0x400` 与 `0x80` 缓冲实为 `op_new_array`（`0x101F55F0`）堆分配，非栈溢出入口。
+   - `DSP_USR_DAT_WRITE`（`0x10618D80`，字符串 `0x107A0184`）及 `PC VENDOR` 未提供任意内存 `poke` 接口，且固件内无 `"KB541.USR"` 明文字面量。
+5. **虚拟胶卷仓实机化就绪度**：
+   - `tools/fremu/ml_filmsim_poc.s`（`1,904 B @ 0x107CD800`，状态 `@ 0x6A017800`）已按实机 ROM/SRAM 规范完成并在 FrEmulator 全量通过端到端验证（`--filmsim-demo`）；详见 [custom-image-and-filmsim.zh-CN.md](custom-image-and-filmsim.zh-CN.md)。

@@ -1,6 +1,18 @@
 # PENTAX K-5 IIs 1.07 逆向路线图与完成状态（`followup_roadmap.md`）
 
-> 本文件跟踪 **早期 → 中期 Magic Lantern 成熟度** 各阶段逆向课题的执行状态。Phase 1（除外部样本阻塞的 **P2-6** 外）、Phase 2（**T1–T6**）与 **Phase 3：视频录制增强（V1–V7）全部已在 `dig` 分支完成并通过静态/仿真器/自动化测试验证**。三核累计已验证符号：**`703` 个**（FR80 **`565`** + 机身控制 CPU **`93`** + FM3 副核 **`45`**）。
+> 本文件跟踪 **早期 → 中期 Magic Lantern 成熟度** 各阶段逆向课题的执行状态。Phase 1（除外部样本阻塞的 **P2-6** 外）、Phase 2（**T1–T6**）、Phase 3（**V1–V7**）与 **Phase 4：Custom Image 胶片模拟与虚拟胶卷仓（F1–F5）全部已在 `dig` 分支完成并通过静态/仿真器/自动化测试验证**。三核累计已验证符号：**`726` 个**（FR80 **`588`** + 机身控制 CPU **`93`** + FM3 副核 **`45`**）。
+
+---
+
+## 零、Phase 4：Custom Image 胶片模拟与 Pentax Limited 虚拟胶卷仓（F1–F5，已完成）
+
+| 编号 | 课题 | 状态 | 关键产出与验证 |
+| --- | --- | --- | --- |
+| **F1** | Custom Image 三层 ISP、MakerNote `0x021A`/`0x021B` 与 `PDCU-MOD` 等价性 | **已完成** | [notes/custom-image-and-filmsim.zh-CN.md](notes/custom-image-and-filmsim.zh-CN.md)：证实 `0x107AE890` `M[5/6/9/10/11]` 与 `PDCU-MOD` KF `R_style` **0 LSB 误差**，解开 `#9..#17` 黑白滤镜阵与 `0x021A` `390 B` 填充之谜；新增 23 个 FR80 符号 |
+| **F2** | Q13 参数提取、原厂滑块拟合与 12 宫格 ISP 预览工具 | **已完成** | [tools/inspect_custom_image.py](tools/inspect_custom_image.py)：`summary`/`matrices`/`curves`/`profiles`/`fit-sliders`/`preview`（纯标准库 PNG 渲染 12 宫格色卡与渐变对比图，已人工目视核验） |
+| **F3** | FrEmulator 12 槽虚拟胶卷仓全交互 PoC | **已完成** | [tools/fremu/ml_filmsim_poc.s](tools/fremu/ml_filmsim_poc.s)、[tools/fremu/K5FilmSimHarness.java](tools/fremu/K5FilmSimHarness.java)（`--filmsim-demo`）：`1,904 B @ 0x107CD800` + 状态 `@ 0x6A017800`，通过 `ERASE` 唤出、`4WD` 模态吞噬（`standby=1`/`modal=0`）、`MUTED`/`GLOBAL` 挂载、`0x104EAE70` 实算 `KYUSHU`（`pdcuDiff=1 LSB`）与 `SWS` 半按快门瞬时逃生，三页 PNG 已目视核验 |
+| **F4** | 实机刷入、应急恢复引导与 UI 线程 OSD 挂载点审计 | **已完成** | [notes/code-exec-and-patching.zh-CN.md](notes/code-exec-and-patching.zh-CN.md)：审计 `boot_recovery_updater`（`0x100F0CA4`）、`fwup_version_check`（`0x101F7280`，确认放行 `1.07 → 1.07` 同版本重刷）、`lcd_dma_set_osd_addr` 唯一调用点 `0x104AF650` 及 `KB541.USR`/`PC VENDOR` |
+| **F5** | 自动化测试、双语索引与可视化核验 | **已完成** | [tests/test_inspect_custom_image.py](tests/test_inspect_custom_image.py)（含合成测试、真固件 `PDCU-MOD` 0 LSB 断言与 `--filmsim-demo` 集成测试） |
 
 ---
 
@@ -54,10 +66,10 @@
 
 ## 四、已落地符号表与核心工具
 
-- FR80 符号与 C 桩头文件：[tools/names.tsv](tools/names.tsv) → [notes/k5iis_107_stubs.h](notes/k5iis_107_stubs.h)（**`565`** 个已验证符号）。
+- FR80 符号与 C 桩头文件：[tools/names.tsv](tools/names.tsv) → [notes/k5iis_107_stubs.h](notes/k5iis_107_stubs.h)（**`588`** 个已验证符号）。
 - 机身控制 CPU 符号表：[notes/bodycpu-names.tsv](notes/bodycpu-names.tsv)（**`93`** 个符号）。
 - FM3 副核符号表：[notes/subcpu-names.tsv](notes/subcpu-names.tsv)（**`45`** 个符号）。
-- 全套 FrEmulator 验证模式：`tools/fremu/build.sh` 支持 `--sysparam`、`--autorun --probe-handshake`、`--hook-demo`、`--osd-demo`、`--body-cpu`、`--boot-probe`、`--menu-demo`、`--video-hud`。
+- 全套 FrEmulator 验证模式：`tools/fremu/build.sh` 支持 `--sysparam`、`--autorun --probe-handshake`、`--hook-demo`、`--osd-demo`、`--body-cpu`、`--boot-probe`、`--menu-demo`、`--video-hud`、`--filmsim-demo`。
 
 ---
 

@@ -1,0 +1,117 @@
+"""Unit and gated integration tests for tools/inspect_custom_image.py & --filmsim-demo."""
+from __future__ import annotations
+
+import json
+import pathlib
+import struct
+import subprocess
+import sys
+
+import pytest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+import inspect_custom_image as ici  # noqa: E402
+
+FW = ROOT / "fw" / "fwdc218b_dec.bin"
+FREMU_BUILD = ROOT / "tools" / "fremu" / "build.sh"
+
+
+def _make_synthetic_fw() -> bytes:
+    """Build a minimal synthetic buffer containing valid Q13 matrices at 0x7AE890."""
+    buf = bytearray(0x7B1000)
+    struct.pack_into(">3h", buf, ici.BT601_OFF, 77, 150, 29)
+    m0 = (12512, -4352, 32, -1728, 12832, -2912, 288, -3392, 11296)
+    ident = (8192, 0, 0, 0, 8192, 0, 0, 0, 8192)
+    struct.pack_into(">9h", buf, ici.MATRIX_TABLE_OFF, *m0)
+    for slot in range(1, ici.MATRIX_COUNT):
+        struct.pack_into(">9h", buf, ici.MATRIX_TABLE_OFF + slot * 18, *ident)
+    # Neutral 0x80 region in HSV mid table
+    buf[0x7AE570 : 0x7AE670] = b"\x80" * 256
+    return bytes(buf)
+
+
+def test_all_film_profiles_preserve_white_point() -> None:
+    assert len(ici.FILM_PROFILES) == 11
+    for prof in ici.FILM_PROFILES:
+        r_style = tuple(prof["r_style"])
+        assert ici.row_sums(r_style) == (8192, 8192, 8192), prof["name"]
+
+
+def test_synthetic_summary_profiles_fit_and_preview(tmp_path: pathlib.Path) -> None:
+    fw = _make_synthetic_fw()
+    summary = ici.build_summary(fw)
+    assert summary["bt601_weights"] == [77, 150, 29]
+    assert summary["film_profile_count"] == 11
+    assert len(summary["stock_modes"]) == 9
+
+    profs = ici.build_profiles(fw)
+    assert len(profs["profiles"]) == 11
+    for p in profs["profiles"]:
+        assert p["row_sums"] == [8192, 8192, 8192]
+        assert len(p["abs_021b_q13"]) == 9
+
+    fits = ici.build_fit_sliders(fw)
+    assert len(fits["fits"]) == 11
+    assert all("avg_delta_e" in f for f in fits["fits"])
+
+    out_png = tmp_path / "preview.png"
+    res = ici.render_preview_png(fw, out_png)
+    assert res["tiles"] == 12
+    raw = out_png.read_bytes()
+    assert raw[:8] == b"\x89PNG\r\n\x1a\n"
+    assert len(raw) > 2000
+
+
+def test_cli_json_synthetic(tmp_path: pathlib.Path) -> None:
+    fw_path = tmp_path / "syn.bin"
+    fw_path.write_bytes(_make_synthetic_fw())
+    proc = subprocess.run(
+        [sys.executable, str(ROOT / "tools" / "inspect_custom_image.py"), "profiles", str(fw_path), "--json"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    payload = json.loads(proc.stdout)
+    assert len(payload["profiles"]) == 11
+
+
+@pytest.mark.skipif(not FW.exists(), reason="fw/fwdc218b_dec.bin not present")
+def test_real_fw_matches_pdcu_mod_style_matrices() -> None:
+    fw = FW.read_bytes()
+    summary = ici.build_summary(fw)
+    assert summary["base_matrix_q13"] == [12512, -4352, 32, -1728, 12832, -2912, 288, -3392, 11296]
+    # Exact 0 LSB match vs KimHoLau/PDCU-MOD KF R_style on Landscape/Vibrant/Muted/Reversal/Bleach
+    expected = {
+        "Landscape": [9408, -288, -928, -256, 9632, -1184, -928, -1024, 10144],
+        "Vibrant": [10496, -1120, -1184, -96, 10528, -2240, -416, 192, 8416],
+        "Muted": [6016, 1760, 416, 192, 7296, 704, -32, 1568, 6656],
+        "Reversal Film": [8384, -576, 384, 288, 8448, -544, -128, -800, 9120],
+        "Bleach Bypass": [4896, 3360, -64, 512, 6368, 1312, 1312, 1984, 4896],
+    }
+    by_name = {s["name"]: s["r_style_q13"] for s in summary["stock_modes"]}
+    for mode, want in expected.items():
+        assert by_name[mode] == want, f"{mode} mismatch"
+
+
+@pytest.mark.skipif(not FW.exists() or not FREMU_BUILD.exists(), reason="fw/ or FrEmulator missing")
+def test_fremu_filmsim_demo_integration(tmp_path: pathlib.Path) -> None:
+    proc = subprocess.run(
+        [str(FREMU_BUILD), "--filmsim-demo", "--out-dir", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "PASS: Virtual Film Magazine" in proc.stdout
+    assert "standby4WD=1 modal4WD=0" in proc.stdout
+    assert "kyushuMatDiff=0 pdcuDiff=1" in proc.stdout
+    assert "swsRet=1" in proc.stdout
+    imgs = [
+        tmp_path / "filmsim_page1_kyushu.png",
+        tmp_path / "filmsim_page2_satobi.png",
+        tmp_path / "filmsim_page3_chrome.png",
+    ]
+    raws = [p.read_bytes() for p in imgs]
+    assert all(r[:8] == b"\x89PNG\r\n\x1a\n" for r in raws)
+    assert len(set(raws)) == 3

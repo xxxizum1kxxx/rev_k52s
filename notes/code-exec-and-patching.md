@@ -81,3 +81,24 @@ Menu patch=508B@0x107CD000 Frame0(page=0 cur=0 steps=829365) Frame1(page=1 cur=1
 PASS: symbolic FR80 ML OSD menu responded to key_is_pressed and rendered both pages.
 ```
 Both `ml_menu_page0.png` (`ML-K5IIs 1/2 [INFO]`, `>MODEL:541 FR80`) and `ml_menu_page1.png` (`ML-K5IIs 2/2 [PARAM]`, `>PHASE_CTL_GUI: ON`) were visually inspected.
+
+## 7. Real-Hardware Flash & Boot-Recovery Readiness Checklist (Track F4 Audit)
+
+> Safety notice: static read-only audit only. **Do NOT flash modified firmware without an independent hardware recovery plan.**
+
+1. **Early boot recovery loader (`boot_recovery_updater` @ `0x100F0CA4`)**:
+   - Invoked directly from reset (`0x100F04CE`) **before** `boot_crt0` (`0x100F242A`).
+   - Dual GPIO gate: `(*(0x000005A3) & 0x40) != 0` (`0x100F0D3C`) AND card-slot check via `0x100F0E94(0x1E)` / `(*(0x000005A8) & 0x01)` (`0x100F0D50`).
+   - Reads raw SD sectors `0..0x4FFF` (step `0x100` sectors via `0x100F0F3C` → `0x100F10B6`), checks K-5 IIs model marker table `0x100F23F0` (`541`, `0xA55A5AA5`) via `0x100F0D6C`, copies RAM flasher (`0x100F0514` / `0x100F0534`) to `0xC0000000`, and executes `0xC0000002`.
+2. **Same-version re-flash gate (`fwup_version_check` @ `0x101F7280`, caller `0x104B4FCE`)**:
+   - For section `0` (main FR80), packs current and file BCD versions, masks off the minor byte (`& 0xFFFF00FF`), and performs an unsigned compare `CMP R1, R12; BC fail` — meaning **`file_ver >= cur_ver` (including `1.07 → 1.07` same-version re-flash) is accepted**.
+   - Sections `1` (Body CPU) and `4` (Sub-CPU) unconditionally return `1`.
+   - Any byte edit requires restoring the big-endian zero word-sum at `0x9FFFEC` (`tools/pentax_fw.py fix`).
+3. **UI-thread safe OSD commit hook point**:
+   - `lcd_dma_set_osd_addr` (`0x1069D482`, register `0x400400C8`) has a single direct caller at **`0x104AF650`** (inside the UI compositor frame-commit function ending at `0x104AF660`), taking the active 8-bpp OSD framebuffer pointer in `R5` (`R9`).
+   - This is the cleanest tear-free hook point on hardware (outside ISRs) to call `filmsim_render_osd(fb_ptr)` right before the DMA address is latched.
+4. **Non-flash RAM write / `KB541.USR` audit**:
+   - `ScriptMode_load_script` (`0x1060F700`) allocates its `0x400` and `0x80` line buffers on the heap via `op_new_array` (`0x101F55F0`), not on the stack.
+   - `DSP_USR_DAT_WRITE` (`0x10618D80`, string `0x107A0184`) and `PC VENDOR` handlers expose no raw arbitrary-memory `poke` command; `"KB541.USR"` is not stored as a literal string in the FR80 image.
+5. **Virtual Film Magazine hardware readiness**:
+   - `tools/fremu/ml_filmsim_poc.s` (`1,904 B @ 0x107CD800`, state `@ 0x6A017800`) is already compiled with real ROM/SRAM addresses and verified end-to-end inside FrEmulator (`--filmsim-demo`); see [custom-image-and-filmsim.md](custom-image-and-filmsim.md).

@@ -58,13 +58,14 @@ The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at
 - [video-mjpeg-and-limits.md](video-mjpeg-and-limits.md): Phase 3 V1–V2 M-JPEG IJG Q-table scaling (`0x10521328`), PRIME II codec MMIO (`0x40030000`/`0x40150000`), `25 min` (`0x16E360` ms) & `4 GiB - 50 MiB` (`0xFCE00000`) limits (`tools/inspect_video_tables.py`)
 - [video-sensor-and-raw.md](video-sensor-and-raw.md): Phase 3 V3 `C:\MOV%04d.RAW` / `C:\Pch%04d.raw` dumpers, IMX071 `ESensorMode` / drive modes, and `SYSPARAM` LV exposure hooks
 - [video-audio-hdmi-isp.md](video-audio-hdmi-isp.md): Phase 3 V4–V7 audio controller (`0x5C009000`), LCD/HDMI DMA (`0x40040000..0x40040C00`, Clean HDMI feasibility), `(MovieDigitalFilterParamServer)`, Rack Focus feasibility, and FrEmulator Video Assist HUD PoC (`--video-hud`)
+- [custom-image-and-filmsim.md](custom-image-and-filmsim.md): Phase 4 F1–F5 Custom Image 3-layer ISP, MakerNote `0x021A`/`0x021B`, `PDCU-MOD` 0-LSB equivalence, 12-slot Virtual Film Magazine PoC (`--filmsim-demo`), and `tools/inspect_custom_image.py`
 - [telemetry-and-services.md](telemetry-and-services.md): named allocator `0x1062E686` (306 callers), all 64 C++ service tags, all 55 `(DebugMapper)` fields, and `ENABLE_SR_EVALUATION` (`C:\SR%04d.bin`)
 - [lens-and-body-ipc.md](lens-and-body-ipc.md): Body-CPU prologue dispatch tables (`0x000EF0B0`, `0x000F0B0C`, `0x000F5FA4`), `KB541ADJ.CSV`/`TST.CSV`, K-mount `LENSEEP.LNS`/`LENSCPU.bin`, and O-GPS1 updater
 - [usb-vendor-protocol.md](usb-vendor-protocol.md): complete USB `PC VENDOR` handler map, outer `LMTPClassDriver`/`CUsbDeviceProtocolFactory`/`PtpFileService` layer, and `AUTORUN` state manager (`0x1049319E`)
 - [camera-subsystems.md](camera-subsystems.md): settings store, flash partitions, `InternalCmdBroker`, USB/`PC VENDOR` broker, Body-CPU IPC, capture/LV/SR hooks
 - [code-exec-and-patching.md](code-exec-and-patching.md): SD/USB code-load audit, crypto signature audit, ROM caves, in-memory hook PoC (`--hook-demo`), and symbolic FR80 assembler + interactive ML OSD menu PoC (`tools/fr80_asm.py`, `--menu-demo`)
 - [camera-logs-and-adj.md](camera-logs-and-adj.md): `KB541CAM.LOG`, `KB541.ADJ`, and `KB541CPU.ADJ` layouts and read-only parser (`tools/parse_cam_log.py`)
-- [k5iis_107_stubs.h](k5iis_107_stubs.h): Magic Lantern-style C stubs header generated from `tools/names.tsv` (**565** verified FR80 symbols; **703** across all 3 CPUs) via `tools/gen_stubs.py`
+- [k5iis_107_stubs.h](k5iis_107_stubs.h): Magic Lantern-style C stubs header generated from `tools/names.tsv` (**588** verified FR80 symbols; **726** across all 3 CPUs) via `tools/gen_stubs.py`
 - [sd-file-entrypoints.md](sd-file-entrypoints.md): every SD-card entry file (`KBCHG.BIN`, `NOWAIT`, `C:\%08d.bin`/`.jpg`, `WRITE_CF_VNDR`)
 - [debug-script.md](debug-script.md): factory script file name, entry conditions, command table, execution semantics
 - `emulate_parse_all.txt`: P-code emulation results
@@ -77,9 +78,9 @@ The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at
 - [autorun.md](autorun.md), [fremulator_autorun_probe.txt](fremulator_autorun_probe.txt): all 25 `AUTORUN.541` keywords, error codes, `0x82` handshake root cause, and FrEmulator probe results
 - Tools:
   - Card files and emulation: `tools/make_debug_card.py`, `tools/make_sysparam.py`, `tools/make_autorun.py`, `tools/hw_test.py`, `tools/emulate_parse.py`, `tools/emulate_subcpu.py`
-  - Firmware & logs: `tools/firmware_setup.py`, `tools/pentax_fw.py` (`extract-body`, `extract-sub`), `tools/parse_cam_log.py`, `tools/inspect_blob_101.py`, `tools/inspect_video_tables.py`
+  - Firmware & logs: `tools/firmware_setup.py`, `tools/pentax_fw.py` (`extract-body`, `extract-sub`), `tools/parse_cam_log.py`, `tools/inspect_blob_101.py`, `tools/inspect_video_tables.py`, `tools/inspect_custom_image.py`
   - Analysis helpers & stubs: `tools/port_names.py`, `tools/containing.py`, `tools/dump_decomp.py`, `tools/gen_stubs.py`, `tools/ghidra_scripts/SetupK5MemoryAndNames.java`
-  - FrEmulator build & PoCs: `tools/fremu/build.sh` (`--autorun --probe-handshake`, `--hook-demo`, `--osd-demo`, `--body-cpu`, `--boot-probe`, `--menu-demo`, `--video-hud`)
+  - FrEmulator build & PoCs: `tools/fremu/build.sh` (`--autorun --probe-handshake`, `--hook-demo`, `--osd-demo`, `--body-cpu`, `--boot-probe`, `--menu-demo`, `--video-hud`, `--filmsim-demo`)
 
 Raw decompiler output (`notes/dec_*.c`) is derived from the copyrighted firmware and is not committed. Regenerate it locally with `tools/dump_decomp.py`.
 
