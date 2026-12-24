@@ -23,9 +23,10 @@
 //   +0x1C prev_keys    (10-bit debounced raw button bitmask)
 //   +0x20 last_hw_disp (cached R4 passed to lcd_dma_set_osd_addr)
 //   +0x24 last_fb_ptr  (cached R5 passed to lcd_dma_set_osd_addr)
-//   +0x28 in_poll      (re-entrancy guard 0/1)
+//   +0x28 in_poll      (re-entrancy sentinel: 0x504F4C4C "POLL" when active, else idle)
 //   +0x2C needs_clear  (1 after menu close -> clears rows 0..6 to 0x00 transparent)
 //   +0x30 live_stride  (cached OSD stride >= 640 during render)
+//   +0x34 fb_valid     (0x46425631 "FBV1" once osd_dma_commit has captured real handles)
 //   +0x40 virtual_ccm_desc (0x2C bytes copied from Muted descriptor 0xC006CBD4)
 //   +0x80 line_buf     (64 bytes scratch buffer for firmware sprintf)
 //
@@ -61,11 +62,12 @@ filmsim_key_hook:
     MOV R5, R9                  // R9 = key_code
     LDI:32 #0x6A017800, R10     // R10 = STATE_BASE
 
-    // Re-entrancy guard
+    // Re-entrancy guard (exact 32-bit sentinel so dirty cold-boot SRAM never deadlocks)
     LDI:8 #0x28, R13
     LD @(R13,R10), R0
-    CMP #0x0, R0
-    BEQ kh_not_reent
+    LDI:32 #0x504F4C4C, R1
+    CMP R1, R0
+    BNE kh_not_reent
     LDI:32 #kh_passthrough, R12
     JMP @R12
 
@@ -77,9 +79,9 @@ kh_not_reent:
     BEQ kh_active
 
     // --- Cold-boot / Lazy Activation Path (magic != "FLM1") ---
-    LDI:8 #0x01, R0
+    LDI:32 #0x504F4C4C, R0
     LDI:8 #0x28, R13
-    ST R0, @(R13,R10)           // in_poll = 1
+    ST R0, @(R13,R10)           // in_poll = "POLL"
 
     // Kill-switch: if MENU (0x07) is held (e.g. MENU + Power-ON updater), never activate
     MOV R8, R4
@@ -146,9 +148,9 @@ kh_lazy_bail:
 
 kh_active:
     // Drive rising-edge state machine directly from firmware UI key polling
-    LDI:8 #0x01, R0
+    LDI:32 #0x504F4C4C, R0
     LDI:8 #0x28, R13
-    ST R0, @(R13,R10)           // in_poll = 1
+    ST R0, @(R13,R10)           // in_poll = "POLL"
     MOV R8, R4
     LDI:32 #filmsim_poll_input, R12
     CALL @R12
@@ -354,6 +356,9 @@ filmsim_osd_commit_hook:
     ST R8, @(R13,R10)           // last_hw_disp
     LDI:8 #0x24, R13
     ST R9, @(R13,R10)           // last_fb_ptr
+    LDI:32 #0x46425631, R0      // "FBV1" sentinel marks captured handles valid
+    LDI:8 #0x34, R13
+    ST R0, @(R13,R10)
 
     // Fast-path when not activated yet
     LD @R10, R0
@@ -405,10 +410,15 @@ oc_commit:
     LDI:32 #lcd_dma_set_osd_addr, R12
     JMP @R12
 
-// Helper: refresh live OSD immediately if last_fb_ptr != 0
+// Helper: refresh live OSD immediately if handles were captured ("FBV1") and last_fb_ptr != 0
 filmsim_refresh_live_osd:
     ST RP, @-R15
     LDI:32 #0x6A017800, R1
+    LDI:8 #0x34, R13
+    LD @(R13,R1), R0
+    LDI:32 #0x46425631, R2      // "FBV1"
+    CMP R2, R0
+    BNE rlo_done
     LDI:8 #0x24, R13
     LD @(R13,R1), R5            // last_fb_ptr
     CMP #0x0, R5

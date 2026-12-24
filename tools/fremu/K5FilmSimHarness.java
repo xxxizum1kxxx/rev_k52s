@@ -368,7 +368,10 @@ public class K5FilmSimHarness {
             mem.store8(org + i, patch[i] & 0xFF);
         }
         mem.store32(OSD_CTX, 0);
-        mem.store32(STATE_BASE, 0); // cold boot: magic == 0
+        // Simulate uninitialized dirty cold-boot on-chip SRAM (0xA5A5A5A5)
+        for (int i = 0; i < 0x100; i++) {
+            mem.store8(STATE_BASE + i, 0xA5);
+        }
         clearKeys(mem);
         for (int i = 0; i < FB_SIZE; i++) {
             mem.store8(FB_ADDR + i, 0);
@@ -415,7 +418,7 @@ public class K5FilmSimHarness {
         pressKey(mem, KEY_GREEN, true);
         pressKey(mem, KEY_ERASE, true);
         int menuKillRet = call(emu, cpu, KEY_IS_PRESSED, KEYOBJ_ADDR, KEY_MENU, 0, 0);
-        if (menuKillRet != 1 || mem.load32(STATE_BASE) != 0) {
+        if (menuKillRet != 1 || mem.load32(STATE_BASE) == 0x464C4D31) {
             throw new AssertionError(String.format(
                     "T0: MENU+Power-ON kill-switch failed: ret=%d magic=0x%08X",
                     menuKillRet, mem.load32(STATE_BASE)));
@@ -426,7 +429,7 @@ public class K5FilmSimHarness {
         pressKey(mem, KEY_ERASE, true);
         int eraseSingle = call(emu, cpu, KEY_IS_PRESSED, KEYOBJ_ADDR, KEY_ERASE, 0, 0);
         clearKeys(mem);
-        if (eraseSingle != 1 || mem.load32(STATE_BASE + 0x04) != 0 || mem.load32(STATE_BASE) != 0) {
+        if (eraseSingle != 1 || mem.load32(STATE_BASE) == 0x464C4D31) {
             throw new AssertionError("T1: Single ERASE in Playback was intercepted: ret=" + eraseSingle);
         }
         pressKey(mem, KEY_4WD, true);
