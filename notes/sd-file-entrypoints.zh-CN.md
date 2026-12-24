@@ -14,8 +14,8 @@
 | `C:\SYSPARAM.TXT` | 拍摄管线初始化时（`FUN_104a5a78`） | **DEBUG_MODE 标志已开**（`FUN_10483ef0`） | `FUN_104a5ed2` | 图像管线调试参数，共 90 个左右的键（下面第三节） |
 | `C:\FWDC218B.BIN` / `C\D\S.BIN` | 按住 MENU 开机（官方升级流程） | 文件大小必须精确匹配 | `fwup_load_image` | 固件升级 |
 | `C:\KB541[B/C/S].BIN`、`C:\KB541.BIN` | 升级流程 | - | `0x104b3bae` 等 | 疑似维修用的整机或分区镜像 |
-| `C:\KBCHG.BIN` | 升级流程 | - | `FUN_104b3ac8` | 读取一个参数后传给升级器（`sscanf`） |
-| `C:\NOWAIT` | 升级流程 | 文件**不存在**时会等待按键 | `FUN_104b6f3e` | 存在时跳过升级过程中的等待和确认 |
+| `C:\KBCHG.BIN` | 升级流程 | - | `FUN_104b3ac8`（由 `0x104B69A8` 调用） | 以 `%ld`（`0x10781898`）`sscanf` 读取一个十进制整数并经 `0x101F71DC` 传入升级器 |
+| `C:\NOWAIT` | 升级流程 | 文件**不存在**时会等待按键 | `FUN_104b6f3e`（5 处调用：`0x104B3C50/3DA4/3F3A/40E6/42A2`） | 存在时跳过升级过程中的等待和确认 |
 
 ## 二、AUTORUN 脚本语言（25 项内置关键字）
 
@@ -73,4 +73,8 @@ GOSUB IFGOSUB RETURN IF ELSE WHILE INTERVAL CYCLE FILEOUT FSEARCH TIMERON TIMERO
 
 ## 五、其他仅用于导出的路径
 
-还有 RAW、JPEG、CSV 等调试导出路径（`Resu%04d.raw`、`Dfct_*.raw`、`AF%04d.srm`、`DacLog.csv`、`%08d.bin/.jpg`、`MOV%04d.RAW` 等），都是在相应调试开关打开后才会写出，不影响相机的启动行为。
+还有 RAW、JPEG、CSV 等调试导出路径（`Resu%04d.raw`、`Dfct_*.raw`、`AF%04d.srm`、`DacLog.csv`、`C:\%08d.bin` / `C:\%08d.jpg`、`MOV%04d.RAW` 等），都是在相应调试开关打开后才会写出，不影响相机的启动行为。
+
+- **`C:\%08d.bin`（`0x1078F4CC`）**：位于 `0x1053BEEE`，仅当 `SysParam_get(0x26)` = **`DAC_DUMP`**（`+0x110`）非零时写出（`0x9600` 字节）。
+- **`C:\%08d.jpg`（`0x1078F4D8`）**：位于 `0x1053BFA2`，仅当 `SysParam_get(0x29)` = **`DAC_STORE_IMG`**（`+0x113`）非零时写出。
+- **`WRITE_CF_VNDR`（`SysFlags +0x0C`）**：读取封装 `0x105EC2C6` 全固件仅 4 处调用（`0x105E62EC`、`0x105E771A`、`0x105E7806`、`0x105E7E98`），控制启动/USB 厂商模式状态位（`obj+0x18 = 2`、`obj+0x2C = 1`）。

@@ -14,7 +14,7 @@
   - `[` 开启键名缓冲区（`R14 - 0xBA8`，128 字节）；`]` 结束键名并切到 `argv[0]`（`R14 - 0xB28`，步长 `0x80`）。
   - **空白符差异**：CR（`0x0D`）、LF（`0x0A`）和空格（`0x20`）在 `[KEY]` **之外**被忽略，但在 `[KEY]` **之内**会原样保留（因此 `[ KEY ]` 无法匹配）。
   - `,` 切换到下一个参数槽位；`@` 提交该条目，依次经 `strcmp`（`0x106EED9E`）与 `atoi`（`0x106EDBEA`）解析。
-- **读取器**：`SysParam_get(obj, idx)`（`0x104A5ACE`）先检查 `obj->byte[0]`（`0x104A5AAA`），再通过 `0x10780E6C` 处的 89 项跳转表（`0..0x58`）取值。已确认索引：`0x22` → `+0x0F4`（`DO_DA_CALIB`）、`0x2A` → `+0x114`（`DAC_DEBUG_MODE_BREAK`）、`0x58` → `+0x125`（`ENABLE_RELEASE_LAP_TIME_DISPLAY`）。
+- **读取器**：`SysParam_get(obj, idx)`（`0x104A5ACE`）先检查 `obj->byte[0]`（`0x104A5AAA`），再通过 `0x10780E6C` 处的 89 项跳转表（`0x00..0x58`）取值。全部 158 处调用点已映射（重点消费者见第 5 节）。
 
 ## 2. 模拟新发现
 
@@ -132,3 +132,27 @@ python3 tools/make_sysparam.py check sdcard/sysparam-laptime/SYSPARAM.TXT --emul
 | 90 | `LV_INTEG_TIME` | 2 | pipeline-alter | `+0x020:1B(bool) +0x0A0:4B` | 尾部辅助函数；此前未列出 |
 | 91 | `LV_FIXED_GAIN` | 2 | pipeline-alter | `+0x02C:1B(bool) +0x0A4:4B` | 尾部辅助函数；此前未列出 |
 | 92 | `ENABLE_SR_EVALUATION` | 1 | pipeline-alter | `+0x024:1B(bool)` | 尾部辅助函数；此前未列出 |
+
+## 5. 高价值消费者与 `SysParam_get` 索引摘录
+
+来自 `0x10780E6C` 完整 89 项跳转表与全固件 158 处 `0x104A5ACE` 调用点的静态扫描：
+
+| `idx` | 偏移 | 键名 | 调用点 | 观察到的行为 |
+| --- | --- | --- | --- | --- |
+| `0x22` | `+0x0F4` | `DO_DA_CALIB` | `0x102AFC00` | 进入 DA 校准循环 |
+| `0x26` | `+0x110` | `DAC_DUMP` | `0x1053BEBE` | 写出 `C:\%08d.bin`（`0x1078F4CC`） |
+| `0x29` | `+0x113` | `DAC_STORE_IMG` | `0x10535654`、`0x1053BF66` | 写出 `C:\%08d.jpg`（`0x1078F4D8`） |
+| `0x2A` | `+0x114` | `DAC_DEBUG_MODE_BREAK` | `0x102B05E0` | 调用 `0x104F786A` 清除 `DEBUG_MODE` |
+| `0x2B` | `+0x115` | `ENABLE_PHASE_CTL_GUI` | 6 处（`0x102A89A2`..`0x10556CE0`） | 相位控制调试界面开关 |
+| `0x40` | `+0x116` | `STORE_CAF` | `0x105444CA`、`0x10544584`、`0x105560B6` | 反差对焦数据导出 |
+| `0x41` | `+0x117` | `STORE_LVAE` | `0x1050E856`、`0x105444E0`、`0x105560DC` | 实时取景 AE 导出 |
+| `0x42` | `+0x119` | `LV_MODE` | `0x105526DC` | 实时取景模式覆写 |
+| `0x43` | `+0x120` | `LV_DEBUG_SW` | `0x105330EC`、`0x10545E7C`、`0x10546E74` | 实时取景调试开关 |
+| `0x44` | `+0x154` | `KILL_LV_AE` | 5 处（`0x105444F6`..`0x10551BD2`） | 关闭实时取景自动曝光 |
+| `0x4D` | `+0x170` | `CAPTURE_ALL_PIXEL` | 4 处（`0x1052BF0C`..`0x106AF09E`） | 传感器全像素读出模式 |
+| `0x54` | `+0x179` | `LIVEVIEW_TEMPERATURE_FREE` | `0x1053B12C` | 将 `obj+0x478/0x47A/0x47C` 处的 3 个温控阈值覆写为 `200, 210, 220`（`0xC8, 0xD2, 0xDC`）—— **慎用：绕过过热保护** |
+| `0x56` | `+0x17E` | `ENABLE_SR_TRIGGER_26KHZ` | `0x106AF084` | 启用 26 kHz SR 触发路径 |
+| `0x57` | `+0x024` | `ENABLE_SR_EVALUATION` | `0x104FF788` | 在 `"(CaptureProcess)"`（`0x1078BA58`）导出 `0x4000` 字节 |
+| `0x58` | `+0x125` | `ENABLE_RELEASE_LAP_TIME_DISPLAY` | `0x1052AE46`、`0x10533E60` | 生产者 `0x1052AE12..0x1052AFA2` 在第 2 张清零 `0xC005E1B0`、记录第 2..10 张并除以 `9`，发出事件 `0x00D00027` → `half[0x6E8]`；消费者 `0x102AA564`（虚表 `0x1071A43C`）仅在 **`obj+0x350 == 1`** 时才写入 `R9+0x0C = 3, R9+0x08 = half[0x6E8]`，解释了普通连拍无叠加显示的现象 |
+
+其中 `0x04`（`+0x006`）共 20 处调用、`0x10`（`+0x016`，`DISABLE_ALL_NR`）共 12 处，`idx 0x47` 无条件返回 `0`（`0x104A5E76`）。

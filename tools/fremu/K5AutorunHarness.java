@@ -348,9 +348,114 @@ public class K5AutorunHarness {
         }
     }
 
+    static int runHandshakeCase(File image, int mode2, int mode0) throws Exception {
+        final int SLOT20_DISPATCH = 0x105E101C;
+        final int STATE_GET = 0x1049E2F8;
+        final int SETTINGS_TX_BEGIN = 0x1048D0B8;
+        final int SETTINGS_TX_COMMIT = 0x1048D0DC;
+        final int SETTINGS_SET = 0x1048E586;
+        final int HANDLER_OBJ = 0xC0F04000;
+        final int REQ_OBJ = 0xC0F04200;
+        final int BUF_OBJ = 0xC0F05000;
+        final int MGR_OBJ = 0xC0F06000;
+        final int SETTINGS_OBJ = 0xC0F07000;
+
+        DebuggableMemory mem = createMemory(image);
+        mem.store32(HANDLER_OBJ + 0x08, SETTINGS_OBJ);
+        mem.store32(HANDLER_OBJ + 0x10, MGR_OBJ);
+        // Packet header bytes read by 0x105E101C / 0x105E1590 / 0x105CD3CA:
+        //   buf+0x858 = group (0x20), buf+0x859 = cmd (0x08)
+        //   buf+0x08 + 0*4 = param_id (0x191), buf+0x08 + 1*4 = value (0)
+        mem.store8(BUF_OBJ + 0x858, 0x20);
+        mem.store8(BUF_OBJ + 0x859, 0x08);
+        mem.store32(BUF_OBJ + 0x08, 0x0191);
+        mem.store32(BUF_OBJ + 0x0C, 0x0000);
+
+        FrCPUState cpu = new FrCPUState();
+        cpu.clear();
+        cpu.pc = SLOT20_DISPATCH;
+        cpu.setReg(15, STK);
+        cpu.setReg(14, STK);
+        cpu.setReg(FrCPUState.RP, RET);
+        cpu.setReg(4, HANDLER_OBJ);
+        cpu.setReg(5, REQ_OBJ);
+        cpu.setReg(6, BUF_OBJ);
+
+        MasterClock clock = new MasterClock();
+        Platform platform = new Platform(clock);
+        platform.setCpuState(cpu);
+        platform.setMemory(mem);
+        FrInterruptController ic = new FrInterruptController(platform);
+        platform.setInterruptController(ic);
+
+        FrEmulator emu = new FrEmulator(platform);
+        emu.setOutputOptions(OutputOption.defaultFormatOptions);
+        emu.setContext(mem, cpu, ic);
+
+        int writtenParam = -1;
+        int writtenVal = -1;
+        long steps = 0;
+        while (cpu.pc != RET && steps < 50_000) {
+            int pc = cpu.pc;
+            if (pc == STATE_GET) {
+                int sel = cpu.getReg(5);
+                cpu.setReg(4, sel == 2 ? mode2 : (sel == 0 ? mode0 : 0));
+                cpu.pc = cpu.getReg(FrCPUState.RP);
+                continue;
+            }
+            if (pc == SETTINGS_TX_BEGIN || pc == SETTINGS_TX_COMMIT) {
+                cpu.setReg(4, 0);
+                cpu.pc = cpu.getReg(FrCPUState.RP);
+                continue;
+            }
+            if (pc == SETTINGS_SET) {
+                writtenParam = cpu.getReg(5);
+                writtenVal = cpu.getReg(6);
+                cpu.setReg(4, 1);
+                cpu.pc = cpu.getReg(FrCPUState.RP);
+                continue;
+            }
+            emu.onClockTick();
+            steps++;
+        }
+        int rc = cpu.getReg(4);
+        String msg = switch (rc) {
+            case 0x00 -> "OK";
+            case 0x81 -> "Command Not Support";
+            case 0x82 -> "Command is Rejected";
+            case 0x83 -> "Illegal Parameter";
+            case 0x84 -> "State Not Allowed (outer gate)";
+            default -> "other";
+        };
+        System.out.printf("HANDSHAKE mode2=%d mode0=%d -> rc=0x%02X (%s) written=(0x%X,%d) steps=%d%n",
+                mode2, mode0, rc, msg, writtenParam < 0 ? 0 : writtenParam, writtenVal, steps);
+        return rc;
+    }
+
+    static void probeHandshake(File image) throws Exception {
+        System.out.println("# K-5 IIs 1.07 AUTORUN.541 pre-script handshake (0x105E101C -> 0x105E3206) probe");
+        int[][] cases = {
+                {0, 0}, // outer gate fails -> 0x84
+                {2, 0}, // outer gate passes, inner gate fails -> 0x82 (Command is Rejected!)
+                {2, 2}, // outer gate passes, inner gate fails -> 0x82
+                {2, 1}, // both gates pass -> 0x00 (writes param 0x191 = 0)
+                {3, 1}, // both gates pass -> 0x00 (writes param 0x191 = 0)
+        };
+        int[] expected = {0x84, 0x82, 0x82, 0x00, 0x00};
+        for (int i = 0; i < cases.length; i++) {
+            int rc = runHandshakeCase(image, cases[i][0], cases[i][1]);
+            if (rc != expected[i]) {
+                throw new IllegalStateException(String.format(
+                        "unexpected rc=0x%02X for mode2=%d mode0=%d (expected 0x%02X)",
+                        rc, cases[i][0], cases[i][1], expected[i]));
+            }
+        }
+        System.out.println("PASS: handshake gate matrix verified in FrEmulator.");
+    }
+
     public static void main(String[] args) throws Exception {
         if (args.length < 2) {
-            System.err.println("usage: K5AutorunHarness <fw_dec.bin> --dump-tables | --probe-all | --run ARG");
+            System.err.println("usage: K5AutorunHarness <fw_dec.bin> --dump-tables | --probe-all | --probe-handshake | --run ARG");
             System.exit(2);
         }
         File image = new File(args[0]);
@@ -361,6 +466,10 @@ public class K5AutorunHarness {
         }
         if ("--probe-all".equals(mode)) {
             probeAll(image);
+            return;
+        }
+        if ("--probe-handshake".equals(mode)) {
+            probeHandshake(image);
             return;
         }
         if ("--run".equals(mode) || "--run-trace".equals(mode)) {

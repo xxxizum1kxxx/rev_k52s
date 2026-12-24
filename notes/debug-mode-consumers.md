@@ -63,8 +63,8 @@ Page 0x0D:
 
 | Row | Opens screen | Ctor / vtable | Hardware audit & safety |
 | --- | --- | --- | --- |
-| CAPTURE/SYSTEM TEST | 0x67 | `0x102313D8` / `0x1070F7B4` | 5 rows (`Test Item0`..`Test Item4`, `SysParam_mgr+0x30[0..4]`). Read-only to inspect (exit with `MENU`); **pressing `OK` commits via `0x10231E70` → `0x104A5E7E` + `0x104A8B6C`** |
-| AF TEST | 0x65 | `0x1022AC9A` / `0x1070E5AC` | 3 rows (`AF Area Test`, `AF Area Number`, `FocusCorr` `[um]` bar gauge). Read-only to inspect (exit with `MENU`); **pressing `OK` commits via `0x1022ADFC` → `0x104F8366` / `0x104F83F2`** |
+| CAPTURE/SYSTEM TEST | 0x67 | `0x102313D8` / `0x1070F7B4` | 5 rows (`Test Item0`..`Test Item4`). Read-only to inspect; **`OK` calls `0x10231E70` → `0x104A5E7E` (volatile RAM only: `SysParam_mgr+0x30[0..4]`, no EEPROM commit)**. Sole consumer `0x10242168..0x1024224C` maps `Item1=1..3 → 0x01..0x03`, `Item2=1..3 → 0x04..0x06`, `Item3=1..2 → 0x07..0x08`, `Item4=2/4 → 0x09/0x0A` at `obj+0xA0` |
+| AF TEST | 0x65 | `0x1022AC9A` / `0x1070E5AC` | 3 rows (`AF Area Test`, `AF Area Number`, `FocusCorr` `[um]`). Read-only to inspect; **`OK` calls `0x1022ADFC` → `0x104F8366` / `0x104F83F2`**, which send Body-CPU IPC commands `0x24` (`AF Area Test` mode `0..3`, 1B payload) and `0x25` (`FocusCorr` signed BE16 um) via `0x1049D3EA` (and cache via `0x1062DB2E`). Because it dispatches directly to the Body Control CPU, treat `OK` as potentially persistent/hardware-affecting |
 | STRINGS DISP TEST | 0x66 | `0x102882C2` | Read-only (verified on hardware) |
 | Icon Test | 0x68 | `0x1043029C` | Read-only (verified on hardware) |
 | **DEBUG MODE DISABLE** | 0x69 | `0x104309D2` / `0x1076194C` | Card-free exit (verified on hardware) |

@@ -34,7 +34,7 @@ def test_emulate_real_subcpu_routines():
     assert emulate_subcpu.probe_t100_hw_ver(mu, 0xFF) == 0x0F
 
     # 16-byte MFS4 full-phase Tx then Rx
-    tx = bytes([0x4E] + list(range(1, 16)))
+    tx = bytes([0x4E, *range(1, 16)])
     rx = bytes([0x59] + [0xA0 + i for i in range(15)])
     got_tx, got_rx = emulate_subcpu.probe_mfs4_txrx(mu, tx, rx)
     assert got_tx == tx

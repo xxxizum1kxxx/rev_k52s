@@ -153,7 +153,7 @@ def main(argv: list[str]) -> int:
     t100 = [probe_t100_hw_ver(mu, v << 2) for v in (0, 5, 0xF)]
     print(f"T100 hw rev probe (0, 5, 15): {t100}")
 
-    tx = bytes([0x4E] + list(range(1, 16)))
+    tx = bytes([0x4E, *range(1, 16)])
     rx = bytes([0x59] + [0xA0 + i for i in range(15)])
     got_tx, got_rx = probe_mfs4_txrx(mu, tx, rx)
     print(f"MFS4 TxRx 16B: tx_match={got_tx == tx} rx_match={got_rx == rx}")

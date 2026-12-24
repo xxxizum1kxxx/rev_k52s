@@ -71,11 +71,34 @@
 
 报错后会紧接着显示 `Script is Finished`（`0x1079F208`）。
 
-## 5. 工具用法
+## 5. 启动前握手与 `0x82 Command is Rejected` 根因
+
+在执行第 1 行脚本前，`AutoTest_start`（`0x10609372`）会调用 `0x1060B090(this->+0x60)`，发送命令 `(group=0x20, cmd=0x08)`、参数 `(param=0x191, value=0)`：
+
+1. `0x1060B090` → `0x1060B7BA(0x20, 0x08)` → `0x1060BC24` → `InternalCmdBroker`（`0x105CD10E` → `0x105CCC68`，与 USB/`PC VENDOR` 命令代理 `0x105CD426` 是两个不同对象）。
+2. 若队列/信箱分配失败（`0x101F56A0`），`0x105CCDEE` 直接返回 `0x82`。
+3. 否则 `0x105CCF94` → `0x105CD042` 将 `group = 0x20` 分派给在 `0x105DA3AA` 注册的处理器（`0x105E0F14`，虚表 `0x1079AB90`，同时注册槽位 `0x21`）。
+4. **外层门禁（`0x105E101C`）**：检查 `0x1049E2F8(mgr, 2) ∈ {2, 3}`，否则返回 `0x84`。
+5. **内层门禁（`0x105E1590` → `0x105E3206(this, 0x191, 0)` → `0x105E31E8`）**：检查 `0x1049E2F8(mgr, 0) == 1`；若不等于 1，则直接返回 **`0x82`（`Command is Rejected`）**。若满足，则经 `0x1048E586`（事务辅助 `0x1048D0B8`/`0x1048D0DC`）将相机参数 `0x191`（`0x100 + 0x91`）写为 `0` 并返回 `0x00`。
+
+代理状态码到 `AUTORUN` 错误码的映射表（`0x1060BCFC`，跳转表 `0x1079F498`）：`0x02 → 0x80`、`0x04 → 0x81`、`0x08 → 0x82`、`0x10 → 0x83`、`0x20 → 0x84`。
+
+已在 FrEmulator 中动态复现（`tools/fremu/build.sh --autorun --probe-handshake`，无实机）：
+
+| `mode2`（`0x1049E2F8(mgr, 2)`） | `mode0`（`0x1049E2F8(mgr, 0)`） | 返回码 | 参数写入 |
+| --- | --- | --- | --- |
+| `0` | `0` | `0x84`（外层门禁拦截） | 无 |
+| `2` | `0` 或 `2` | `0x82`（`Command is Rejected`） | 无 |
+| `2` 或 `3` | `1` | `0x00`（`OK`） | `(0x191, 0)` |
+
+退出清理时，`0x1060B0CE` 发送 `(0x00, 0x09)`、参数 `(1, 0)`。
+
+## 6. 工具用法
 
 ```bash
 python3 tools/make_autorun.py presets
 python3 tools/make_autorun.py commands --risk read-only
 python3 tools/make_autorun.py check sdcard/autorun-hello/AUTORUN.541 --emulate
 tools/fremu/build.sh --autorun --probe-all
+tools/fremu/build.sh --autorun --probe-handshake
 ```

@@ -62,3 +62,24 @@ def test_committed_hello_script_valid():
         assert "K-5 IIs AUTORUN OK" in out
     else:
         pytest.skip("firmware not imported locally")
+
+
+def test_fremu_handshake_and_hook_poc():
+    import subprocess
+
+    if not (mar.DEC_FW.exists() and mar.FREMU_DIR.is_dir()):
+        pytest.skip("firmware not imported locally")
+    build_sh = str(ROOT / "tools" / "fremu" / "build.sh")
+
+    r1 = subprocess.run(
+        [build_sh, "--autorun", "--probe-handshake"], capture_output=True, text=True, check=False
+    )
+    assert r1.returncode == 0, r1.stdout + r1.stderr
+    assert "mode2=2 mode0=0 -> rc=0x82" in r1.stdout
+    assert "mode2=2 mode0=1 -> rc=0x00" in r1.stdout
+    assert "PASS: handshake gate matrix verified" in r1.stdout
+
+    r2 = subprocess.run([build_sh, "--hook-demo"], capture_output=True, text=True, check=False)
+    assert r2.returncode == 0, r2.stdout + r2.stderr
+    assert 'ret=541 (0x21D) buf="ML-POC:541"' in r2.stdout
+    assert "PASS: in-memory FR80 trampoline hook" in r2.stdout

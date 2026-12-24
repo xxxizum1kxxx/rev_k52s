@@ -49,8 +49,8 @@
 
 | 行 | 进入画面 | 构造器 / 虚表 | 实机与安全审计 |
 | --- | --- | --- | --- |
-| CAPTURE/SYSTEM TEST | 0x67 | `0x102313D8` / `0x1070F7B4` | 5 行（`Test Item0`–`Test Item4`，对应 `SysParam_mgr+0x30[0..4]`）；仅打开按 `MENU` 退出为只读，**按 `OK` 会经 `0x10231E70` → `0x104A5E7E` + `0x104A8B6C` 写入参数** |
-| AF TEST | 0x65 | `0x1022AC9A` / `0x1070E5AC` | 3 行（`AF Area Test`、`AF Area Number`、`FocusCorr` `[um]` 条形标尺）；仅打开按 `MENU` 退出为只读，**按 `OK` 会经 `0x1022ADFC` → `0x104F8366` / `0x104F83F2` 写入参数** |
+| CAPTURE/SYSTEM TEST | 0x67 | `0x102313D8` / `0x1070F7B4` | 5 行（`Test Item0`–`Test Item4`）；只读浏览，**按 `OK` 经 `0x10231E70` → `0x104A5E7E` 仅写入易失 RAM（`SysParam_mgr+0x30[0..4]`，无 EEPROM 提交）**。唯一消费者 `0x10242168..0x1024224C` 将其映射为 `obj+0xA0` 的枚举 `0x01..0x0A`（`Item1=1..3 → 1..3`，`Item2=1..3 → 4..6`，`Item3=1..2 → 7..8`，`Item4=2/4 → 9/10`） |
+| AF TEST | 0x65 | `0x1022AC9A` / `0x1070E5AC` | 3 行（`AF Area Test`、`AF Area Number`、`FocusCorr` `[um]`）；只读浏览，**按 `OK` 经 `0x1022ADFC` → `0x104F8366`/`0x104F83F2`** 向机身控制 CPU 发送 IPC 命令 `0x24`（1B 模式 `0..3`）和 `0x25`（2B 大端有符号微米修正值）（经 `0x1049D3EA`，同时写入 `0x1062DB2E`）。因直达机身 CPU，应视作可能影响校准/硬件状态的操作 |
 | STRINGS DISP TEST | 0x66 | `0x102882C2` | 只读（已实机验证） |
 | Icon Test | 0x68 | `0x1043029C` | 只读（已实机验证） |
 | **DEBUG MODE DISABLE** | 0x69 | `0x104309D2` / `0x1076194C` | 免卡退出（已实机验证） |

@@ -71,11 +71,34 @@ Earlier notes suggested that non-keyword lines were forwarded to a camera-comman
 
 After an error, `0x10609C9C` also displays `Script is Finished` (`0x1079F208`).
 
-## 5. Tooling
+## 5. Pre-script handshake & `0x82 Command is Rejected` root cause
+
+Before line 1 runs, `AutoTest_start` (`0x10609372`) calls `0x1060B090(this->+0x60)`, which submits command `(group=0x20, cmd=0x08)` with arguments `(param=0x191, value=0)`:
+
+1. `0x1060B090` → `0x1060B7BA(0x20, 0x08)` → `0x1060BC24` → `InternalCmdBroker` (`0x105CD10E` → `0x105CCC68`, distinct from the USB/`PC VENDOR` broker `0x105CD426`).
+2. `0x105CCDEE` returns `0x82` immediately if the broker mailbox/queue allocation fails (`0x101F56A0`).
+3. Otherwise `0x105CCF94` → `0x105CD042` dispatches `group = 0x20` to the handler registered at `0x105DA3AA` (`0x105E0F14`, vtable `0x1079AB90`, also serving slot `0x21`).
+4. **Outer gate (`0x105E101C`)**: checks `0x1049E2F8(mgr, 2) ∈ {2, 3}`; otherwise returns `0x84`.
+5. **Inner gate (`0x105E1590` → `0x105E3206(this, 0x191, 0)` → `0x105E31E8`)**: checks `0x1049E2F8(mgr, 0) == 1`; if not equal, returns **`0x82` (`Command is Rejected`)**. When equal, it writes camera setting `0x191` (`0x100 + 0x91`) to `0` via `0x1048E586` (inside transaction helpers `0x1048D0B8`/`0x1048D0DC`) and returns `0x00`.
+
+Broker-status-to-AUTORUN-error mapping (`0x1060BCFC`, jump table `0x1079F498`): `0x02 → 0x80`, `0x04 → 0x81`, `0x08 → 0x82`, `0x10 → 0x83`, `0x20 → 0x84`.
+
+Verified dynamically in FrEmulator (`tools/fremu/build.sh --autorun --probe-handshake`, no real hardware):
+
+| `mode2` (`0x1049E2F8(mgr, 2)`) | `mode0` (`0x1049E2F8(mgr, 0)`) | Result | Setting write |
+| --- | --- | --- | --- |
+| `0` | `0` | `0x84` (outer gate) | none |
+| `2` | `0` or `2` | `0x82` (`Command is Rejected`) | none |
+| `2` or `3` | `1` | `0x00` (`OK`) | `(0x191, 0)` |
+
+On cleanup, `0x1060B0CE` sends `(0x00, 0x09)` with `(1, 0)`.
+
+## 6. Tooling
 
 ```bash
 python3 tools/make_autorun.py presets
 python3 tools/make_autorun.py commands --risk read-only
 python3 tools/make_autorun.py check sdcard/autorun-hello/AUTORUN.541 --emulate
 tools/fremu/build.sh --autorun --probe-all
+tools/fremu/build.sh --autorun --probe-handshake
 ```

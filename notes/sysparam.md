@@ -14,7 +14,7 @@ All 93 keys and parser rules below were verified by running the firmware's own `
   - `[` starts the key buffer (`R14 - 0xBA8`, 128 bytes); `]` closes it and starts `argv[0]` (`R14 - 0xB28`, stride `0x80`).
   - **Whitespace quirk**: CR (`0x0D`), LF (`0x0A`) and space (`0x20`) are ignored **outside** `[KEY]`, but **preserved inside** `[KEY]`.
   - `,` advances to the next `argv[]` slot; `@` commits the entry through `strcmp` (`0x106EED9E`) + `atoi` (`0x106EDBEA`).
-- **Getter**: `SysParam_get(obj, idx)` (`0x104A5ACE`) checks `obj->byte[0]` (`0x104A5AAA`) and dispatches through an 89-entry jump table at `0x10780E6C` (`0..0x58`). Confirmed indices: `0x22` → `+0x0F4` (`DO_DA_CALIB`), `0x2A` → `+0x114` (`DAC_DEBUG_MODE_BREAK`), `0x58` → `+0x125` (`ENABLE_RELEASE_LAP_TIME_DISPLAY`).
+- **Getter**: `SysParam_get(obj, idx)` (`0x104A5ACE`) checks `obj->byte[0]` (`0x104A5AAA`) and dispatches through an 89-entry jump table at `0x10780E6C` (`0x00..0x58`). All 158 call sites in the firmware have been mapped (key consumers in section 5).
 
 ## 2. Notable findings from emulation
 
@@ -132,3 +132,27 @@ Keys in the `calib-dangerous` tier (`PM_PARAM`, `DO_DA_CALIB`, `DAC_*`, `DA_*`) 
 | 90 | `LV_INTEG_TIME` | 2 | pipeline-alter | `+0x020:1B(bool) +0x0A0:4B` | tail helper; previously unlisted |
 | 91 | `LV_FIXED_GAIN` | 2 | pipeline-alter | `+0x02C:1B(bool) +0x0A4:4B` | tail helper; previously unlisted |
 | 92 | `ENABLE_SR_EVALUATION` | 1 | pipeline-alter | `+0x024:1B(bool)` | tail helper; previously unlisted |
+
+## 5. High-value consumers & `SysParam_get` index highlights
+
+Selected indices from the full 89-entry jump table (`0x10780E6C`) and their verified call sites (static scan across 158 `0x104A5ACE` references):
+
+| `idx` | Offset | Key | Call sites | Observed behaviour |
+| --- | --- | --- | --- | --- |
+| `0x22` | `+0x0F4` | `DO_DA_CALIB` | `0x102AFC00` | Enters DA calibration loop |
+| `0x26` | `+0x110` | `DAC_DUMP` | `0x1053BEBE` | Writes `C:\%08d.bin` (`0x1078F4CC`) |
+| `0x29` | `+0x113` | `DAC_STORE_IMG` | `0x10535654`, `0x1053BF66` | Writes `C:\%08d.jpg` (`0x1078F4D8`) |
+| `0x2A` | `+0x114` | `DAC_DEBUG_MODE_BREAK` | `0x102B05E0` | Calls `0x104F786A` to clear `DEBUG_MODE` |
+| `0x2B` | `+0x115` | `ENABLE_PHASE_CTL_GUI` | 6 sites (`0x102A89A2`..`0x10556CE0`) | Phase-control debug GUI switch |
+| `0x40` | `+0x116` | `STORE_CAF` | `0x105444CA`, `0x10544584`, `0x105560B6` | Contrast-AF dump |
+| `0x41` | `+0x117` | `STORE_LVAE` | `0x1050E856`, `0x105444E0`, `0x105560DC` | Live-View AE dump |
+| `0x42` | `+0x119` | `LV_MODE` | `0x105526DC` | Live-View mode override |
+| `0x43` | `+0x120` | `LV_DEBUG_SW` | `0x105330EC`, `0x10545E7C`, `0x10546E74` | Live-View debug switch |
+| `0x44` | `+0x154` | `KILL_LV_AE` | 5 sites (`0x105444F6`..`0x10551BD2`) | Disables Live-View auto-exposure |
+| `0x4D` | `+0x170` | `CAPTURE_ALL_PIXEL` | 4 sites (`0x1052BF0C`..`0x106AF09E`) | Full-pixel CIS readout mode |
+| `0x54` | `+0x179` | `LIVEVIEW_TEMPERATURE_FREE` | `0x1053B12C` | Overwrites the 3 thermal thresholds at `obj+0x478/0x47A/0x47C` with `200, 210, 220` (`0xC8, 0xD2, 0xDC`) — **use caution: defeats thermal protection** |
+| `0x56` | `+0x17E` | `ENABLE_SR_TRIGGER_26KHZ` | `0x106AF084` | Enables 26 kHz SR trigger path |
+| `0x57` | `+0x024` | `ENABLE_SR_EVALUATION` | `0x104FF788` | Dumps `0x4000` bytes under `"(CaptureProcess)"` (`0x1078BA58`) |
+| `0x58` | `+0x125` | `ENABLE_RELEASE_LAP_TIME_DISPLAY` | `0x1052AE46`, `0x10533E60` | Producer `0x1052AE12..0x1052AFA2` clears `0xC005E1B0` at burst frame 2, stores frames 2..10, divides sum by `9`, and sends event `0x00D00027` → `half[0x6E8]`. Consumer `0x102AA564` (vtable `0x1071A43C`) only sets `R9+0x0C = 3, R9+0x08 = half[0x6E8]` when **`obj+0x350 == 1`** (extra UI state gate, explaining why a plain burst showed no overlay on rear/top LCD) |
+
+Notice `0x04` (`+0x006`) has 20 call sites, `0x10` (`+0x016`, `DISABLE_ALL_NR`) has 12, and `idx 0x47` returns `0` unconditionally (`0x104A5E76`).

@@ -14,8 +14,8 @@ The full list of path strings and where they are used is in `notes/sd_paths_raw.
 | `C:\SYSPARAM.TXT` | Capture pipeline init (`FUN_104a5a78`) | **DEBUG_MODE is on** (`FUN_10483ef0`) | `FUN_104a5ed2` | Image-pipeline debug parameters, about 90 keys (section 3) |
 | `C:\FWDC218B.BIN` / `C\D\S.BIN` | Power-on holding MENU (official update flow) | File size must match exactly | `fwup_load_image` | Firmware update |
 | `C:\KB541[B/C/S].BIN`, `C:\KB541.BIN` | Update flow | - | `0x104b3bae` and others | Probably service full or partial images |
-| `C:\KBCHG.BIN` | Update flow | - | `FUN_104b3ac8` | Reads one parameter (`sscanf`) and passes it to the updater |
-| `C:\NOWAIT` | Update flow | If the file is **absent**, the updater waits for a key | `FUN_104b6f3e` | When present, skips waits and confirmations during update |
+| `C:\KBCHG.BIN` | Update flow | - | `FUN_104b3ac8` (called from `0x104B69A8`) | Reads one decimal integer (`%ld` @ `0x10781898`) via `sscanf` and passes it to updater field via `0x101F71DC` |
+| `C:\NOWAIT` | Update flow | If the file is **absent**, the updater waits for a key | `FUN_104b6f3e` (5 callers: `0x104B3C50/3DA4/3F3A/40E6/42A2`) | When present, skips waits and confirmations during update |
 
 ## 2. AUTORUN script language (25 built-in keywords)
 
@@ -73,4 +73,8 @@ Keys by category:
 
 ## 5. Other dump-only paths
 
-There are also debug dump paths for RAW, JPEG and CSV data (`Resu%04d.raw`, `Dfct_*.raw`, `AF%04d.srm`, `DacLog.csv`, `%08d.bin/.jpg`, `MOV%04d.RAW` and others). They are only written when the corresponding debug switch is on and do not affect how the camera boots.
+There are also debug dump paths for RAW, JPEG and CSV data (`Resu%04d.raw`, `Dfct_*.raw`, `AF%04d.srm`, `DacLog.csv`, `C:\%08d.bin` / `C:\%08d.jpg`, `MOV%04d.RAW` and others). They are only written when the corresponding debug switch is on and do not affect how the camera boots.
+
+- **`C:\%08d.bin` (`0x1078F4CC`)**: written at `0x1053BEEE` when `SysParam_get(0x26)` = **`DAC_DUMP`** (`+0x110`) is non-zero (`0x9600` bytes).
+- **`C:\%08d.jpg` (`0x1078F4D8`)**: written at `0x1053BFA2` when `SysParam_get(0x29)` = **`DAC_STORE_IMG`** (`+0x113`) is non-zero.
+- **`WRITE_CF_VNDR` (`SysFlags +0x0C`)**: getter wrapper `0x105EC2C6` has only 4 callers (`0x105E62EC`, `0x105E771A`, `0x105E7806`, `0x105E7E98`), gating boot/USB vendor-mode state flags (`obj+0x18 = 2`, `obj+0x2C = 1`).
