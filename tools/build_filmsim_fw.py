@@ -29,6 +29,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
+import dump_ui_assets as dua
 import fr80_asm as fasm
 import inspect_custom_image as ici
 import pentax_fw as pfw
@@ -49,6 +50,25 @@ COMP_WORD_LEN = 4
 
 CAVE_START = 0x7CD800
 CAVE_END = 0x7CF000
+I18N_CAVE_OFF = 0x7CE800
+STR_ROW_619_OFF = (dua.STR_TABLE_ADDR - BASE) + 619 * dua.NUM_LANGS * 4  # 0x025C78
+STR_ROW_619_LEN = dua.NUM_LANGS * 4  # 84 bytes
+EXPECTED_ID619_EN_PTR = 0x10013121
+EXPECTED_ID619_ZH_CN_PTR = 0x109AD73A
+
+# Verified "Film" (14 Latin +9 langs) / "FILM" (custom 1B & 16B CJK glyph indices)
+I18N_FILM_STRINGS: dict[str, tuple[tuple[int, ...], bytes]] = {
+    "latin": (
+        tuple(sorted(dua.SINGLE_BYTE_LATIN_LANGS)),
+        bytes((ord(c) - 9) & 0xFF for c in "Film") + b"\x00",
+    ),
+    "ru_col8": ((8,), bytes([0x43, 0x5A, 0x60, 0x4F, 0x00])),
+    "el_col20": ((20,), bytes([0x59, 0x70, 0x8C, 0x61, 0x00])),
+    "ja_col10": ((10,), struct.pack(">5H", 0x00B8, 0x00A8, 0x016E, 0x006D, 0x0000)),
+    "zh_tw_col11": ((11,), struct.pack(">5H", 0x00AE, 0x01BA, 0x01AC, 0x006D, 0x0000)),
+    "zh_cn_col12": ((12,), struct.pack(">5H", 0x00AE, 0x01B8, 0x01AB, 0x006B, 0x0000)),
+    "ko_col13": ((13,), struct.pack(">5H", 0x00C0, 0x00EC, 0x014D, 0x0076, 0x0000)),
+}
 
 HOOK_KEY_OFF = 0x4B73A2
 HOOK_RISING_OFF = 0x4B744E
@@ -60,7 +80,8 @@ HOOK_OSD_PTR_OFF = 0x4AF652
 EXPECTED_OSD_PTR = 0x1069D482
 
 PROTECTED_RANGES = (
-    (0x000000, 0x100000, "BootROM/recovery/factory/ADJ"),
+    (0x000000, 0x010000, "BootROM/reset/factory-ID"),
+    (0x030000, 0x100000, "ADJ-calibration/Bootloader-recovery"),
     (0xA00000, 0xAC0000, "Body-CPU/Sub-CPU"),
 )
 
@@ -229,6 +250,16 @@ def build_stage_bytes(
             )
         if not all(b == 0xFF for b in stock_dec[cave_off : cave_off + len(blob)]):
             raise SystemExit("ROM cave slice is not all 0xFF in stock firmware")
+        if cave_off + len(blob) > I18N_CAVE_OFF:
+            raise SystemExit(
+                f"FilmSim blob end {cave_off + len(blob):#x} overlaps i18n cave {I18N_CAVE_OFF:#x}"
+            )
+        orig_en_ptr = struct.unpack_from(">I", stock_dec, STR_ROW_619_OFF + 0 * 4)[0]
+        orig_zh_ptr = struct.unpack_from(">I", stock_dec, STR_ROW_619_OFF + 12 * 4)[0]
+        if orig_en_ptr != EXPECTED_ID619_EN_PTR or orig_zh_ptr != EXPECTED_ID619_ZH_CN_PTR:
+            raise SystemExit(
+                f"Unexpected ID=619 pointers: en={orig_en_ptr:#x} zh_cn={orig_zh_ptr:#x}"
+            )
         orig_ptr = struct.unpack_from(">I", stock_dec, HOOK_OSD_PTR_OFF)[0]
         if orig_ptr != EXPECTED_OSD_PTR:
             raise SystemExit(
@@ -260,6 +291,19 @@ def build_stage_bytes(
 
         dec = bytearray(stock_dec)
         dec[cave_off : cave_off + len(blob)] = blob
+        # Write 20-language "Film"/"FILM" strings into I18N_CAVE_OFF and redirect ID=619 pointers
+        i18n_cur = I18N_CAVE_OFF
+        i18n_ptrs: dict[int, int] = {}
+        for _tag, (cols, raw) in I18N_FILM_STRINGS.items():
+            end_cur = i18n_cur + len(raw)
+            if end_cur > CAVE_END or not all(b == 0xFF for b in stock_dec[i18n_cur:end_cur]):
+                raise SystemExit(f"i18n cave slice [{i18n_cur:#x}, {end_cur:#x}) not empty 0xFF")
+            dec[i18n_cur:end_cur] = raw
+            for col in cols:
+                i18n_ptrs[col] = BASE + i18n_cur
+            i18n_cur = (end_cur + 3) & ~3
+        for col, ptr in i18n_ptrs.items():
+            struct.pack_into(">I", dec, STR_ROW_619_OFF + col * 4, ptr)
         dec[HOOK_KEY_OFF : HOOK_KEY_OFF + 8] = _jump_stub(key_hook)
         dec[HOOK_RISING_OFF : HOOK_RISING_OFF + 8] = _jump_stub(rising_hook)
         dec[HOOK_FALLING_OFF : HOOK_FALLING_OFF + 8] = _jump_stub(falling_hook)
@@ -269,6 +313,7 @@ def build_stage_bytes(
         _fix_main_sum_in_memory(dec)
         out_enc = pfw.transform(bytes(dec))
         whitelist = [
+            (STR_ROW_619_OFF, STR_ROW_619_OFF + STR_ROW_619_LEN),
             (HOOK_KEY_OFF, HOOK_KEY_OFF + 8),
             (HOOK_RISING_OFF, HOOK_RISING_OFF + 8),
             (HOOK_FALLING_OFF, HOOK_FALLING_OFF + 8),
@@ -276,9 +321,11 @@ def build_stage_bytes(
             (HOOK_CCM_OFF, HOOK_CCM_OFF + 8),
             (HOOK_OSD_PTR_OFF, HOOK_OSD_PTR_OFF + 4),
             (cave_off, cave_off + len(blob)),
+            (I18N_CAVE_OFF, i18n_cur),
             (COMP_WORD_OFF, COMP_WORD_OFF + COMP_WORD_LEN),
         ]
         meta["blob_size"] = len(blob)
+        meta["i18n_patched_cols"] = len(i18n_ptrs)
         meta["hooks"] = {
             "key": hex(key_hook),
             "rising": hex(rising_hook),
