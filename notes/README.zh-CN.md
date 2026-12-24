@@ -52,13 +52,16 @@
 - [osd-and-vram.zh-CN.md](osd-and-vram.zh-CN.md)：`osd_draw_string`（`0x1048354A`）/ `24×48` 2-bpp 点阵字库引擎与 FrEmulator HUD PNG 渲染 PoC（`tools/fremu/K5OsdRenderHarness.java`）
 - [ui-assets-and-strings.zh-CN.md](ui-assets-and-strings.zh-CN.md)：UI 精灵两级管线（`955/955` 软件 Zero-RLE + PRIME II 硬件解码 @ `0x40090000`）与 `903×21` 多语言字符串表（`tools/dump_ui_assets.py`）
 - [imaging-and-liveview.zh-CN.md](imaging-and-liveview.zh-CN.md)：`0x10100000` UI 精灵包（`tools/inspect_blob_101.py`）、OpenDML `MJPG` AVI 复用器、Live View / RAW 锚点、`LV_DEBUG_SW` 与 `ENABLE_PHASE_CTL_GUI`
+- [video-mjpeg-and-limits.zh-CN.md](video-mjpeg-and-limits.zh-CN.md)：Phase 3 V1–V2 M-JPEG IJG 量化表缩放（`0x10521328`）、PRIME II 编解码 MMIO（`0x40030000`/`0x40150000`）、`25 分钟`（`0x16E360` ms）与 `4 GiB − 50 MiB`（`0xFCE00000`）上限（`tools/inspect_video_tables.py`）
+- [video-sensor-and-raw.zh-CN.md](video-sensor-and-raw.zh-CN.md)：Phase 3 V3 `C:\MOV%04d.RAW` / `C:\Pch%04d.raw` 转储函数、IMX071 `ESensorMode` / 驱动模式与 `SYSPARAM` LV 曝光开关
+- [video-audio-hdmi-isp.zh-CN.md](video-audio-hdmi-isp.zh-CN.md)：Phase 3 V4–V7 音频控制器（`0x5C009000`）、LCD/HDMI DMA（`0x40040000..0x40040C00`，Clean HDMI 可行性）、`(MovieDigitalFilterParamServer)`、Rack Focus 可行性与 FrEmulator 视频辅助 HUD PoC（`--video-hud`）
 - [telemetry-and-services.zh-CN.md](telemetry-and-services.zh-CN.md)：命名内存池 `0x1062E686`（306 处调用）、全部 64 个 C++ 服务标签、全部 55 个 `(DebugMapper)` 字段与 `ENABLE_SR_EVALUATION`（`C:\SR%04d.bin`）
 - [lens-and-body-ipc.zh-CN.md](lens-and-body-ipc.zh-CN.md)：机身 CPU 真实序言分发表（`0x000EF0B0`、`0x000F0B0C`、`0x000F5FA4`）、`KB541ADJ.CSV`/`TST.CSV`、K 卡口 `LENSEEP.LNS`/`LENSCPU.bin` 与 O-GPS1 升级器
 - [usb-vendor-protocol.zh-CN.md](usb-vendor-protocol.zh-CN.md)：完整 USB `PC VENDOR` 处理函数表、外层 `LMTPClassDriver`/`CUsbDeviceProtocolFactory`/`PtpFileService` 层与 `AUTORUN` 状态管理器（`0x1049319E`）
 - [camera-subsystems.zh-CN.md](camera-subsystems.zh-CN.md)：中央设置库、Flash 分区、`InternalCmdBroker`、USB/`PC VENDOR` 代理、机身 CPU IPC、拍摄/LV/SR 挂钩点
 - [code-exec-and-patching.zh-CN.md](code-exec-and-patching.zh-CN.md)：SD/USB 代码加载面审计、签名审计、ROM 空白区、纯内存 Hook PoC（`--hook-demo`）与符号化 FR80 微汇编器 + 双页交互式 ML OSD 菜单 PoC（`tools/fr80_asm.py`、`--menu-demo`）
 - [camera-logs-and-adj.zh-CN.md](camera-logs-and-adj.zh-CN.md)：`KB541CAM.LOG`、`KB541.ADJ` 与 `KB541CPU.ADJ` 结构与只读解析工具（`tools/parse_cam_log.py`）
-- [k5iis_107_stubs.h](k5iis_107_stubs.h)：由 `tools/gen_stubs.py` 从 `tools/names.tsv`（**544** 个已验证 FR80 符号；三核共 **682** 个）生成的 Magic Lantern 风格 C 桩头文件
+- [k5iis_107_stubs.h](k5iis_107_stubs.h)：由 `tools/gen_stubs.py` 从 `tools/names.tsv`（**565** 个已验证 FR80 符号；三核共 **703** 个）生成的 Magic Lantern 风格 C 桩头文件
 - [sd-file-entrypoints.zh-CN.md](sd-file-entrypoints.zh-CN.md)：全部 SD 卡入口文件（`KBCHG.BIN`、`NOWAIT`、`C:\%08d.bin`/`.jpg`、`WRITE_CF_VNDR`）
 - [debug-script.zh-CN.md](debug-script.zh-CN.md)：工厂脚本的文件名、进入条件、命令表、执行语义
 - `notes/emulate_parse_all.txt`：P-code 模拟验证结果
@@ -71,9 +74,9 @@
 - [autorun.zh-CN.md](autorun.zh-CN.md)、[fremulator_autorun_probe.txt](fremulator_autorun_probe.txt)：经 FrEmulator 验证的全部 25 个 `AUTORUN.541` 关键字、错误码、`0x82` 握手根因与探测输出
 - 工具：
   - 卡文件与模拟：`tools/make_debug_card.py`、`tools/make_sysparam.py`、`tools/make_autorun.py`、`tools/hw_test.py`、`tools/emulate_parse.py`、`tools/emulate_subcpu.py`
-  - 固件与日志：`tools/firmware_setup.py`、`tools/pentax_fw.py`（`extract-body`、`extract-sub`）、`tools/parse_cam_log.py`、`tools/inspect_blob_101.py`
+  - 固件与日志：`tools/firmware_setup.py`、`tools/pentax_fw.py`（`extract-body`、`extract-sub`）、`tools/parse_cam_log.py`、`tools/inspect_blob_101.py`、`tools/inspect_video_tables.py`
   - 分析辅助与桩生成：`tools/port_names.py`、`tools/containing.py`、`tools/dump_decomp.py`、`tools/gen_stubs.py`、`tools/ghidra_scripts/SetupK5MemoryAndNames.java`
-  - FrEmulator 构建与 PoC：`tools/fremu/build.sh`（`--autorun --probe-handshake`、`--hook-demo`、`--osd-demo`、`--body-cpu`、`--boot-probe`）
+  - FrEmulator 构建与 PoC：`tools/fremu/build.sh`（`--autorun --probe-handshake`、`--hook-demo`、`--osd-demo`、`--body-cpu`、`--boot-probe`、`--menu-demo`、`--video-hud`）
 
 原始反编译输出（`notes/dec_*.c`）属于受版权保护固件的派生内容，不提交到仓库，可以用 `tools/dump_decomp.py` 在本地重新生成。
 

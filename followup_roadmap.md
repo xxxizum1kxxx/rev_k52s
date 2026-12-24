@@ -1,10 +1,32 @@
 # PENTAX K-5 IIs 1.07 逆向路线图与完成状态（`followup_roadmap.md`）
 
-> 本文件跟踪 **早期 → 中期 Magic Lantern 成熟度** 各阶段逆向课题的执行状态。Phase 1（除外部样本阻塞的 **P2-6** 外）与 Phase 2（**T1–T6**）**全部已在 `dig` 分支完成并通过静态/仿真器/自动化测试验证**。三核累计已验证符号：**`682` 个**（FR80 **`544`** + 机身控制 CPU **`93`** + FM3 副核 **`45`**）。
+> 本文件跟踪 **早期 → 中期 Magic Lantern 成熟度** 各阶段逆向课题的执行状态。Phase 1（除外部样本阻塞的 **P2-6** 外）、Phase 2（**T1–T6**）与 **Phase 3：视频录制增强（V1–V7）全部已在 `dig` 分支完成并通过静态/仿真器/自动化测试验证**。三核累计已验证符号：**`703` 个**（FR80 **`565`** + 机身控制 CPU **`93`** + FM3 副核 **`45`**）。
 
 ---
 
-## 一、Phase 2 课题完成度总表（T1–T6）
+## 一、Phase 3：视频录制增强完成度总表（V1–V7，已完成）
+
+> **客观硬件边界**：K-5 IIs 基于 **Sony IMX071 16MP CMOS + PRIME II（FR80）硬件 M-JPEG（`MJPG`）编码引擎**（OpenDML AVI 封装），**无硬件 H.264/AVC 编码器**；1080p25 / 720p30 受限于 `ESensorMode`（`0:HBin` / `1:HFul` / `2:9Mix`）与 SDHC 写入吞吐。所有分析与 PoC 均只在本地只读固件 + FrEmulator 内存中运行。
+>
+> **已排除误报**：`0x10796BB0`（`1500`）与 `0x1077695C`（`45000`）属于阶梯查找表而非 25 分钟录影上限；`0x10520000..0x10528000` 为中层编解码服务，底层 `0x400xxxxx` MMIO 驱动位于 `0x1069xxxx`；`0x1062B1E2` 实为 `align16`。
+
+| 编号 | 课题 | 波次 | 状态 | 关键产出与验证 |
+| --- | --- | --- | --- | --- |
+| **V1** | M-JPEG 硬件编码、码率上限与自定义量化表 | Wave 1 | **已完成** | [notes/video-mjpeg-and-limits.zh-CN.md](notes/video-mjpeg-and-limits.zh-CN.md)：还原 `0x10521328` IJG 缩放公式（`Q×100`）、`0x1078E2B8/F8` Luma/Chroma 量化表、`0x1078E436` DHT AC 表、12 项分辨率表 `0x107813EC`、`1920×1088` MCU 对齐尺寸与 PRIME II `0x40030000`/`0x40150000` MMIO |
+| **V2** | 解除 25 分钟限时、4 GB 上限、过热与自动续录 | Wave 1 | **已完成** | [notes/video-mjpeg-and-limits.zh-CN.md](notes/video-mjpeg-and-limits.zh-CN.md)：定位真实 **`0x0016E360` ms（25 min）** 上限（`0x1062C028` / `0x1062C328`）、**`0xFCE00000`（4 GiB − 50 MiB）** 检查函数 `0x10629B06`、`0xDBC00` 暂存缓冲（`0x1062C108`）、`movie_lv_event_log`（`0x10420764`）与 `LIVEVIEW_TEMPERATURE_FREE` |
+| **V3** | LiveView/CMOS 曝光、帧率时序、裁切与 `C:\MOV%04d.RAW` | Wave 2 | **已完成** | [notes/video-sensor-and-raw.zh-CN.md](notes/video-sensor-and-raw.zh-CN.md)：还原 `lv_raw_dump_movie`（`0x10552BDE`，环形缓冲 `obj+0x138C`）与 `lv_raw_dump_pch`（`0x10552AFE`）、`lv_cis_config_lookup/mode_apply`、`ESensorMode`/`[Zoom]` 与 10 项 LV/曝光 `SYSPARAM` 钩子 |
+| **V4** | 音频链路、手动麦克风增益、AGC 与 VU 数据源 | Wave 3 | **已完成** | [notes/video-audio-hdmi-isp.zh-CN.md](notes/video-audio-hdmi-isp.zh-CN.md)：还原 `audio_mgr_ctor`（`0x106217F8`）、Audio RAM `0x5C009000` DMA 描述符、8 个片上寄存器 setter 与 12 处 RMW 清位掩码 |
+| **V5** | LCD / HDMI 显示 DMA 与 Clean HDMI | Wave 3 | **已完成** | [notes/video-audio-hdmi-isp.zh-CN.md](notes/video-audio-hdmi-isp.zh-CN.md)：映射 **127** 个 `0x40040000..0x40040C00` 寄存器，证实机身 LCD `[Y/Cb/Cr/Ab]` 与外接 HDMI DMA 寄存器组物理分离，具备 Clean HDMI 架构可行性 |
+| **V6** | 视频色彩管线、Flat/Log 曲线与实时滤镜 | Wave 3 | **已完成** | [notes/video-audio-hdmi-isp.zh-CN.md](notes/video-audio-hdmi-isp.zh-CN.md)：定位 `(MovieDigitalFilterParamServer)`（`0x106BAB54`、`0x12FC`/`0x430` 缓冲）及 `DISABLE_ALL_NR`/`DIS_ISO_ADJ_GAIN`/`DIS_RGB_ADJ_GAIN` |
+| **V7** | FrEmulator 视频辅助 HUD PoC 与 Rack Focus 评估 | Wave 4 | **已完成** | [tools/fremu/ml_video_hud_poc.s](tools/fremu/ml_video_hud_poc.s)、[tools/fremu/K5VideoHudHarness.java](tools/fremu/K5VideoHudHarness.java)（`tools/fremu/build.sh --video-hud`）：`596 B @ 0x107CD400` 纯内存执行 `1,700,083` 周期渲染 2.35:1 遮幅、Zebra、Focus Peaking、双声道 VU 与原厂字体 HUD（已人工目视核验 PNG） |
+
+**Phase 3 已落地工具与符号更新**：
+- [tools/inspect_video_tables.py](tools/inspect_video_tables.py) + [tests/test_inspect_video_tables.py](tests/test_inspect_video_tables.py)（子命令：`summary`、`resolutions`、`qtables`、`avi-templates`、`audio-regs`、`bitrate-budget`）。
+- [tools/names.tsv](tools/names.tsv) + [tools/gen_stubs.py](tools/gen_stubs.py) → [notes/k5iis_107_stubs.h](notes/k5iis_107_stubs.h)（扩至 **`565`** FR80 符号；三核共 **`703`** 个）。
+
+---
+
+## 二、Phase 2 课题完成度总表（T1–T6，已完成）
 
 | 编号 | 课题 | 状态 | 关键产出与验证 |
 | --- | --- | --- | --- |
@@ -17,7 +39,7 @@
 
 ---
 
-## 二、Phase 1 归档完成度（P0-1..P2-6）
+## 三、Phase 1 归档完成度（P0-1..P2-6）
 
 | 编号 | 课题 | 状态 | 关键产出 |
 | --- | --- | --- | --- |
@@ -30,16 +52,16 @@
 
 ---
 
-## 三、已落地符号表与核心工具
+## 四、已落地符号表与核心工具
 
-- FR80 符号与 C 桩头文件：[tools/names.tsv](tools/names.tsv) → [notes/k5iis_107_stubs.h](notes/k5iis_107_stubs.h)（**`544`** 个已验证符号）。
+- FR80 符号与 C 桩头文件：[tools/names.tsv](tools/names.tsv) → [notes/k5iis_107_stubs.h](notes/k5iis_107_stubs.h)（**`565`** 个已验证符号）。
 - 机身控制 CPU 符号表：[notes/bodycpu-names.tsv](notes/bodycpu-names.tsv)（**`93`** 个符号）。
 - FM3 副核符号表：[notes/subcpu-names.tsv](notes/subcpu-names.tsv)（**`45`** 个符号）。
-- 全套 FrEmulator 验证模式：`tools/fremu/build.sh` 支持 `--sysparam`、`--autorun --probe-handshake`、`--hook-demo`、`--osd-demo`、`--body-cpu`、`--boot-probe`、`--menu-demo`。
+- 全套 FrEmulator 验证模式：`tools/fremu/build.sh` 支持 `--sysparam`、`--autorun --probe-handshake`、`--hook-demo`、`--osd-demo`、`--body-cpu`、`--boot-probe`、`--menu-demo`、`--video-hud`。
 
 ---
 
-## 四、后续开放方向
+## 五、后续开放方向
 
 1. **K-5 1.16 跨代移植（P2-6）**：本地导入 `k5_v116m.zip` 后，执行 `tools/port_names.py` 移植 544 个 FR80 符号。
 2. **PRIME II 硬件编解码器（`0x40090000`）协议逆向**：分析 `0xDF 0xE0` 位流格式以便离线纯软件解码 `955` 张 UI 精灵 PNG。
@@ -48,7 +70,7 @@
 
 ---
 
-## 五、交付与安全规范
+## 六、交付与安全规范
 
 1. **双语同步**：`docs/` 与 `notes/` 下每份文档保持 `*.md` 与 `*.zh-CN.md` 成对更新，顶部互链。
 2. **自动化校验**：每次变动后执行 `.venv/bin/ruff check tools/ tests/`、`python3 tools/gen_stubs.py --verify fw/fwdc218b_dec.bin` 与 `.venv/bin/pytest -v`。

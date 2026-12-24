@@ -41,9 +41,14 @@
 | `DAC_DUMP` / `DAC_STORE_IMG` | `0x1053BEEE` / `0x1053BFA2` | 写出 `C:\%08d.bin`（`0x9600` B）/ `C:\%08d.jpg` |
 | 容器格式字符串 | `0x10794D78/7C/8C` | `"PEF"`、`"DNG"`、`"AVI"`（OpenDML 头模板 `"AVI hdrlINFOISFThydthymnJUNKmovi"` @ `0x107A232C`，FourCC 表 `"strlstrhstrfindxodmldmlhix00ix01moviidx1IDITINFOISFTvidsmjpgMJPGaudshydthymnJUNK"` @ `0x107A25E8`） |
 | `(Movie)` 与 `(AudioService)` | `0x1062B36A` / `0x1063E850` | OpenDML **M-JPEG（`MJPG`）** AVI 复用器（`0x106246E8..0x10624EE6` 见 `720`/`480` 立即数维度）与 `auds` 音轨 |
-| `C:\MOV%04d.RAW` | `0x10552C2A` | `(LiveViewService)` 内的 RAW 视频帧转储锚点 |
+| `C:\MOV%04d.RAW` | `0x10552C2A` | `(LiveViewService)` 内的 RAW 视频帧转储函数（`lv_raw_dump_movie`，`0x10552BDE`）— 见 [video-sensor-and-raw.zh-CN.md](video-sensor-and-raw.zh-CN.md) |
 | `C:\SR%04d.bin` | `0x104FF866` | `0x4000` 字节 SR 评估遥测转储（见 [telemetry-and-services.zh-CN.md](telemetry-and-services.zh-CN.md)） |
 | `SysParam_instance` / `SysParam_get` | `0x104A5A40` / `0x104A5ACE` | 通过 89 项跳转表 `0x10780E6C` 统一分发 |
 | `ISO_NR` / `ISO_ADJ_GAIN` | `0x10780B12` / `0x10780D98` | 控制 ISO 降噪与增益校准的 `SYSPARAM` 键 |
 
 说明：实际快门/光圈/曝光执行指令经由 C 段 FR 机身控制 CPU（`0x1049C11A..0x1049CBAE`，[bodycpu-fr.zh-CN.md](bodycpu-fr.zh-CN.md)）完成；SR/DR/天体追踪执行器环路运行在 FM3 Cortex-M3 副处理器上（[subcpu-arm.zh-CN.md](subcpu-arm.zh-CN.md)）。
+
+Phase 3 视频录制增强深度分析（M-JPEG 量化表与限制、传感器/曝光/`MOV.RAW`、音频/HDMI/ISP 及 FrEmulator 视频辅助 HUD PoC）详见：
+- [video-mjpeg-and-limits.zh-CN.md](video-mjpeg-and-limits.zh-CN.md)（V1–V2）
+- [video-sensor-and-raw.zh-CN.md](video-sensor-and-raw.zh-CN.md)（V3）
+- [video-audio-hdmi-isp.zh-CN.md](video-audio-hdmi-isp.zh-CN.md)（V4–V7）

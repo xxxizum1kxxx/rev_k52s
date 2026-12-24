@@ -53,6 +53,10 @@ CATEGORIES: list[tuple[str, tuple[str, ...]]] = [
         ("release_lap_", "lv_", "sr_", "debug_mapper_", "movie_", "audio_"),
     ),
     (
+        "Video, JPEG Codec & Display DMA",
+        ("jpeg_", "video_", "lcd_dma_"),
+    ),
+    (
         "Board Test, Lens, CSV & Named Pool",
         ("board_test_", "sdram_", "lens_", "csv_", "mem_pool_", "mem_alloc_", "mem_free_"),
     ),

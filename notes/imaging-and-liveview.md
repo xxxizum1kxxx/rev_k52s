@@ -41,9 +41,14 @@ Earlier Ghidra analysis logged 2,363/2,381 decode errors in `0x101xxxxx`. Static
 | `DAC_DUMP` / `DAC_STORE_IMG` | `0x1053BEEE` / `0x1053BFA2` | Writes `C:\%08d.bin` (`0x9600` B) / `C:\%08d.jpg` |
 | Container format strings | `0x10794D78/7C/8C` | `"PEF"`, `"DNG"`, `"AVI"` (OpenDML header templates `"AVI hdrlINFOISFThydthymnJUNKmovi"` @ `0x107A232C`, FourCC block `"strlstrhstrfindxodmldmlhix00ix01moviidx1IDITINFOISFTvidsmjpgMJPGaudshydthymnJUNK"` @ `0x107A25E8`) |
 | `(Movie)` & `(AudioService)` | `0x1062B36A` / `0x1063E850` | OpenDML **M-JPEG (`MJPG`)** AVI muxer (`720`/`480` immediate dims in `0x106246E8..0x10624EE6`) with `auds` PCM track |
-| `C:\MOV%04d.RAW` | `0x10552C2A` | Raw movie frame dump hook inside `(LiveViewService)` |
+| `C:\MOV%04d.RAW` | `0x10552C2A` | Raw movie frame dump hook (`lv_raw_dump_movie`, `0x10552BDE`) inside `(LiveViewService)` — see [video-sensor-and-raw.md](video-sensor-and-raw.md) |
 | `C:\SR%04d.bin` | `0x104FF866` | `0x4000`-byte SR evaluation telemetry dump ([telemetry-and-services.md](telemetry-and-services.md)) |
 | `SysParam_instance` / `SysParam_get` | `0x104A5A40` / `0x104A5ACE` | Central lookup via 89-entry jump table `0x10780E6C` |
 | `ISO_NR` / `ISO_ADJ_GAIN` | `0x10780B12` / `0x10780D98` | `SYSPARAM` keys controlling ISO noise reduction and gain calibration |
 
 Note: actual exposure/aperture/shutter actuation commands are forwarded to the Section C FR Body Control CPU (`0x1049C11A..0x1049CBAE`, [bodycpu-fr.md](bodycpu-fr.md)), while SR/DR/Astrotracer actuator loops run on the FM3 Cortex-M3 Sub-CPU ([subcpu-arm.md](subcpu-arm.md)).
+
+For Phase 3 deep video-recording analysis (M-JPEG Q-tables & limits, sensor/exposure/`MOV.RAW`, audio/HDMI/ISP, and the FrEmulator Video Assist HUD PoC), see:
+- [video-mjpeg-and-limits.md](video-mjpeg-and-limits.md) (V1–V2)
+- [video-sensor-and-raw.md](video-sensor-and-raw.md) (V3)
+- [video-audio-hdmi-isp.md](video-audio-hdmi-isp.md) (V4–V7)

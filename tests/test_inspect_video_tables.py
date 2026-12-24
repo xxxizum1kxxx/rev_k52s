@@ -1,0 +1,116 @@
+"""Unit tests for tools/inspect_video_tables.py (synthetic fixtures + gated FW checks)."""
+from __future__ import annotations
+
+import pathlib
+import struct
+import subprocess
+
+import inspect_video_tables as ivt
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+FW_PATH = ROOT / "fw" / "fwdc218b_dec.bin"
+FREMU_DIR = ROOT / "tools" / "nikon-firmware-tools"
+
+
+def test_parse_resolutions_synthetic():
+    buf = bytearray(0x200)
+    struct.pack_into(">HH", buf, 0x10, 640, 480)
+    struct.pack_into(">HH", buf, 0x14, 1280, 720)
+    struct.pack_into(">HH", buf, 0x18, 1920, 1080)
+    struct.pack_into(">HH", buf, 0x40, 1920, 1080)
+    struct.pack_into(">HH", buf, 0x44, 1920, 1088)
+    struct.pack_into(">HH", buf, 0x48, 640, 480)
+    res = ivt.parse_resolutions(bytes(buf), table_va=0x10, count=3, enc_va=0x40, base=0)
+    assert res["count"] == 3
+    assert (res["entries"][2]["width"], res["entries"][2]["height"]) == (1920, 1080)
+    assert res["encoder_dims"][1]["height"] == 1088
+
+
+def test_scale_qtable_matches_ijg_formula():
+    base = [16, 11, 10, 255] + [50] * 60
+    assert ivt.scale_qtable(base, 5000)[:4] == [16, 11, 10, 255]
+    assert ivt.scale_qtable(base, 9000)[:4] == [3, 2, 2, 51]
+    assert ivt.scale_qtable(base, 10000)[:4] == [1, 1, 1, 1]
+
+
+def test_parse_qtables_synthetic():
+    buf = bytearray(0x300)
+    buf[0x10 : 0x10 + 64] = bytes([16] * 64)
+    buf[0x60 : 0x60 + 64] = bytes([17] * 64)
+    buf[0xC0 : 0xC0 + ivt.DHT_AC_LEN] = bytes(range(ivt.DHT_AC_LEN))
+    q = ivt.parse_qtables(bytes(buf), luma_va=0x10, chroma_va=0x60, dht_va=0xC0, base=0)
+    assert q["luma_dc"] == 16
+    assert q["chroma_dc"] == 17
+    assert q["dht_ac_len"] == ivt.DHT_AC_LEN
+
+
+def test_parse_avi_templates_synthetic():
+    buf = bytearray(0x200)
+    hdr = b"AVI hdrlINFO"
+    fcc = b"00dc01wbRIFFAVI AVIXodmldmlhindxMJPGmjpgauds"
+    buf[0x10 : 0x10 + len(hdr)] = hdr
+    buf[0x60 : 0x60 + len(fcc)] = fcc
+    avi = ivt.parse_avi_templates(bytes(buf), hdr_va=0x10, fourcc_va=0x60, base=0)
+    assert avi["has_opendml"] is True
+    assert avi["has_mjpg"] is True
+    assert avi["has_audio"] is True
+    assert avi["limit_minutes"] == 25
+
+
+def test_parse_audio_regs_synthetic():
+    buf = bytearray(0x40)
+    # LDI:32 #0xFFFFEFFE, R12 (9F 8C FF FF EF FE)
+    buf[0x10:0x16] = b"\x9f\x8c\xff\xff\xef\xfe"
+    aud = ivt.parse_audio_regs(bytes(buf), scan_start_va=0x00, scan_end_va=0x30, base=0)
+    assert aud["audio_ram_va"] == "0x5C009000"
+    assert len(aud["bit_clear_masks"]) == 1
+    assert aud["bit_clear_masks"][0]["mask"] == "0xFFFFEFFE"
+
+
+def test_estimate_bitrate_budget():
+    budget = ivt.estimate_bitrate_budget()
+    modes = {m["mode"]: m for m in budget["modes"]}
+    assert modes["1080p25"]["max_frames_25min"] == 37500
+    assert modes["720p30"]["max_frames_25min"] == 45454
+    assert modes["1080p25"]["limiting_factor"] in ("4GiB", "25min")
+
+
+def test_real_firmware_video_tables_gated():
+    if not FW_PATH.exists():
+        return
+    fw = FW_PATH.read_bytes()
+    res = ivt.parse_resolutions(fw)
+    assert res["count"] == 12
+    assert (res["entries"][3]["width"], res["entries"][3]["height"]) == (1920, 1080)
+    assert res["encoder_dims"][1] == {"index": 1, "width": 1920, "height": 1088}
+
+    q = ivt.parse_qtables(fw)
+    assert q["luma"][:8] == [16, 11, 10, 16, 24, 40, 51, 61]
+    assert q["chroma"][:4] == [17, 18, 24, 47]
+    assert q["dht_ac_len"] == 0xA2
+
+    avi = ivt.parse_avi_templates(fw)
+    assert avi["has_opendml"] is True
+    assert avi["has_mjpg"] is True
+    assert avi["has_audio"] is True
+
+    aud = ivt.parse_audio_regs(fw)
+    assert len(aud["helpers"]) == 8
+    assert len(aud["bit_clear_masks"]) >= 10
+
+
+def test_video_hud_fremu_poc_gated(tmp_path: pathlib.Path):
+    if not (FW_PATH.exists() and FREMU_DIR.is_dir()):
+        return
+    out_dir = tmp_path / "video_hud"
+    proc = subprocess.run(
+        [str(ROOT / "tools" / "fremu" / "build.sh"), "--video-hud", "--out-dir", str(out_dir)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "PASS:" in proc.stdout
+    png = out_dir / "ml_video_hud.png"
+    assert png.exists() and png.stat().st_size > 4000
