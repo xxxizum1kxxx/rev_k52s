@@ -1,0 +1,390 @@
+"""Unified modular firmware packager and safe SD-card writer for PENTAX K-5 IIs (1.07).
+
+Architecture:
+  - Module `bugfix` is ALWAYS enabled on every custom build (all 20 verified stock bugfixes:
+    15 FR80 + 5 FM3 Sub-CPU AstroTracer/O-GPS1 fixes). It cannot be disabled.
+  - Optional feature modules (`filmsim`, `video`) are enabled explicitly via `--enable <module>`.
+  - Five experimental non-bugfix surgical tweaks remain opt-in CLI flags (default all OFF); when
+    `--enable video` is active, redundant video micro-tweaks (`--clean-hdmi`, `--no-25min`,
+    `--unlock-1080p30`, `--enable-422`) are automatically subsumed and deduplicated.
+  - Unmodified stock 1.07 rollback images are exported via the dedicated `stock` subcommand.
+
+Safety invariants:
+  - Strictly read-only against fw/fwdc218b.bin and fw/fwdc218b_dec.bin (SHA-256 checked before/after).
+  - Refuses to write inside fw/ or overwrite any git-tracked file.
+  - Enforces 0 byte diffs in BootROM/recovery, Body-CPU Section C, FM3 vectors, and FM3 self-flasher.
+  - Verifies pairwise disjointness of all enabled modules/tweaks, plus 0 diffs in disabled optional
+    module regions (`filmsim`, `video`) whenever not enabled.
+  - Runs live FrEmulator and Unicorn Cortex-M3 verification on the patched binary before output.
+
+Usage:
+  python3 mods/build_fw.py modules
+  python3 mods/build_fw.py build --out PATH [--enable filmsim] [--enable video] [tweak flags...]
+  python3 mods/build_fw.py write-sd --sd-root DIR [--enable filmsim] [--enable video] [tweak flags...]
+  python3 mods/build_fw.py stock (--out PATH | --sd-root DIR)
+"""
+from __future__ import annotations
+
+import argparse
+import pathlib
+import sys
+import tempfile
+from collections.abc import Sequence
+from typing import Any
+
+_REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+for _p in (str(_REPO_ROOT), str(_REPO_ROOT / "tools")):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import pentax_fw as pfw
+
+from mods.bugfix import apply_bugfix_module, verify_bugfix_emulators
+from mods.common import (
+    COMP_WORD_LEN,
+    COMP_WORD_OFF,
+    SD_FW_NAME,
+    SUB_BASE_OFF,
+    SUB_COMP_WORD_LEN,
+    SUB_COMP_WORD_OFF,
+    SUB_END_OFF,
+    PatchArtifact,
+    check_safe_output_path,
+    fix_section_sum_in_memory,
+    sha256_hex,
+    verify_container_checksum,
+    verify_disjoint_artifacts,
+    verify_stock_files,
+    verify_whitelist_and_protected,
+)
+from mods.filmsim import (
+    FILMSIM_PROTECTED_WHEN_DISABLED,
+    apply_filmsim_module,
+    list_film_profiles,
+    verify_filmsim_emulator,
+)
+from mods.tweaks import TWEAK_INFO, VIDEO_SUBSUMED_TWEAKS, apply_tweaks
+from mods.video import (
+    VIDEO_PROTECTED_WHEN_DISABLED,
+    apply_video_module,
+    list_video_modes,
+    verify_video_emulator,
+)
+
+MANDATORY_MODULES: tuple[str, ...] = ("bugfix",)
+OPTIONAL_MODULES: tuple[str, ...] = ("filmsim", "video")
+KNOWN_MODULES: tuple[str, ...] = (*MANDATORY_MODULES, *OPTIONAL_MODULES)
+
+
+def normalize_enabled_modules(enable_modules: Sequence[str] = ()) -> tuple[str, ...]:
+    """Validate requested module names and always include mandatory `bugfix` first."""
+    ordered: list[str] = ["bugfix"]
+    for raw in enable_modules:
+        for item in raw.split(","):
+            mod = item.strip().lower()
+            if not mod:
+                continue
+            if mod not in KNOWN_MODULES:
+                raise SystemExit(
+                    f"Unknown module {mod!r}; known modules: {', '.join(KNOWN_MODULES)}"
+                )
+            if mod not in ordered:
+                ordered.append(mod)
+    return tuple(ordered)
+
+
+def build_stock_firmware() -> dict[str, Any]:
+    """Return verified, unmodified stock 1.07 container bytes (0 byte diffs) for rollback."""
+    stock_enc, stock_dec = verify_stock_files()
+    rt_dec = pfw.transform(stock_enc)
+    diffs = verify_whitelist_and_protected(
+        label="stock",
+        stock_dec=stock_dec,
+        patched_dec=rt_dec,
+        whitelist=(),
+        extra_protected=(*FILMSIM_PROTECTED_WHEN_DISABLED, *VIDEO_PROTECTED_WHEN_DISABLED),
+    )
+    if diffs:
+        raise SystemExit(f"SAFETY GATE FAILED (stock): expected 0 diffs, got {len(diffs)}")
+    verify_container_checksum(stock_enc)
+    verify_stock_files()
+    return {
+        "mode": "stock",
+        "modules": (),
+        "tweaks": (),
+        "applied_patches": [],
+        "diff_bytes": 0,
+        "sha256": sha256_hex(stock_enc),
+        "checksum_ok": True,
+        "bytes": stock_enc,
+    }
+
+
+def build_firmware(
+    *,
+    enable_modules: Sequence[str] = (),
+    true_raw: bool = False,
+    clean_hdmi: bool = False,
+    no_25min: bool = False,
+    unlock_1080p30: bool = False,
+    enable_422: bool = False,
+    skip_emu: bool = False,
+) -> dict[str, Any]:
+    """Build modular K-5 IIs 1.07 firmware (`bugfix` always active + optional modules/tweaks)."""
+    modules = normalize_enabled_modules(enable_modules)
+    _stock_enc, stock_dec = verify_stock_files()
+    dec = bytearray(stock_dec)
+
+    artifacts: list[PatchArtifact] = [apply_bugfix_module(dec, stock_dec)]
+    extra_protected: list[tuple[int, int, str]] = []
+
+    if "filmsim" in modules:
+        artifacts.append(apply_filmsim_module(dec, stock_dec))
+    else:
+        extra_protected.extend(FILMSIM_PROTECTED_WHEN_DISABLED)
+
+    subsumed_tweaks: list[str] = []
+    if "video" in modules:
+        artifacts.append(apply_video_module(dec, stock_dec))
+        raw_tweak_flags = {
+            "clean_hdmi": clean_hdmi,
+            "no_25min": no_25min,
+            "unlock_1080p30": unlock_1080p30,
+            "enable_422": enable_422,
+        }
+        for key in VIDEO_SUBSUMED_TWEAKS:
+            if raw_tweak_flags.get(key):
+                subsumed_tweaks.append(key)
+        clean_hdmi = False
+        no_25min = False
+        unlock_1080p30 = False
+        enable_422 = False
+    else:
+        extra_protected.extend(VIDEO_PROTECTED_WHEN_DISABLED)
+
+    tweak_artifacts = apply_tweaks(
+        dec,
+        true_raw=true_raw,
+        clean_hdmi=clean_hdmi,
+        no_25min=no_25min,
+        unlock_1080p30=unlock_1080p30,
+        enable_422=enable_422,
+    )
+    artifacts.extend(tweak_artifacts)
+
+    # Prove zero overlapping byte offsets across all active modules and tweaks
+    verify_disjoint_artifacts(artifacts)
+
+    whitelist: list[tuple[int, int]] = [(COMP_WORD_OFF, COMP_WORD_OFF + COMP_WORD_LEN)]
+    applied_patches: list[str] = []
+    touches_sub = False
+    module_meta: dict[str, Any] = {}
+
+    for art in artifacts:
+        whitelist.extend(art.ranges)
+        applied_patches.extend(art.notes)
+        touches_sub = touches_sub or art.touches_sub
+        if art.meta:
+            module_meta[art.name] = art.meta
+    for key in subsumed_tweaks:
+        applied_patches.append(
+            f"Note: {TWEAK_INFO[key][0]} deduplicated (already built into `video` module)"
+        )
+
+    if touches_sub:
+        whitelist.append((SUB_COMP_WORD_OFF, SUB_COMP_WORD_OFF + SUB_COMP_WORD_LEN))
+        fix_section_sum_in_memory(dec, "sub")
+    fix_section_sum_in_memory(dec, "main")
+
+    label = "+".join(modules)
+    if not skip_emu:
+        with tempfile.TemporaryDirectory(prefix="k5iis_mod_verify_") as td:
+            td_path = pathlib.Path(td)
+            patched_fr80 = td_path / "patched_fr80_dec.bin"
+            patched_sub = td_path / "patched_subcpu.bin"
+            patched_fr80.write_bytes(bytes(dec[:0xA00000]))
+            patched_sub.write_bytes(bytes(dec[SUB_BASE_OFF:SUB_END_OFF]))
+            verify_bugfix_emulators(patched_fr80, patched_sub, true_raw=true_raw)
+            if "filmsim" in modules:
+                verify_filmsim_emulator(patched_fr80)
+            if "video" in modules:
+                verify_video_emulator(patched_fr80)
+
+    out_enc = pfw.transform(bytes(dec))
+    rt_dec = pfw.transform(out_enc)
+    diffs = verify_whitelist_and_protected(
+        label=label,
+        stock_dec=stock_dec,
+        patched_dec=rt_dec,
+        whitelist=whitelist,
+        extra_protected=extra_protected,
+    )
+    verify_container_checksum(out_enc)
+    verify_stock_files()
+
+    active_tweaks = tuple(art.name.removeprefix("tweak:") for art in tweak_artifacts)
+    return {
+        "mode": "modular",
+        "modules": modules,
+        "tweaks": active_tweaks,
+        "subsumed_tweaks": tuple(subsumed_tweaks),
+        "module_meta": module_meta,
+        "applied_patches": applied_patches,
+        "diff_bytes": len(diffs),
+        "sha256": sha256_hex(out_enc),
+        "checksum_ok": True,
+        "bytes": out_enc,
+    }
+
+
+def write_to_sd_root(sd_root: pathlib.Path, res: dict[str, Any]) -> pathlib.Path:
+    """Safely write FWDC218B.BIN to SD root, remove macOS sidecar, and verify full read-back."""
+    if not sd_root.is_dir():
+        raise SystemExit(f"SD card root not found: {sd_root}")
+    target = check_safe_output_path(sd_root / SD_FW_NAME)
+    target.write_bytes(res["bytes"])
+    sidecar = sd_root / f"._{SD_FW_NAME}"
+    if sidecar.exists() or sidecar.is_symlink():
+        sidecar.unlink()
+    readback = target.read_bytes()
+    rb_sha = sha256_hex(readback)
+    if rb_sha != res["sha256"]:
+        raise SystemExit(
+            f"SD READ-BACK SHA-256 MISMATCH: wrote {res['sha256']}, read {rb_sha}"
+        )
+    verify_container_checksum(readback)
+    return target
+
+
+def _cmd_modules(_args: argparse.Namespace) -> None:
+    print("Firmware Modules:")
+    print("  bugfix   [ALWAYS ON]  20 verified stock fixes (15 FR80 + 5 FM3 AstroTracer/O-GPS1)")
+    print("  filmsim  [OPTIONAL]   12-slot, 20-language Virtual Film Magazine (--enable filmsim)")
+    print(
+        "  video    [OPTIONAL]   3-axis exposure lock, 4 cinema modes, YUV 4:2:2 & 2 MiB SD buffer "
+        "(--enable video)"
+    )
+    print("\nVirtual Film Magazine Profiles (when `filmsim` is enabled):")
+    print("  00  NATIVE            STOCK        (stock Pentax carrier slot untouched)")
+    for p in list_film_profiles():
+        print(f"  {p['id']:02d}  {p['name']:<16}  {p['group']:<11}  r_style={p['r_style']}")
+    print("\nHigh-IQ Video Modes (when `video` is enabled; Movie 2/2 Page inside Screen 0x0117):")
+    for m in list_video_modes():
+        print(
+            f"  {m['id']:02d}  {m['name']:<28}  {m['output']:<42}  "
+            f"~{m['target_mbps']:.1f} Mbps"
+        )
+    print(
+        "\nExperimental Opt-In CLI Tweaks "
+        "(default all OFF; video tweaks auto-subsumed by `--enable video`):"
+    )
+    for flag, desc in TWEAK_INFO.values():
+        print(f"  {flag:<18}  {desc}")
+
+
+def _add_build_flags(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "-e",
+        "--enable",
+        action="append",
+        default=[],
+        metavar="MODULE",
+        help="Enable optional module(s), e.g. --enable filmsim (`bugfix` is always enabled)",
+    )
+    p.add_argument("--skip-emu", action="store_true", help="Skip live FrEmulator/Unicorn gates")
+    for attr_key, (flag, desc) in TWEAK_INFO.items():
+        p.add_argument(flag, dest=attr_key, action="store_true", help=f"Experimental: {desc}")
+
+
+def _opts_from_args(args: argparse.Namespace) -> dict[str, Any]:
+    return {
+        "enable_modules": args.enable,
+        "skip_emu": args.skip_emu,
+        "true_raw": args.true_raw,
+        "clean_hdmi": args.clean_hdmi,
+        "no_25min": args.no_25min,
+        "unlock_1080p30": args.unlock_1080p30,
+        "enable_422": args.enable_422,
+    }
+
+
+def _format_label(res: dict[str, Any]) -> str:
+    if res["mode"] == "stock":
+        return "stock"
+    label = "+".join(res["modules"])
+    if res["tweaks"]:
+        label += " [" + ",".join(res["tweaks"]) + "]"
+    return label
+
+
+def _cmd_build(args: argparse.Namespace) -> None:
+    out_path = check_safe_output_path(pathlib.Path(args.out))
+    res = build_firmware(**_opts_from_args(args))
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(res["bytes"])
+    print(
+        f"BUILT {_format_label(res)} -> {out_path} ({len(res['bytes'])} B, "
+        f"diff={res['diff_bytes']} B, sha256={res['sha256']})"
+    )
+
+
+def _cmd_write_sd(args: argparse.Namespace) -> None:
+    res = build_firmware(**_opts_from_args(args))
+    target = write_to_sd_root(pathlib.Path(args.sd_root), res)
+    print(
+        f"WROTE SD {_format_label(res)} -> {target} ({len(res['bytes'])} B, "
+        f"diff={res['diff_bytes']} B, sha256={res['sha256']}, readback=OK)"
+    )
+
+
+def _cmd_stock(args: argparse.Namespace) -> None:
+    res = build_stock_firmware()
+    if args.out is not None:
+        out_path = check_safe_output_path(pathlib.Path(args.out))
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(res["bytes"])
+        print(
+            f"STAGED stock 1.07 -> {out_path} ({len(res['bytes'])} B, "
+            f"diff=0 B, sha256={res['sha256']})"
+        )
+    else:
+        target = write_to_sd_root(pathlib.Path(args.sd_root), res)
+        print(
+            f"WROTE SD stock 1.07 -> {target} ({len(res['bytes'])} B, "
+            f"diff=0 B, sha256={res['sha256']}, readback=OK)"
+        )
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p_mod = sub.add_parser("modules", help="List available modules, film profiles, and tweaks")
+    p_mod.set_defaults(func=_cmd_modules)
+
+    p_build = sub.add_parser("build", help="Build modular custom firmware container")
+    _add_build_flags(p_build)
+    p_build.add_argument("--out", required=True, help="Output firmware path (outside fw/)")
+    p_build.set_defaults(func=_cmd_build)
+
+    p_sd = sub.add_parser("write-sd", help="Build and write verified FWDC218B.BIN to SD card")
+    _add_build_flags(p_sd)
+    p_sd.add_argument("--sd-root", required=True, help="Mounted SD card root directory")
+    p_sd.set_defaults(func=_cmd_write_sd)
+
+    p_stock = sub.add_parser("stock", help="Export unmodified stock 1.07 FWDC218B.BIN for rollback")
+    grp = p_stock.add_mutually_exclusive_group(required=True)
+    grp.add_argument("--out", help="Output path for unmodified stock 1.07 container")
+    grp.add_argument("--sd-root", help="Mounted SD card root directory")
+    p_stock.set_defaults(func=_cmd_stock)
+
+    args = parser.parse_args(argv)
+    args.func(args)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -2,7 +2,7 @@ English | [简体中文](board-test-and-mmio.zh-CN.md)
 
 # `BOARD TEST` (10–38) Hardware Map & Complete μITRON 4.0 Service Table
 
-> Provenance: static disassembly and `LDI:32` / SRAM-pool cross-reference analysis of `fw/fwdc218b_dec.bin`. Not tested on physical hardware (except the `36 : FLASH INIT` safety warning already documented in `docs/debug-mode-guide.md`).
+> Provenance: static disassembly and `LDI:32` / SRAM-pool cross-reference analysis of `fw/fwdc218b_dec.bin`. Not tested on physical hardware (except the `36 : FLASH INIT` safety warning already documented in [../docs/re/debug-mode-guide.md](../docs/re/debug-mode-guide.md)).
 
 ## 1. `BOARD TEST` Command Suite (`10–38`, `0x105D23F8..0x105D3D00`)
 

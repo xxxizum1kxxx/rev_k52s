@@ -103,7 +103,7 @@ PRIME2_HUFF_CODES_EXPECTED = [
 PRIME2_HUFF_LENS_EXPECTED = [5, 3, 3, 2, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 12]
 
 # Complete consolidated 3-CPU stock firmware bug audit catalog (47 items).
-# Closure tally: 20 FIXED (s3:10, s4:5, s5:5), 21 WONTFIX, 1 FALSE_POSITIVE, 5 INFO.
+# Closure tally: 20 FIXED in mods/bugfix (15 FR80 + 5 FM3), 21 WONTFIX, 1 FALSE_POSITIVE, 5 INFO.
 CONFIRMED_BUGS: list[dict[str, str]] = [
     {
         "id": "S1-B1",
@@ -112,7 +112,7 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "va": "0x106AEAC0 (0x106AEAEA)",
         "summary": "Signed off-by-one reg<=0x100 in cis_spi_write_reg overflows into spi_dev.hw_ptr (+0x410)",
         "status": "FIXED",
-        "fix_stage": "s3-filmsim-bugfix",
+        "fix_stage": "bugfix:fr80-inplace",
         "reason": "1 B in-place fix at 0x6AEAEA: ED -> E5 (BGT -> BNC unsigned >= 0x100).",
     },
     {
@@ -124,7 +124,7 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
             "Signed off-by-one reg<=0x100 in cis_spi_write_range overflows into spi_dev.hw_ptr (+0x410)"
         ),
         "status": "FIXED",
-        "fix_stage": "s3-filmsim-bugfix",
+        "fix_stage": "bugfix:fr80-inplace",
         "reason": "2 B in-place fix at 0x6AEB80 & 0x6AEB8C: EC -> E4 (BLE -> BC unsigned < 0x100).",
     },
     {
@@ -134,7 +134,7 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "va": "0x106ADB88 / 0x106ADB9C",
         "summary": "Same signed off-by-one reg<=0x100 in set_staged_reg / get_committed_reg",
         "status": "FIXED",
-        "fix_stage": "s3-filmsim-bugfix",
+        "fix_stage": "bugfix:fr80-inplace",
         "reason": "2 B in-place fix at 0x6ADB88 & 0x6ADB9C: ED -> E5 (BGT -> BNC unsigned >= 0x100).",
     },
     {
@@ -144,7 +144,7 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "va": "0x106AE420/37 & 0x106AE46A/81",
         "summary": "Bitmask typo 0xF1/0xFFFFFF0E instead of 0xF8/0xFFFFFF07 (uncalled in stock fw)",
         "status": "FIXED",
-        "fix_stage": "s3-filmsim-bugfix",
+        "fix_stage": "bugfix:fr80-inplace",
         "reason": "4 B in-place fix: cf1c -> cf8c and 0e -> 07 across setters A and B.",
     },
     {
@@ -154,7 +154,7 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "va": "0x10698744 (0x698747)",
         "summary": "CCisDriver mode 0x14 copy-paste loads SVR (+0x4E0) into SHR (+0x0C / reg 0x06..0x07)",
         "status": "FIXED",
-        "fix_stage": "s3-filmsim-bugfix",
+        "fix_stage": "bugfix:fr80-inplace",
         "reason": "1 B in-place fix at 0x698747: E0 -> E2 (+0x4E2 SHR).",
     },
     {
@@ -181,7 +181,7 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
             "Missing else in set_reg_44_df_e4 overwrites 0x4E branch (DF=0xE8,E4=0x02) with (0xE0,0x20)"
         ),
         "status": "FIXED",
-        "fix_stage": "s3-filmsim-bugfix",
+        "fix_stage": "bugfix:fr80-inplace",
         "reason": "2 B in-place fix at 0x6AE6B4: 8b94 -> e019 (BRA shared tail 0x106AE6E8).",
     },
     {
@@ -248,7 +248,7 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "va": "0x1050FB78",
         "summary": "SET_STILL_CLAMP_LEVEL compares unsigned LDUH against 0x3E8 using signed BLE",
         "status": "FIXED",
-        "fix_stage": "s3-filmsim-bugfix",
+        "fix_stage": "bugfix:fr80-inplace",
         "reason": "1 B in-place fix at 0x50FB78: EC -> EE (BLE -> BLS unsigned <= 1000).",
     },
     {
@@ -281,7 +281,7 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "va": "0x1069E314 (0x1069E31C)",
         "summary": "Copy-paste bitmask (AND #0x40; SUBN #0x80) on 0x40040800 always returns 0",
         "status": "FIXED",
-        "fix_stage": "s3-filmsim-bugfix",
+        "fix_stage": "bugfix:fr80-inplace",
         "reason": "1 B in-place fix at 0x69E31C: C4 -> C8 (AND #0x80 matching SUBN #0x80).",
     },
     {
@@ -291,7 +291,7 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "va": "0x107C5552",
         "summary": "TimingMgr Row 3 (48.00 fps) copy-pasted V_lines=2176 (0x0880) instead of 1088 (0x0440)",
         "status": "FIXED",
-        "fix_stage": "s3-filmsim-bugfix",
+        "fix_stage": "bugfix:fr80-inplace",
         "reason": "2 B in-place fix at 0x7C5552: 0880 -> 0440.",
     },
     {
@@ -340,7 +340,7 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "va": "0x018AC (0x018B2)",
         "summary": "GPS cmd=0x06 checks seq == 12 instead of <= 12 -> up to +3315B RAM overflow toward MSP",
         "status": "FIXED",
-        "fix_stage": "s4-filmsim-astro",
+        "fix_stage": "bugfix:fm3-astro",
         "reason": "12 B in-place unsigned cmp r3, #12; bhi #0x190c bounds guard at FM3 0x018B2.",
     },
     {
@@ -352,7 +352,7 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
             "AstroTracer uses solar-day rate 2pi/86400 instead of sidereal 2pi/86164.0905 (-0.273% drift)"
         ),
         "status": "FIXED",
-        "fix_stage": "s4-filmsim-astro",
+        "fix_stage": "bugfix:fm3-astro",
         "reason": "2 B in-place constant fix at FM3 0x0AC64: 5a82 -> 40ed (0x3898ED40).",
     },
     {
@@ -362,7 +362,7 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "va": "0x03EBA / 0x04014",
         "summary": "AstroTracer 2.5 MHz signed int32 tick overflows negative at 858.99s (~14.3 min)",
         "status": "FIXED",
-        "fix_stage": "s4-filmsim-astro",
+        "fix_stage": "bugfix:fm3-astro",
         "reason": "Unsigned udiv with carry saturation inside FM3 cave 0x016200 (safe to 1,717.98 s).",
     },
     {
@@ -372,7 +372,7 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "va": "0x03EAC / 0x0400A",
         "summary": "AstroTracer 2-second initial dead-zone + 1.5s lag + 1 Hz stair-step zero-order hold",
         "status": "FIXED",
-        "fix_stage": "s4-filmsim-astro",
+        "fix_stage": "bugfix:fm3-astro",
         "reason": "Sub-millisecond Q8 (32/125) linear interpolator in FM3 cave 0x016200 for both hooks.",
     },
     {
@@ -382,7 +382,7 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "va": "0x04114 (0x04116)",
         "summary": "AstroTracer test generator writes 301 entries (0x12D) into 300-entry buffer 0x1FFFF300",
         "status": "FIXED",
-        "fix_stage": "s4-filmsim-astro",
+        "fix_stage": "bugfix:fm3-astro",
         "reason": "1 B in-place fix at FM3 0x04116: 2d -> 2c (300 entries).",
     },
     {
@@ -431,7 +431,7 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "va": "0x104C6EE2 / 0x104C6EF2",
         "summary": "Off-by-one BLS (<=) instead of BC (<) in 1x-stride DPC interpolator 0x104C6EB6",
         "status": "FIXED",
-        "fix_stage": "s3-filmsim-bugfix",
+        "fix_stage": "bugfix:fr80-inplace",
         "reason": "2 B in-place fix at 0x4C6EE2 & 0x4C6EF2: EE -> E4 (BLS -> BC unsigned <).",
     },
     {
@@ -480,7 +480,7 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
             "no upper clamp, channel-0-only scaling"
         ),
         "status": "FIXED",
-        "fix_stage": "s5-filmsim-final",
+        "fix_stage": "bugfix:fr80-cave",
         "reason": (
             "NOP cooling clamp (0x52FDA4) + ROM cave 0x107D2000 honoring sysparam 0x34/+0x12E "
             "or exact 10/7, always storing K_q12 rounded & clamped [1, 65535], and 4-ch scaling."
@@ -493,7 +493,7 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "va": "0x10530470..0x10530556",
         "summary": "Slice Bulb applies two truncating ASR #12 shifts (+-1 LSB bias) with >=0 clamp",
         "status": "FIXED",
-        "fix_stage": "s5-filmsim-final",
+        "fix_stage": "bugfix:fr80-cave",
         "reason": (
             "ROM cave 0x107D2000 adds +0x800 half-LSB rounding before every ASR #12 across "
             "all 4 channels and retains >=0 floor to prevent unsigned BLS 12/14-bit wrap to white."
@@ -529,7 +529,7 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "va": "0x105526B2..0x105526B4",
         "summary": "param 0x111 == 0 (24p) uses LV 0x01 with 3:2 geometry/letterbox instead of 16:9",
         "status": "FIXED",
-        "fix_stage": "s5-filmsim-final",
+        "fix_stage": "bugfix:fr80-cave",
         "reason": (
             "Kept LV 0x01 -> CIS 0x09 (sole 24.00 fps sensor timing) while updating LV_MODE_JTBL[0], "
             "aspect table[0], and 4 framing/letterbox hooks (0x10551E1C/AF24/AFE4/5278) to 16:9."
@@ -542,7 +542,7 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "va": "0x1035488E..0x1035489E",
         "summary": "Remaining-time estimator collapses 0x111 to == 2 ? 30 : 25 fps",
         "status": "FIXED",
-        "fix_stage": "s5-filmsim-final",
+        "fix_stage": "bugfix:fr80-cave",
         "reason": "ROM cave hook @ 0x1035488E maps 0->2400, 1->2500, 2->3000 while keeping R10-1 delay slot.",
     },
     {
@@ -565,7 +565,7 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "fix_stage": "",
         "reason": (
             "8 MiB extra SDRAM reservation is benign; switching to 4:2:2 is an optional IQ "
-            "enhancement (--enable-422 / build_iq_video_fw.py), not a stock bugfix."
+            "enhancement (mods/build_fw.py --enable-422), not a stock bugfix."
         ),
     },
     {
@@ -577,7 +577,7 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
             "V-Shading threshold (sv8 > 0x40) omits -8 (-1 EV) shift for Highlight Correction (R8+0x52)"
         ),
         "status": "FIXED",
-        "fix_stage": "s5-filmsim-final",
+        "fix_stage": "bugfix:fr80-cave",
         "reason": (
             "ROM cave hook @ 0x1050F906 refreshes hl_corr_eval (0x1050F9AE) idempotently so R8+0x52 "
             "is never stale, then subtracts 8 before comparing against 0x40."

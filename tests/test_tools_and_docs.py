@@ -92,14 +92,22 @@ def test_port_names_matches_shifted_functions_and_cross_checks_pointers(tmp_path
     assert rows[1][:3] == [f"{port_names.BASE + 0x200 + shift:08x}", "fn_b", "10000200"]
 
 
-def test_all_markdown_relative_links_exist():
+def test_all_markdown_relative_links_and_bilingual_pairs_exist():
     md_files = [
         *ROOT.glob("README*.md"),
-        *([ROOT / "followup_roadmap.md"] if (ROOT / "followup_roadmap.md").exists() else []),
-        *(ROOT / "docs").glob("*.md"),
+        *(ROOT / "docs").rglob("*.md"),
         *(ROOT / "notes").glob("*.md"),
     ]
-    assert len(md_files) >= 20
+    assert len(md_files) >= 30
+
+    # Verify every English *.md has a paired *.zh-CN.md and vice versa
+    for md in md_files:
+        if md.name.endswith(".zh-CN.md"):
+            en_pair = md.with_name(md.name.removesuffix(".zh-CN.md") + ".md")
+            assert en_pair.is_file(), f"missing English counterpart for {md.relative_to(ROOT)}"
+        else:
+            zh_pair = md.with_name(md.stem + ".zh-CN.md")
+            assert zh_pair.is_file(), f"missing zh-CN counterpart for {md.relative_to(ROOT)}"
 
     fence_re = re.compile(r"```.*?```", re.DOTALL)
     link_re = re.compile(r"\[[^\]]+\]\(([^)]+)\)")

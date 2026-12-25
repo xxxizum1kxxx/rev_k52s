@@ -67,6 +67,6 @@ ROM `0x107AE890` 起始即为 K-5 IIs 机身基准阵：
 - **零冲突唤出与模态按键吞噬（`key_is_pressed` @ `0x104B73A2`）**：使用拍摄待机态闲置的 **`ERASE (0x26)`** 键开合菜单；菜单打开期间，导航与控制键（`4WU/4WD/4WL/4WR/OK/MENU/INFO/GREEN/ERASE/FDL/RDL`）对原厂 UI 强制返回 `0`（绝不误触闪光灯/白平衡），`SWS (0x00)`/`SWR (0x01)` 半按/全按快门永不吞噬并瞬时自动关菜单抓拍。
 - **配套工具与 PoC**：
   - `tools/inspect_custom_image.py`（`summary`、`matrices`、`curves`、`profiles`、`fit-sliders`、`preview`）。
-  - `tools/fremu/ml_filmsim_poc.s` + `tools/fremu/K5FilmSimHarness.java`（`tools/fremu/build.sh --filmsim-demo --out-dir <dir>`）。
+  - `mods/filmsim/filmsim.s` + `tools/fremu/K5FilmSimHarness.java`（`tools/fremu/build.sh --filmsim-demo --out-dir <dir>`；模块化固件说明见 [../docs/mods/filmsim.zh-CN.md](../docs/mods/filmsim.zh-CN.md)）。
 
 刷机前应急恢复引导与同版本校验审计见 [code-exec-and-patching.zh-CN.md](code-exec-and-patching.zh-CN.md)。

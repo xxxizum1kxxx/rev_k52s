@@ -103,6 +103,6 @@ SRAM 跨越 Cortex-M3 `0x20000000` 边界（`0x1FFFD170–0x1FFFD2F4` 存放 10 
 
 - **4 帧像素位移超分（RRS）**：物理可行（`~0.19 px/LSB` 精度），可通过 `cmd=0x61`（`MEM D to C`）向 `0x1FFFCFF0`/`F4`/`D070` 写入静态 Q8 目标值 `1313`/`1329`。
 - **天文微抖动**：经 `cmd=0x05` 可直接实现 ±24 步（约 13 px/步）。
-- **AstroTracer 300 s 上限与 Bug**：上限位于 FM3（`0x0AC3E`/`0x03ED2`/`0x04026`）；`0x0AB88..0x0AD8C` 实为单精度 **`float`**（勘误此前 `double` 说法）。Unicorn 实跑 `0x0AA0C` 与 `0x03EAC`/`0x03F0C` 进一步证实 `table[0] == (0, 0, 0)`（对应 `t = 0.0 s`），而原厂回放读取 `table[sec - 1]`，导致每次追星曝光**前 `2.000 s`（`0..1999 ms`）传感器完全静止不动**，且全程滞后 `1~2 s` 并以 `1 Hz` 阶梯跳变（**S4-B4**）。全部 5 项追星/GPS Bug（**S4-B1..B5**）已在 `tools/build_filmsim_fw.py --stage s4-filmsim-astro`（含 `0x016200` 毫秒级 Q8 线性插值器）中修复并通过 `.venv/bin/python tools/emulate_subcpu.py --verify-astro-patched` 动态验证；详见 [firmware-bugs-and-audit.zh-CN.md](firmware-bugs-and-audit.zh-CN.md)。
+- **AstroTracer 300 s 上限与 Bug**：上限位于 FM3（`0x0AC3E`/`0x03ED2`/`0x04026`）；`0x0AB88..0x0AD8C` 实为单精度 **`float`**（勘误此前 `double` 说法）。Unicorn 实跑 `0x0AA0C` 与 `0x03EAC`/`0x03F0C` 进一步证实 `table[0] == (0, 0, 0)`（对应 `t = 0.0 s`），而原厂回放读取 `table[sec - 1]`，导致每次追星曝光**前 `2.000 s`（`0..1999 ms`）传感器完全静止不动**，且全程滞后 `1~2 s` 并以 `1 Hz` 阶梯跳变（**S4-B4**）。全部 5 项追星/GPS Bug（**S4-B1..B5**）已在 [`mods/bugfix`](../docs/mods/bugfix.zh-CN.md) 模块中默认修复（含 `0x016200` 毫秒级 Q8 线性插值器）并通过 `.venv/bin/python tools/emulate_subcpu.py --verify-astro-patched` 动态验证；详见 [firmware-bugs-and-audit.zh-CN.md](firmware-bugs-and-audit.zh-CN.md)。
 
 符号表：[subcpu-names.tsv](subcpu-names.tsv)。

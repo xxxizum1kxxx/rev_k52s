@@ -61,4 +61,4 @@ English | [简体中文](still-iq-and-raw-pipeline.zh-CN.md)
 - **D-Range**: **Highlight Correction (`id 0x69`)** clamps min ISO to `160` and lowers `SvdGain` + OB clamp by **`-1 EV` (`sv8 - 8`)** (V-Shading omits this `-8` shift → **`W3C-B1`**); **Shadow Correction (`id 0x6A`)** has zero effect on RAW gain or OB clamp.
 - **MakerNote `0x022D` (`WBLevels`)**: XOR-obfuscated via `((val + 0x3039) ^ 0xFFFF) & 0xFFFF` (`0x1058D1B0`).
 
-See also [imx071-sensor-modes.md](imx071-sensor-modes.md), [firmware-bugs-and-audit.md](firmware-bugs-and-audit.md), and [../docs/iq-video-enhancement-guide.md](../docs/iq-video-enhancement-guide.md).
+See also [imx071-sensor-modes.md](imx071-sensor-modes.md), [firmware-bugs-and-audit.md](firmware-bugs-and-audit.md), and [../docs/re/sysparam-and-raw-diagnostics.md](../docs/re/sysparam-and-raw-diagnostics.md).

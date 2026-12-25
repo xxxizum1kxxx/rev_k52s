@@ -67,6 +67,6 @@ To eliminate the 9-slot limit and avoid colliding with the factory 4-way pad bin
 - **Conflict-free entry & modal key swallowing (`key_is_pressed` @ `0x104B73A2`)**: `ERASE (0x26)` (unused in shooting standby) opens/closes the modal menu. While open, navigation keys (`4WU/4WD/4WL/4WR/OK/MENU/INFO/GREEN/ERASE/FDL/RDL`) return `0` to native callers so Down never opens Flash. `SWS (0x00)` / `SWR (0x01)` shutter presses are never swallowed and immediately close the menu for instant capture.
 - **Offline tools & PoC**:
   - `tools/inspect_custom_image.py` (`summary`, `matrices`, `curves`, `profiles`, `fit-sliders`, `preview`).
-  - `tools/fremu/ml_filmsim_poc.s` + `tools/fremu/K5FilmSimHarness.java` (`tools/fremu/build.sh --filmsim-demo --out-dir <dir>`).
+  - `mods/filmsim/filmsim.s` + `tools/fremu/K5FilmSimHarness.java` (`tools/fremu/build.sh --filmsim-demo --out-dir <dir>`; modular firmware guide: [../docs/mods/filmsim.md](../docs/mods/filmsim.md)).
 
 For boot-recovery and flash-readiness findings prior to any hardware test, see [code-exec-and-patching.md](code-exec-and-patching.md).

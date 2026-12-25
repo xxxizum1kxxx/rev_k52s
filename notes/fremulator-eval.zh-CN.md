@@ -71,4 +71,4 @@ tools/fremu/build.sh "DEBUG_MODE EN" "REGION_CODE 3"
 3. **已完成（`dig` 分支）**：
    - `tools/fremu/build.sh --autorun --probe-handshake`（`K5AutorunHarness.java`）已动态验证 `InternalCmdBroker` 槽 `0x20/0x08` 握手闸门矩阵（`0x84` / `0x82` / `0x00`），详见 [autorun.zh-CN.md](autorun.zh-CN.md)。
    - `tools/fremu/build.sh --hook-demo`（`K5HookDemoHarness.java`）在 `0x107CD000` `0xFF` 空白区运行**纯内存** FR80 Trampoline Hook，调用固件 `sprintf` 并干净返回 `541`（`ML-POC:541`），详见 [code-exec-and-patching.zh-CN.md](code-exec-and-patching.zh-CN.md)。
-4. **下一阶段**：C 段机身控制 CPU（`KB541CPU.BIN`）同为富士通 FR 系列（`MB91Fxxx`，基址 `0x00080000`，复位 `0x0008B55C`），后续可直接在 FrEmulator 中加载运行，并推进 K-5 IIs `IoListener` 最小外设桩（见 [../followup_roadmap.md](../followup_roadmap.md)）。
+4. **下一阶段**：C 段机身控制 CPU（`KB541CPU.BIN`）同为富士通 FR 系列（`MB91Fxxx`，基址 `0x00080000`，复位 `0x0008B55C`），后续可直接在 FrEmulator 中加载运行，并推进 K-5 IIs `IoListener` 最小外设桩（见 [../docs/re/roadmap.zh-CN.md](../docs/re/roadmap.zh-CN.md)）。

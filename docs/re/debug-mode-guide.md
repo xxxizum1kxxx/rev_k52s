@@ -3,14 +3,14 @@ English | [简体中文](debug-mode-guide.zh-CN.md)
 # PENTAX K-5 IIs (firmware 1.07) factory debug mode guide
 
 > Core SD-card workflows (steps 0–9) were **verified on a real K-5 IIs (firmware 1.07) on 2026-12-24**; see the filled log in section 6 (including corrections for `OK + Playback`, `ALL_ADJ_DAT_READ` screen text, and `sysparam-laptime`).
-> Nothing here **modifies the firmware**. You only put files on the SD card. The only things that change are flags the camera stores persistently, and the `disable` script or `DEBUG MODE DISABLE` menu turns them back off.
-> You use this guide entirely at your own risk (see the disclaimer in the top-level README).
+> Nothing in this guide **modifies the firmware**. You only put files on the SD card. The only things that change are flags the camera stores persistently, and the `disable` script or `DEBUG MODE DISABLE` menu turns them back off.
+> You use this guide entirely at your own risk (see the disclaimer in the top-level [README](../../README.md)).
 
 ## 0. Preparation
 
 - The camera must be on firmware **1.07**. To check, power on while holding MENU; the version appears in the middle of the LCD.
   - Other versions may use a different script number. `make_debug_card.py` reads the number from the firmware header.
-  - If you are not on 1.07, update with Ricoh's official procedure first (top-level README, "Getting the firmware").
+  - If you are not on 1.07, update with Ricoh's official procedure first (top-level [README](../../README.md#getting-the-firmware)).
 - Use a fully charged battery and an SD card formatted in this camera, in **slot 1**.
 - Generate the card files on a computer, or copy the pre-generated ones from `sdcard/`:
 
@@ -72,7 +72,7 @@ python3 tools/parse_cam_log.py inspect-cpu-adj backups/k5iis-107/KB541CPU.ADJ
 
 Do **not** publish or share these dumps. They contain Ricoh's copyrighted firmware and your camera's individual calibration data.
 
-The tool refuses to generate dangerous commands by default, for example `USR_DAT_CLEAR`, `*_WRITE`, `*_CLEAR`, `RELEASE_AGING`, `LENS_CPU_FIRMUP` and `REGION_CODE n`. Pass `--allow-dangerous` only if you really mean it. The full risk table is in [notes/debug-script.md](../notes/debug-script.md).
+The tool refuses to generate dangerous commands by default, for example `USR_DAT_CLEAR`, `*_WRITE`, `*_CLEAR`, `RELEASE_AGING`, `LENS_CPU_FIRMUP` and `REGION_CODE n`. Pass `--allow-dangerous` only if you really mean it. The full risk table is in [notes/debug-script.md](../../notes/debug-script.md).
 
 ## 3. What becomes available
 
@@ -102,7 +102,7 @@ In debug mode, the normal MENU gains a TEST MODE page (page 0x0D) after setup pa
 | Icon Test | Shows icons | Read-only, safe to look at |
 | **DEBUG MODE DISABLE** | Opens `DISABLE DEBUG MODE ?`; choose `DISABLE` to leave debug mode | Fallback exit path, see section 4 |
 
-The version page of the factory screens also changes from `VER x.yy` to the four-part `DSP VER x.yy.zz.ww` and `CPU VER x.yy.zz.ww`. This matches what the GR IV shows in debug mode. No timed four-key sequence like the GR IV's was found. Details are in [notes/debug-mode-consumers.md](../notes/debug-mode-consumers.md).
+The version page of the factory screens also changes from `VER x.yy` to the four-part `DSP VER x.yy.zz.ww` and `CPU VER: x.yy.zz.ww`. This matches what the GR IV shows in debug mode. No timed four-key sequence like the GR IV's was found. Details are in [notes/debug-mode-consumers.md](../../notes/debug-mode-consumers.md).
 
 ### 3.3 Key names shown in SWITCH TEST
 
@@ -127,19 +127,15 @@ The safest first experiment is `sdcard/sysparam-laptime/SYSPARAM.TXT`:
 #
 ```
 
-Static analysis and hardware tests show `0x1052AE12` averages burst frames 2..10 (9 intervals) into `half[0x6E8]` and dispatches event `0x00D00027`, while the UI consumer `0x102AA564` only updates when `obj+0x350 == 1` — so no overlay appears on normal single or continuous shooting UI (see [notes/sysparam.md](../notes/sysparam.md#5-high-value-consumers-and-ui-gating) for details and other interesting keys).
+Static analysis and hardware tests show `0x1052AE12` averages burst frames 2..10 (9 intervals) into `half[0x6E8]` and dispatches event `0x00D00027`, while the UI consumer `0x102AA564` only updates when `obj+0x350 == 1` — so no overlay appears on normal single or continuous shooting UI (see [notes/sysparam.md](../../notes/sysparam.md#5-high-value-consumers-and-ui-gating)).
 
-The other keys (all 93 verified in FrEmulator, with offsets and `make_sysparam.py` validation) are in [notes/sysparam.md](../notes/sysparam.md) and [notes/sd-file-entrypoints.md](../notes/sd-file-entrypoints.md).
-- Some keys change image output, such as `DISABLENR` and `CAPTURE_ALL_PIXEL`.
-- Others write large intermediate RAW data to the card, such as the `STORE*` family.
-
-Try those only after lap-time works, one key at a time.
+For all 11 FrEmulator-verified zero-flash presets and offline DNG/RAW diagnostics, see [sysparam-and-raw-diagnostics.md](sysparam-and-raw-diagnostics.md). The full 93-key reference is in [notes/sysparam.md](../../notes/sysparam.md) and [notes/sd-file-entrypoints.md](../../notes/sd-file-entrypoints.md).
 
 ### 3.5 AUTORUN scripts (needs `SCRIPT_EN_MODE EN`, advanced)
 
 If the card holds `AUTORUN.541` at power-on (and `SCRIPT_EN_MODE` is on), the camera loads this 25-keyword BASIC-like script (max 20,000 bytes, CRLF line endings required, `//` comments) and appends `FILEOUT` output to `CHKDAT.541`.
 
-All 25 keywords, error codes, and `tools/make_autorun.py` / `K5AutorunHarness.java` are documented in [notes/autorun.md](../notes/autorun.md). There is **no external camera-command table**; unknown lines return `id = 0x1A` and are skipped. On real hardware, the pre-script handshake (`0x1060B090` → `0x1060B7BA(0x20, 0x08)`) returned `Command is Rejected` (`0x82`) before line 1 executed. Static disassembly and FrEmulator (`tools/fremu/build.sh --autorun --probe-handshake`) identified the root cause in `InternalCmdBroker` slot `0x20`: the outer gate checks `0x1049E2F8(mgr, 2) ∈ {2,3}` (else `0x84`) and the inner gate checks `0x1049E2F8(mgr, 0) == 1` (else `0x82`).
+All 25 keywords, error codes, and `tools/make_autorun.py` / `K5AutorunHarness.java` are documented in [notes/autorun.md](../../notes/autorun.md). There is **no external camera-command table**; unknown lines return `id = 0x1A` and are skipped. On real hardware, the pre-script handshake (`0x1060B090` → `0x1060B7BA(0x20, 0x08)`) returned `Command is Rejected` (`0x82`) before line 1 executed. Static disassembly and FrEmulator (`tools/fremu/build.sh --autorun --probe-handshake`) identified the root cause in `InternalCmdBroker` slot `0x20`: the outer gate checks `0x1049E2F8(mgr, 2) ∈ {2,3}` (else `0x84`) and the inner gate checks `0x1049E2F8(mgr, 0) == 1` (else `0x82`).
 
 ## 4. Exit and recovery
 
@@ -156,7 +152,7 @@ Warning: Menu5's BOARD TEST contains `36 : FLASH INIT`. It clears all flags and 
 - Use only read-only or reversible commands. Every `WRITE`, `CLEAR`, `LOAD`, `FIRMUP` and `REGION_CODE` operation needs its own assessment.
 - Do not run dumps or tests on a low battery.
 - If the camera will not boot normally or keeps entering the script screen, remove the card and use a card holding only the `disable` script plus `DEVELOP.MOD`, entering as in section 1.
-- Modifying firmware is only an option if the SD-card route fails. It needs separate confirmation and is not part of this guide.
+- This guide covers zero-flash SD-card diagnostics only. Custom firmware builds are documented separately under [docs/mods/](../mods/README.md).
 
 ## 6. Hardware test log
 

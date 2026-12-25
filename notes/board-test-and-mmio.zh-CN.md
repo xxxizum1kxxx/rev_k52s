@@ -2,7 +2,7 @@
 
 # `BOARD TEST`（10–38）硬件外设映射与 μITRON 4.0 完整服务表
 
-> 数据来源：对 `fw/fwdc218b_dec.bin` 的静态反汇编、`LDI:32` 引用与 SRAM 对象池交叉分析。除 [../docs/debug-mode-guide.zh-CN.md](../docs/debug-mode-guide.zh-CN.md) 已记录的 `36 : FLASH INIT` 风险提示外，本文其余结论未在实机上验证。
+> 数据来源：对 `fw/fwdc218b_dec.bin` 的静态反汇编、`LDI:32` 引用与 SRAM 对象池交叉分析。除 [../docs/re/debug-mode-guide.zh-CN.md](../docs/re/debug-mode-guide.zh-CN.md) 已记录的 `36 : FLASH INIT` 风险提示外，本文其余结论未在实机上验证。
 
 ## 1. `BOARD TEST` 自检套件（`10–38`，`0x105D23F8..0x105D3D00`）
 

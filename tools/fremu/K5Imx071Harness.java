@@ -661,7 +661,7 @@ public class K5Imx071Harness {
     public static void main(String[] args) throws Exception {
         if (args.length < 1) {
             System.err.println(
-                    "usage: K5Imx071Harness <fw_dec.bin> [--verify-patched] [--verify-s5] [--verify-true-raw]");
+                    "usage: K5Imx071Harness <fw_dec.bin> [--verify-patched] [--verify-cave-bugfixes] [--verify-true-raw]");
             System.exit(2);
         }
         File image = new File(args[0]);
@@ -670,7 +670,7 @@ public class K5Imx071Harness {
         boolean verifyTrueRaw = false;
         for (int i = 1; i < args.length; i++) {
             if ("--verify-patched".equals(args[i])) verifyPatched = true;
-            if ("--verify-s5".equals(args[i])) verifyS5 = true;
+            if ("--verify-cave-bugfixes".equals(args[i]) || "--verify-s5".equals(args[i])) verifyS5 = true;
             if ("--verify-true-raw".equals(args[i])) verifyTrueRaw = true;
         }
         DebuggableMemory mem = loadFw(image);

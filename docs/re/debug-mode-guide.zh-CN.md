@@ -3,14 +3,14 @@
 # Pentax K-5 IIs（固件 1.07）工厂调试模式使用指南
 
 > 核心 SD 卡流程（第 0–9 步）已于 **2026-12-24 在 K-5 IIs（固件 1.07）实机验证**；详见第 6 节记录表（含对 `OK + 回放` 行为、`ALL_ADJ_DAT_READ` 提示文字及 `sysparam-laptime` 的实测修正）。
-> 所有步骤**不修改固件**，只往 SD 卡放文件。改动的只是相机里持久保存的标志，可以用"关闭脚本"或菜单 `DEBUG MODE DISABLE` 恢复。
-> 使用本指南的一切风险由你自己承担（见根目录 [README](../README.zh-CN.md) 的免责声明）。
+> 本指南的所有步骤**不修改固件**，只往 SD 卡放文件。改动的只是相机里持久保存的标志，可以用"关闭脚本"或菜单 `DEBUG MODE DISABLE` 恢复。
+> 使用本指南的一切风险由你自己承担（见根目录 [README](../../README.zh-CN.md) 的免责声明）。
 
 ## 0. 准备
 
 - 机身固件必须是 **1.07**：按住 MENU 开机，液晶屏中央会显示版本号。
   - 其他版本的脚本编号可能不同，`make_debug_card.py` 会从对应固件头读取编号。
-  - 如果不是 1.07，先按理光官方流程升级，见根目录 README 的"获取固件"一节。
+  - 如果不是 1.07，先按理光官方流程升级，见根目录 [README](../../README.zh-CN.md#获取固件)。
 - 电池充满。使用一张已经在本机格式化过的 SD 卡，**卡槽 1**。
 - 在电脑上生成卡文件（也可以直接复制 `sdcard/` 下预生成的文件）：
 
@@ -70,7 +70,7 @@ python3 tools/parse_cam_log.py inspect-cpu-adj backups/k5iis-107/KB541CPU.ADJ
 
 这些导出文件**不要公开或分享**：里面包含理光享有版权的固件，以及你这台相机独有的校准数据。
 
-危险命令（`USR_DAT_CLEAR`、`*_WRITE`、`*_CLEAR`、`RELEASE_AGING`、`LENS_CPU_FIRMUP`、`REGION_CODE n` 等）默认被工具拒绝生成。确实要用时需要加 `--allow-dangerous`。完整风险分级见 [notes/debug-script.zh-CN.md](../notes/debug-script.zh-CN.md)。
+危险命令（`USR_DAT_CLEAR`、`*_WRITE`、`*_CLEAR`、`RELEASE_AGING`、`LENS_CPU_FIRMUP`、`REGION_CODE n` 等）默认被工具拒绝生成。确实要用时需要加 `--allow-dangerous`。完整风险分级见 [notes/debug-script.zh-CN.md](../../notes/debug-script.zh-CN.md)。
 
 ## 3. 开启后可以用的功能
 
@@ -100,7 +100,7 @@ K-5 IIs 1.07 `SWITCH TEST` 实测确认：**`DISP`（按键码 10）为回放键
 | Icon Test | 显示图标 | 只读，可以看 |
 | **DEBUG MODE DISABLE** | 弹出 `DISABLE DEBUG MODE ?`，选 `DISABLE` 关闭调试模式 | 备用退出方式，见第 4 节 |
 
-另外，工厂画面里的版本页会从 `VER x.yy` 变成 `DSP VER x.yy.zz.ww` 和 `CPU VER x.yy.zz.ww` 四段格式，这和 GR IV 调试模式下 Version 页的变化一致。固件里没有找到 GR IV 那种限时四键序列。详见 [notes/debug-mode-consumers.zh-CN.md](../notes/debug-mode-consumers.zh-CN.md)。
+另外，工厂画面里的版本页会从 `VER x.yy` 变成 `DSP VER x.yy.zz.ww` 和 `CPU VER x.yy.zz.ww` 四段格式，这和 GR IV 调试模式下 Version 页的变化一致。固件里没有找到 GR IV 那种限时四键序列。详见 [notes/debug-mode-consumers.zh-CN.md](../../notes/debug-mode-consumers.zh-CN.md)。
 
 ### 3.3 SWITCH TEST 中显示的按键名
 
@@ -125,15 +125,15 @@ K-5 IIs 1.07 `SWITCH TEST` 实测确认：**`DISP`（按键码 10）为回放键
 #
 ```
 
-静态分析与实机测试表明：`0x1052AE12` 对连拍第 2..10 张（9 个间隔）求均值写入 `half[0x6E8]` 并派发事件 `0x00D00027`，但 UI 消费方 `0x102AA564` 仅在 `obj+0x350 == 1` 时更新显示，因此常规单拍与连拍界面不会叠加显示耗时（详见 [notes/sysparam.zh-CN.md](../notes/sysparam.zh-CN.md#5-高价值消费方与-ui-门控)）。
+静态分析与实机测试表明：`0x1052AE12` 对连拍第 2..10 张（9 个间隔）求均值写入 `half[0x6E8]` 并派发事件 `0x00D00027`，但 UI 消费方 `0x102AA564` 仅在 `obj+0x350 == 1` 时更新显示，因此常规单拍与连拍界面不会叠加显示耗时（详见 [notes/sysparam.zh-CN.md](../../notes/sysparam.zh-CN.md#5-高价值消费方与-ui-门控)）。
 
-其余全部 93 个经 FrEmulator 验证的键名、对象偏移与 `make_sysparam.py` 校验方法见 [notes/sysparam.zh-CN.md](../notes/sysparam.zh-CN.md) 与 [notes/sd-file-entrypoints.zh-CN.md](../notes/sd-file-entrypoints.zh-CN.md)。像 `DISABLENR` 和 `CAPTURE_ALL_PIXEL` 这类会改变出片的键，以及 `STORE*` 这类会把 RAW 中间数据写满卡的键，请在确认 lap-time 生效之后再逐个尝试。每次只改一个键。
+11 套经 FrEmulator 验证的安全 `SYSPARAM.TXT` 预设与离线 DNG/RAW 诊断方法详见 [sysparam-and-raw-diagnostics.zh-CN.md](sysparam-and-raw-diagnostics.zh-CN.md)；其余全部 93 个键名与对象偏移见 [notes/sysparam.zh-CN.md](../../notes/sysparam.zh-CN.md) 与 [notes/sd-file-entrypoints.zh-CN.md](../../notes/sd-file-entrypoints.zh-CN.md)。
 
 ### 3.5 AUTORUN 脚本（需要 `SCRIPT_EN_MODE EN`，进阶）
 
 开启 `SCRIPT_EN_MODE` 且卡根目录存在 `AUTORUN.541` 时，相机会加载这套 25 关键字的 BASIC 风格脚本（上限 20,000 字节，必须 CRLF 换行，`//` 注释），`FILEOUT` 追加写入 `CHKDAT.541`。
 
-完整的 25 项关键字、错误码以及 `tools/make_autorun.py` / `K5AutorunHarness.java` 见 [notes/autorun.zh-CN.md](../notes/autorun.zh-CN.md)。解释器内**不存在外部相机命令表**，未匹配行返回 `id = 0x1A` 并静默跳过。实机启动时，第 1 行脚本前的握手指令（`0x1060B090` → `0x1060B7BA(0x20, 0x08)`）返回了 `Command is Rejected`（`0x82`）。后续静态反汇编与 FrEmulator（`tools/fremu/build.sh --autorun --probe-handshake`）已定位根因位于 `InternalCmdBroker` 槽 `0x20` 双层状态闸门：外层要求 `0x1049E2F8(mgr, 2) ∈ {2,3}`（否则 `0x84`），内层要求 `0x1049E2F8(mgr, 0) == 1`（否则 `0x82`）。
+完整的 25 项关键字、错误码以及 `tools/make_autorun.py` / `K5AutorunHarness.java` 见 [notes/autorun.zh-CN.md](../../notes/autorun.zh-CN.md)。解释器内**不存在外部相机命令表**，未匹配行返回 `id = 0x1A` 并静默跳过。实机启动时，第 1 行脚本前的握手指令（`0x1060B090` → `0x1060B7BA(0x20, 0x08)`）返回了 `Command is Rejected`（`0x82`）。后续静态反汇编与 FrEmulator（`tools/fremu/build.sh --autorun --probe-handshake`）已定位根因位于 `InternalCmdBroker` 槽 `0x20` 双层状态闸门：外层要求 `0x1049E2F8(mgr, 2) ∈ {2,3}`（否则 `0x84`），内层要求 `0x1049E2F8(mgr, 0) == 1`（否则 `0x82`）。
 
 ## 4. 退出与恢复
 
@@ -150,7 +150,7 @@ K-5 IIs 1.07 `SWITCH TEST` 实测确认：**`DISP`（按键码 10）为回放键
 - 只用只读或可逆的命令。所有 `WRITE`、`CLEAR`、`LOAD`、`FIRMUP`、`REGION_CODE` 类操作都需要单独评估。
 - 不要在电量低时执行导出或测试。
 - 如果出现无法开机或反复进入脚本界面：取出 SD 卡，换上一张只放了 `disable` 脚本加 `DEVELOP.MOD` 的卡，再按第 1 节进入。
-- 只有 SD 卡方案失败时才考虑修改固件。这需要单独确认，不在本指南范围内。
+- 本指南仅涵盖免刷机的 SD 卡工厂调试能力。如需了解模块化固件改进（Bug 修复与胶片模拟），请参阅 [docs/mods/](../mods/README.zh-CN.md)。
 
 ## 6. 实机测试记录
 

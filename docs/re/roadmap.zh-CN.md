@@ -1,0 +1,58 @@
+[English](roadmap.md) | 简体中文
+
+# PENTAX K-5 IIs 1.07 逆向工程路线图与完成状态
+
+> 本文件专用于跟踪 PENTAX K-5 IIs（固件 1.07）三核逆向工程各阶段的完成状态与开放线索：FR80 主 SoC（**`804`** 个已验证符号）+ 富士通 FR `MB91Fxxx` 机身控制 CPU（**`128`** 个符号）+ 富士通 FM3 ARM Cortex-M3 防抖副核（**`57`** 个符号），合计 **`989` 个唯一已验证符号**。基于上述逆向成果构建的模块化固件改进（Bug 修复与胶片模拟）已独立归口至 [../mods/README.zh-CN.md](../mods/README.zh-CN.md)。
+
+---
+
+## 1. Phase 5：IMX071 传感器模式、单帧/视频画质管线与三核原厂 Bug 全量审计（已完成）
+
+| 编号 | 课题 | 状态 | 关键逆向产出与验证 |
+| --- | --- | --- | --- |
+| **S1** | IMX071 256 寄存器 SPI、4 通道 PGA、23 行时序与 CIS 缺陷 | **已完成** | [../../notes/imx071-sensor-modes.zh-CN.md](../../notes/imx071-sensor-modes.zh-CN.md)、`tools/inspect_imx071_modes.py`、`--imx071-probe` |
+| **S2** | `BayerPreFilter`（Star Eater）、7 级增益链、OB 钳位、过扫描与 B 门/DFS | **已完成** | [../../notes/still-iq-and-raw-pipeline.zh-CN.md](../../notes/still-iq-and-raw-pipeline.zh-CN.md)、`tools/analyze_imx071_raw.py`、11 套零刷机 `SYSPARAM.TXT` 预设（[sysparam-and-raw-diagnostics.zh-CN.md](sysparam-and-raw-diagnostics.zh-CN.md)） |
+| **S3** | 18 种 LV/视频读出模式、`LV_MODE` 覆盖与低有效 Clean HDMI | **已完成** | [../../notes/imx071-sensor-modes.zh-CN.md](../../notes/imx071-sensor-modes.zh-CN.md)、`tools/inspect_video_tables.py`（`fps-table`/`hdmi-regs`/`exp-luts`） |
+| **S4** | FM3 霍尔精度/RRS/AstroTracer 缺陷、Body-CPU 62 项 IPC 与 PRIME II 哈夫曼 | **已完成** | [../../notes/subcpu-arm.zh-CN.md](../../notes/subcpu-arm.zh-CN.md)、[../../notes/firmware-bugs-and-audit.zh-CN.md](../../notes/firmware-bugs-and-audit.zh-CN.md)、`tools/emulate_subcpu.py` |
+| **Wave 2.5–3** | `WM8978` 编解码、精确 M-JPEG/Gamma/`SVR-SHR`、DPC/Slice Bulb、SAFOX X `COLOR CORT` 与 47 项 Bug 台账收官 | **已完成** | [../../notes/firmware-bugs-and-audit.zh-CN.md](../../notes/firmware-bugs-and-audit.zh-CN.md)（20 项已在 `mods/bugfix` 修复、21 项 `WONTFIX`、1 项误报勘误、5 项 `INFO`）、`--iq-video-demo` |
+
+---
+
+## 2. Phase 4：Custom Image 三层色彩管线与矩阵逆向（F1–F5，已完成）
+
+| 编号 | 课题 | 状态 | 关键逆向产出与验证 |
+| --- | --- | --- | --- |
+| **F1** | Custom Image 三层 ISP、MakerNote `0x021A`/`0x021B` 与 `PDCU-MOD` 0 LSB 等价性 | **已完成** | [../../notes/custom-image-and-filmsim.zh-CN.md](../../notes/custom-image-and-filmsim.zh-CN.md)（证实 `0x107AE890` `M[5/6/9/10/11]` 与 `PDCU-MOD` **0 LSB 误差**） |
+| **F2** | Q13 参数提取、原厂滑块拟合与 12 宫格 ISP 预览工具 | **已完成** | [../../tools/inspect_custom_image.py](../../tools/inspect_custom_image.py)（`summary`/`matrices`/`curves`/`profiles`/`fit-sliders`/`preview`） |
+| **F3** | FrEmulator 12 槽虚拟胶卷仓原生调用链仿真 Harness | **已完成** | [../../mods/filmsim/filmsim.s](../../mods/filmsim/filmsim.s)、[../../tools/fremu/K5FilmSimHarness.java](../../tools/fremu/K5FilmSimHarness.java)（`--filmsim-demo`） |
+| **F4** | 应急恢复引导、同版本重刷门禁与 UI OSD DMA 提交点审计 | **已完成** | [../../notes/code-exec-and-patching.zh-CN.md](../../notes/code-exec-and-patching.zh-CN.md)（`0x100F0CA4`、`0x101F7280`、`0x104AF650`） |
+| **F5** | 自动化测试与可视化核验 | **已完成** | [../../tests/test_inspect_custom_image.py](../../tests/test_inspect_custom_image.py)、[../../tests/test_build_fw.py](../../tests/test_build_fw.py) |
+
+---
+
+## 3. Phase 3：视频录制与显示管线逆向（V1–V7，已完成）
+
+| 编号 | 课题 | 状态 | 关键逆向产出 |
+| --- | --- | --- | --- |
+| **V1** | PRIME II M-JPEG 硬件编码、IJG 量化表缩放（`0x10521328`）与 12 项分辨率表 | **已完成** | [../../notes/video-mjpeg-and-limits.zh-CN.md](../../notes/video-mjpeg-and-limits.zh-CN.md)、`tools/inspect_video_tables.py` |
+| **V2** | `25 分钟`（`0x0016E360` ms）限时与 `4 GiB − 50 MiB`（`0xFCE00000`）边界（`0x10629B06`） | **已完成** | [../../notes/video-mjpeg-and-limits.zh-CN.md](../../notes/video-mjpeg-and-limits.zh-CN.md) |
+| **V3** | LiveView CMOS 读出模式、`lv_raw_dump_movie`（`C:\MOV%04d.RAW`）与 `C:\Pch%04d.raw` | **已完成** | [../../notes/video-sensor-and-raw.zh-CN.md](../../notes/video-sensor-and-raw.zh-CN.md) |
+| **V4–V6** | 音频 DMA（`0x5C009000`）、物理分离的 LCD/HDMI DMA（`0x40040000..0x40040C00`）与 `(MovieDigitalFilterParamServer)` | **已完成** | [../../notes/video-audio-hdmi-isp.zh-CN.md](../../notes/video-audio-hdmi-isp.zh-CN.md) |
+| **V7** | FrEmulator 视频辅助 HUD PoC（2.35:1 遮幅、斑马纹、峰值对焦、双声道 VU） | **已完成** | `tools/fremu/ml_video_hud_poc.s`、`tools/fremu/K5VideoHudHarness.java`（`--video-hud`） |
+
+---
+
+## 4. Phase 1 & Phase 2 核心逆向基建（除缺外部样本的 P2-6 外均已完成）
+
+- **T1–T6（Phase 2）**：`BOARD TEST`（10–38）硬件 MMIO 映射与全部 50 个 μITRON `INT #0x40` 系统调用（[../../notes/board-test-and-mmio.zh-CN.md](../../notes/board-test-and-mmio.zh-CN.md)）、64 个 C++ 服务类与 55 个 `(DebugMapper)` 字段（[../../notes/telemetry-and-services.zh-CN.md](../../notes/telemetry-and-services.zh-CN.md)）、机身 CPU 分发表与 `KB541ADJ.CSV`/`LENSEEP.LNS`（[../../notes/lens-and-body-ipc.zh-CN.md](../../notes/lens-and-body-ipc.zh-CN.md)）、USB `LMTPClassDriver`/`PtpFileService` 与 `AUTORUN` `0x82` 根因（[../../notes/usb-vendor-protocol.zh-CN.md](../../notes/usb-vendor-protocol.zh-CN.md)、[../../notes/autorun.zh-CN.md](../../notes/autorun.zh-CN.md)）、`903×21` 字符串表与 `955/955` Stage-1 Zero-RLE 精灵（[../../notes/ui-assets-and-strings.zh-CN.md](../../notes/ui-assets-and-strings.zh-CN.md)、`tools/dump_ui_assets.py`）以及 FR80 符号化微汇编器（`tools/fr80_asm.py`、`--menu-demo`）。
+- **P0-1..P2-5（Phase 1）**：机身 CPU Ghidra/FrEmulator 复位（`--body-cpu`）、OSD `24×48` 字库引擎（`--osd-demo`）、`TBR @ 0x10001C00`（`--boot-probe`）、`0x10100000` UI 资源头（`tools/inspect_blob_101.py`）与 USB `PC VENDOR` 处理表。
+- **P2-6（阻塞：缺本地样本）**：K-5 1.16（`k5_v116m.zip`）跨代符号移植（待本地存放 `k5_v116m.zip` 后运行 `tools/port_names.py`）。
+
+---
+
+## 5. 剩余开放逆向方向
+
+1. **K-5 1.16 跨代移植（P2-6）**：本地导入 `k5_v116m.zip` 后执行 `tools/port_names.py`。
+2. **实机台架测量项**：`WM8978` 从机 48 kHz 对应的 `0x5C009000/04` 分频位、可选 `--unlock-1080p30` 与 `--enable-422` 实拍 `SOF0`/SDHC 吞吐、`LV_SVR_SHR_SETTING` 边界行为及 `AUTORUN.541` 的 `boot_class == 2` 触发路径。
+3. **机身 CPU 底层线圈驱动**：物理螺杆/SDM/光圈拨杆/EFCS 线圈例程及间隔拍摄/多重曝光（`2..9`）运行时钳位。
+4. **低优先级静态余项**：`*(lens_obj)->vtable+0x18`（参数 `0x09`）具体镜头 ID 畸变/色差表实现与 `store` 级 `14b` DNG/PEF 打包循环。

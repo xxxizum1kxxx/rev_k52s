@@ -1,0 +1,52 @@
+English | [简体中文](filmsim.zh-CN.md)
+
+# Module 2: 12-Slot Virtual Film Magazine (`mods/filmsim` — Optional)
+
+Enable this module on top of the mandatory `bugfix` base by passing `--enable filmsim` to [`mods/build_fw.py`](../../mods/build_fw.py):
+
+```bash
+python3 mods/build_fw.py build --enable filmsim --out /tmp/k5iis_bugfix_filmsim.bin
+python3 mods/build_fw.py write-sd --enable filmsim --sd-root "/Volumes/K-5 II s"
+```
+
+> Reverse-engineering proof of the Custom Image 3-layer Q13 ISP pipeline and `PDCU-MOD` 0-LSB equivalence is documented in [../../notes/custom-image-and-filmsim.md](../../notes/custom-image-and-filmsim.md).
+
+## 1. Architecture & Zero Side-Effect Scoping
+
+- **ROM & SRAM Isolation**: Assembles [`mods/filmsim/filmsim.s`](../../mods/filmsim/filmsim.s) into `0x107CD800..0x107CE7FF`, stores 20-language `"Film"`/`"FILM"` strings for `ID=619` (`Muted` carrier rename) in `0x107CE800..0x107CEFFF`, and keeps mutable state at `0x6A017800..0x6A0178FF` (zero overlap with `mods/bugfix` @ `0x107D2000`).
+- **Strictly Scoped to Custom Image (`Screen 0x0113`)**:
+  - Hooks `Screen 0x0113` primary vtable `onShow` (`0x1070FE6C`) and `onHide` (`0x1070FE74`), the 4 `key_is_*` functions (polling strictly inside UI-thread `key_is_rising` `0x104B744E`), `custom_image_get_ccm_desc` (`0x104F04F8`), and the 4-byte `osd_dma_commit` pointer (`0x104AF652`).
+  - **INFO Home Screen / Playback / LiveView / Menus are 100% untouched**: zero badge pixels outside `Screen 0x0113`, zero screen wipes on exit, `ERASE` deletes photos normally in Playback, and `GREEN` resets sliders normally whenever the FilmSim modal menu is closed.
+  - **`MENU + Power-ON` recovery bypass**: Cold-boot lazy sentinels (`FLM1` / `CISC`) and a `MENU` kill-switch ensure holding `MENU` at power-on enters the official firmware updater cleanly.
+
+## 2. Included 12 Slots (3 Pages)
+
+ every simulated profile preserves exact D65 white-point neutrality (`row_sums == (8192, 8192, 8192)` in Q13) and multiplies cleanly with stock Pentax Saturation / Hue / Contrast / Sharpness sliders via `0x104EAE70`:
+
+| Page | Slot | Name | Badge | Character |
+| --- | --- | --- | --- | --- |
+| — | `00` | `NATIVE` | *(hidden)* | Unmodified stock Pentax Custom Image matrix |
+| **1/3 `4-SEASONS`** | `01` | `HARUBENI` (春紅) | `[HARUBENI]` | Pentax Four-Seasons spring cherry-blossom warmth & soft cyan skies |
+| **1/3 `4-SEASONS`** | `02` | `KATEN` (夏茜) | `[KATEN]` | Deep summer crimson/amber sunset separation |
+| **1/3 `4-SEASONS`** | `03` | `KYUSHU` (九秋) | `[KYUSHU]` | Golden autumn foliage & rich cobalt blues (`PDCU-MOD` verified) |
+| **1/3 `4-SEASONS`** | `04` | `FUYUNO` (冬野) | `[FUYUNO]` | Crisp winter air, subdued warm casts & clean shadow separation |
+| **2/3 `PENTAX EXT`** | `05` | `SATOBI` (里び) | `[SATOBI]` | Nostalgic muted earth tones, olive greens & warm cyan-shifted skies |
+| **2/3 `PENTAX EXT`** | `06` | `FLAT` | `[FLAT]` | Low-saturation grading baseline preserving skin & shadow detail |
+| **2/3 `PENTAX EXT`** | `07` | `GOLD` | `[GOLD]` | Warm golden-hour amber/skin response |
+| **3/3 `FILM SIM`** | `08` | `CLASSIC CHROME` | `[C-CHROME]` | Documentary desaturated reds/yellows with deep teal-cyan skies |
+| **3/3 `FILM SIM`** | `09` | `VELVIA 50` | `[VELVIA50]` | High-chroma slide transparency punch across greens, blues & reds |
+| **3/3 `FILM SIM`** | `10` | `KODACHROME 64` | `[KODACH64]` | Archival Kodachrome warm reds, restrained greens & classic blue |
+| **3/3 `FILM SIM`** | `11` | `PORTRA 400` | `[PORTRA]` | Smooth portrait skin transitions & pastel highlight roll-off |
+
+## 3. On-Camera Controls
+
+1. **Enter Custom Image (`Screen 0x0113`)**: Press right `►` on the 4-way pad (or `INFO` → Custom Image) and select the **`Film` / `FILM`** slot (renamed across 20 UI languages from stock `Muted`).
+   - When an active roll (`01..11`) is mounted, its badge (e.g. `[KYUSHU]`) appears centered directly above `Check` (`x_center = live_w/2 + 4`, `y = 352`) across **OVF, LiveView, and Movie (`-MV`)** modes.
+2. **Open Virtual Film Magazine**: Single-press **`ERASE` (🗑️)** inside `Screen 0x0113` (a NO-OP key in stock `Screen 0x0113`).
+3. **Navigate Inside Modal Menu**:
+   - `▲` / `▼` (`4WU` / `4WD`): Select film roll (all 4 key hooks are isolated — underlying screen never scrolls).
+   - `◄` / `►` (`4WL` / `4WR`): Switch pages (`1/3 4-SEASONS`, `2/3 PENTAX EXT`, `3/3 FILM SIM`).
+   - `INFO`: Toggle carrier mount mode between **`MUTED`** (applies only to the `Film`/Muted slot) and **`GLOBAL`** (overrides all color Custom Image slots while leaving Monochrome untouched).
+   - `GREEN`: Instant A/B comparison toggle (`selected roll ↔ NATIVE`).
+   - `OK` / `MENU` / `ERASE`: Close modal menu and trigger native `Screen 0x0113` redraw (`widget_invalidate_all` + `ui_screen_request_redraw`) so Pentax sliders and the color hexagon return immediately.
+   - **Half-press shutter (`SWS`) / `LV` / `DISP` / Optical/Digital Preview (`PRV`)**: Immediately closes the modal menu and forwards the action cleanly without wiping the next screen.

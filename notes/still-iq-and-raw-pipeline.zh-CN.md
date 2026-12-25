@@ -59,4 +59,4 @@
 - **D-Range**：**高光矫正（`id 0x69`）**将最低 ISO 钳制为 `160` 并将 `SvdGain` 与 OB 钳位降低 **`-1 EV`（`sv8 - 8`）**（V-Shading 漏减 `8` → **`W3C-B1`**）；**阴影矫正（`id 0x6A`）**对 RAW 增益/OB 无任何影响。
 - **MakerNote `0x022D`（`WBLevels`）**：异或混淆公式 `((val + 0x3039) ^ 0xFFFF) & 0xFFFF`（`0x1058D1B0`）。
 
-延伸阅读：[imx071-sensor-modes.zh-CN.md](imx071-sensor-modes.zh-CN.md)、[firmware-bugs-and-audit.zh-CN.md](firmware-bugs-and-audit.zh-CN.md)、[../docs/iq-video-enhancement-guide.zh-CN.md](../docs/iq-video-enhancement-guide.zh-CN.md)。
+延伸阅读：[imx071-sensor-modes.zh-CN.md](imx071-sensor-modes.zh-CN.md)、[firmware-bugs-and-audit.zh-CN.md](firmware-bugs-and-audit.zh-CN.md)、[../docs/re/sysparam-and-raw-diagnostics.zh-CN.md](../docs/re/sysparam-and-raw-diagnostics.zh-CN.md)。

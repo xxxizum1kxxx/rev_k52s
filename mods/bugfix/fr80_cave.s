@@ -1,4 +1,4 @@
-; PENTAX K-5 IIs (1.07) Final Stock Bugfix ROM Cave (s5-filmsim-final)
+; PENTAX K-5 IIs (1.07) Stock Bugfix ROM Cave (mods/bugfix)
 ; Covers: W3C-B1, W3B-B2, W3B-B1 (4 framing hooks), W3A-B5 (2 helpers), W3A-B6 + W3A-B5d (3 helpers)
 ; Cave: 0x107D2000..0x107D27FF (all 0xFF in stock fw/fwdc218b_dec.bin)
 

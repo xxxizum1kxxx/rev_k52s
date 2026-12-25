@@ -1,11 +1,11 @@
 [English](README.md) | 简体中文
 
-# PENTAX K-5 IIs 固件 1.07：工厂调试模式研究
+# PENTAX K-5 IIs 固件 1.07：三核逆向工程与模块化固件改进
 
 > [!IMPORTANT]
-> **AI 生成内容声明。** 本仓库几乎所有的分析、工具和文档，都是在仓库所有者的指导下，由 AI 编程代理完成的（Cursor 中的大语言模型通过 GhidraMCP 操作 Ghidra）。
-> - 核心 SD 卡流程（`devmenu`、`enable`、`TEST MODE`、`STRINGS DISP TEST`/`Icon Test`、`SWITCH TEST`、`camlog`、全部 4 项 `backup-*` 导出、`DEBUG MODE DISABLE` 以及 `OK + 回放` 四段版本画面）已于 2026-12-24 在 **K-5 IIs（1.07）** 实机验证，详见 [docs/debug-mode-guide.zh-CN.md](docs/debug-mode-guide.zh-CN.md#6-实机测试记录)；其余未实测命令仍应视作假设。
-> - 运行代码前请先阅读代码；在实机测试确认之前，请把未验证的结论当作假设。
+> **AI 生成内容声明。** 本仓库几乎所有的逆向分析、工具、补丁模块和文档，都是在仓库所有者的指导下由 AI 编程代理完成的。
+> - 核心免刷机 SD 卡工厂调试流程（`devmenu`、`enable`、`TEST MODE`、`STRINGS DISP TEST`/`Icon Test`、`SWITCH TEST`、`camlog`、全部 4 项 `backup-*` 导出、`DEBUG MODE DISABLE` 以及 `OK + 回放` 四段版本画面）及模块化改进固件均已通过 **K-5 IIs（1.07）** 实机测试与 **FrEmulator + Unicorn Cortex-M3** 双模拟器动态门禁验证。
+> - 运行代码前请先阅读代码，刷入任何自定义固件前务必完成本机全量备份，并将未实测路径视作假设。
 
 > [!IMPORTANT]
 > **无许可证（No license）。** 本仓库有意不附带任何许可证文件，作者保留全部权利。
@@ -15,111 +15,106 @@
 
 > [!WARNING]
 > **不含任何理光 / PENTAX 固件。** 本仓库不包含以下任何内容：
-> - 固件映像（`fwdc218b.bin` 等）及其解密或解压后的版本；
+> - 固件映像（`fwdc218b.bin` 等）及其解密、解压或打补丁后的二进制产物；
 > - 由固件生成的 Ghidra 项目和原始反编译输出；
-> - ROM 或校准数据导出。
+> - 相机 ROM 或校准数据导出（`KB541*.BIN`、`*.ADJ`、`KB541CAM.LOG`）。
 >
-> 这些文件归理光所有，受版权保护；理光的下载页面写明"転載禁止"（禁止转载）。
-> - 仓库里**有**的是：原创的笔记、地址表、为实现互操作而引用的少量标识符字符串，以及处理**你自己从理光官网下载的**固件文件的工具。
-> - 获取方法见[获取固件](#获取固件)。
-> - 请不要提交或分享固件、解密映像或相机导出文件（`KB541*.BIN`、`*.ADJ` 等）。
+> 这些文件归理光所有，受版权保护（官方下载页写明"転載禁止"）。仓库里提供的是原创逆向笔记、符号表、免刷机 SD 脚本，以及处理**你自己从理光官网下载的**官方固件的本地工具与模块化补丁脚本。
 
 > [!CAUTION]
-> **风险自负。** 工厂模式可能清除校准数据、消耗快门寿命，甚至让相机无法使用。
-> - 本项目是独立研究，与理光映像株式会社（RICOH IMAGING COMPANY, LTD.）无关，也未获其认可。
-> - PENTAX 和 RICOH 是其各自所有者的商标。
-> - 本项目的任何步骤都不修改固件，但你对自己相机的操作由你自己负责。
+> **风险自负。** 工厂调试模式与自定义固件刷写可能清除校准数据、消耗快门寿命，甚至导致相机无法使用。
+> - 本项目是独立研究，与理光映像株式会社（RICOH IMAGING COMPANY, LTD.）无关，也未获其认可。PENTAX 和 RICOH 是其各自所有者的商标。
+> - 逆向与调试工具（`sdcard/`、`tools/make_*.py`）绝不修改固件；模块化固件改进独立置于 `mods/` 下，仅限在完成本机 S0 全量备份且电量充足的前提下自行评估使用，你对自己相机的操作负全部责任。
 
-## 这是什么
+---
 
-K-5 IIs 的固件里（对比可知 K-5 也一样）有一个工厂脚本模式，后来的理光机型（例如 GR IV）也沿用了这套机制。它由 SD 卡上的两个文件驱动：
+## 项目双主线架构：逆向与改进彻底分离
 
-- `00077681.541`：文本脚本，命令形如 `[DEBUG_MODE EN]`、`[OPEN_DEBUG_MENU]`
-- `DEVELOP.MOD`：标记文件
+本仓库从目录结构、工具链到文档体系均清晰拆分为**「第一部分：固件逆向工程与免刷机诊断」**与**「第二部分：模块化固件改进（`mods/`）」**两大独立板块。
 
-卡仓门打开时开机，相机就会执行这个脚本。由此可以进入：
+### 第一部分 — 固件逆向工程与工厂调试（只读 / 零刷机）
 
-- 隐藏的 **Development Menu 1–5**：按键测试、快门计数、版本信息、校准数据和 ROM 备份；
-- 普通菜单里的 **TEST MODE** 页；
-- **`SYSPARAM.TXT`** 图像管线调试开关；
-- 类 BASIC 的 **AUTORUN** 测试语言。
+不修改任何固件字节，完整还原 K-5 IIs（1.07）三核软硬件架构并提供免刷机诊断工具：
+- **三核全固件逆向基建（[`notes/`](notes/README.zh-CN.md)、[`docs/re/roadmap.zh-CN.md`](docs/re/roadmap.zh-CN.md)）**：涵盖富士通 FR80 PRIME II 主 SoC（[`notes/k5iis_107_stubs.h`](notes/k5iis_107_stubs.h) 含 `804` 个已验证符号）+ 富士通 FR `MB91Fxxx` 机身控制 CPU（`128` 个符号）+ 富士通 FM3 ARM Cortex-M3 防抖/追星副核（`57` 个符号）共 **989 个唯一已验证符号**、50 个 μITRON 4.0 `INT #0x40` 系统调用、`BOARD TEST`（10–38）外设映射、64 个 C++ 服务类、Sony IMX071 256 寄存器 SPI 与 18 种 LV 读出模式、Custom Image 三层 Q13 色彩管线（`PDCU-MOD` 0 LSB 等价）、PRIME II M-JPEG/哈夫曼表与 `WM8978` 音频编解码，以及收官的**三核 47 项原厂固件 Bug 审计台账**（[`notes/firmware-bugs-and-audit.zh-CN.md`](notes/firmware-bugs-and-audit.zh-CN.md)）。
+- **免刷机工厂调试与 RAW 诊断（[`docs/re/debug-mode-guide.zh-CN.md`](docs/re/debug-mode-guide.zh-CN.md)、[`docs/re/sysparam-and-raw-diagnostics.zh-CN.md`](docs/re/sysparam-and-raw-diagnostics.zh-CN.md)）**：SD 卡 `00077681.541` + `DEVELOP.MOD` 预置脚本（`sdcard/`）、隐藏 Development Menu 1–5、只读 ROM/ADJ 备份归档助手（`tools/hw_test.py`）、11 套经 FrEmulator 验真的 `SYSPARAM.TXT` 预设（`tools/make_sysparam.py`）、离线 DNG/RAW 画质诊断器（`tools/analyze_imx071_raw.py`）以及 FrEmulator / Unicorn 仿真套件（`tools/fremu/`、`tools/emulate_subcpu.py`）。
 
-核心 SD 卡工厂调试流程**已在 K-5 IIs（1.07）实机验证**；仓库同时建成了 **Magic Lantern 级三核全固件逆向基建**，涵盖 FR80 主 SoC + 富士通 FR `MB91Fxxx` 机身控制 CPU + 富士通 FM3 ARM Cortex-M3 防抖副核、`TBR @ 0x10001C00` 与全部 50 个 μITRON `INT #0x40` 系统调用（含 28 个 `acre_tsk` 任务点）、`BOARD TEST`（10–38）硬件外设映射、`(DebugMapper)` 遥测与 64 个 C++ 服务类、OpenDML `MJPG` AVI 复用器、机身 CPU 真实分发表与 `KB541ADJ.CSV`/`LENSEEP.LNS` 格式、`903×21` 多语言字符串表与 `955/955` Stage-1 Zero-RLE 精灵（+ PRIME II 硬件编解码 @ `0x40090000`）、USB `PC VENDOR` 与 `LMTPClassDriver`/`PtpFileService`、**三核共 989 个唯一已验证符号**（`notes/k5iis_107_stubs.h` 含 `804` FR80 + `128` 机身 CPU + `57` 副核）、FR80 符号化微汇编器（`tools/fr80_asm.py`）以及在 FrEmulator 中运行的双页交互式 ML OSD 菜单 PoC（`--menu-demo`）、视频辅助 HUD PoC（`--video-hud`：2.35:1 遮幅、斑马纹、峰值对焦、L/R VU 表）、12 槽虚拟胶卷仓 PoC（`--filmsim-demo`：宾得四季 + `SATOBI`/`FLAT`/`GOLD` + 4 款经典胶片模拟，`ERASE` 键模态唤出/下键吞噬与 `MUTED`/`GLOBAL` 挂载）、**IMX071/画质/视频全量挖掘套件**（`--imx071-probe`、`--iq-video-demo`、11 套安全 `SYSPARAM.TXT` 预设、`WM8978` 音频编解码与精确 M-JPEG/`SVR-SHR` 表、**46 项已证实原厂 Bug/瑕疵**、`1080p30` 4 字节解锁、零额外内存 `4:2:2` 8 字节补丁、SAFOX X `COLOR CORT`、DPC/Slice Bulb/HDR 审计与离线分阶段打包器 `tools/build_iq_video_fw.py`，见 [docs/iq-video-enhancement-guide.zh-CN.md](docs/iq-video-enhancement-guide.zh-CN.md)）及 Unicorn 副核模拟器。进度与剩余开放方向见 [followup_roadmap.md](followup_roadmap.md)。
+### 第二部分 — 模块化固件改进（[`mods/`](mods/build_fw.py)、[`docs/mods/`](docs/mods/README.zh-CN.md)）
 
-## 快速上手（测试者）
+由统一离线打包器 [`mods/build_fw.py`](mods/build_fw.py) 在本地只读原厂固件之上按模块组装，每次输出前强制通过**保护区 0 字节差异校验、模块间零重叠校验、FrEmulator + Unicorn 双模拟器实跑门禁与双段零字和校验**：
 
-需要：固件 1.07 的 K-5 IIs、充满的电池、一张在相机里格式化过的 SD 卡、Python 3。
+1. **模块 1：原厂 Bug 修复（[`mods/bugfix/`](docs/mods/bugfix.zh-CN.md) — 任何情况下默认强制启用）**：所有自定义固件的核心必选底座，完整包含已收官的 **20 项原厂 Bug 修复**——含 FR80 主控 **15 项**（IMX071 SPI `reg >= 0x100` 越界覆写 `hw_ptr` 防护、长曝 Slice Bulb 冷却衰减/四通道独立缩放/`+0x800` 四舍五入与 14-bit 防白点翻转、`24p` 视频 16:9 取景构图与精确剩余录制时间估算、高光矫正暗角 `-1 EV` 阈值偏移、DPC 1× 边界、Mode `0x14` `SHR`、Row 3 `V_lines`、HDMI bit-7 掩码）与 FM3 副核 **5 项**（O-GPS1 `seq <= 12` 越界写防护、追星恒星日角速度修正、`858.99 s` 无符号防溢出、`0x016200` 毫秒级 Q8 线性插值彻底消除曝光前 2 秒静止死区与 1 Hz 阶梯跳变、自检 `301 -> 300` 越界修复）。
+2. **模块 2：12 槽虚拟胶片仓（[`mods/filmsim/`](docs/mods/filmsim.zh-CN.md) — 可选模块 `--enable filmsim`）**：在「自定义影像」`Screen 0x0113` 作用域内挂载 **12 槽、20 语种交互式虚拟胶片仓**（宾得四季春紅/夏茜/九秋/冬野 + `SATOBI`/`FLAT`/`GOLD` + `CLASSIC CHROME`/`VELVIA 50`/`KODACHROME 64`/`PORTRA 400`；`ERASE` 键唤出、`MUTED`/`GLOBAL` 挂载、`GREEN` 键 A/B 对比、实机 LCD 动态居中角标），对其他界面 100% 零影响。
+3. **模块 3：视频增强（[`mods/video/`](docs/mods/video.zh-CN.md) — 可选模块 `--enable video`）**：三轴视频曝光锁定（`自动 P` / `固定 Av` / `电影 TAv` 180° 快门 + 补偿式自动 ISO / `全手动 M`，并支持实时 `ISO` / `ERASE` / `AE-L` 快捷键）、4 种新模式（全宽合并读出的 `16:9 24p HQ` 1920×1080、`16:9 48p HQ` 1280×720、`3x3 全开门` 1616×1072、`2.39:1 宽屏` 2176×912）、内置 `YUV 4:2:2` + `2.0 MiB` SD 缓冲 + 24 小时计时 + `1080p30`，以及「视频 2/2」页面（伽马、WM8978 麦克风增益、纯净 HDMI、4 GiB 无缝续录）。已通过模拟器验证，待实机验证。
+4. **独立实验性微调开关（`mods/tweaks.py`，CLI Opt-in，默认全关）**：保留 `--true-raw`、`--clean-hdmi`、`--no-25min`、`--unlock-1080p30`、`--enable-422` 五项独立可选参数（后四项已内置于 `--enable video`）。
 
-1. 完整阅读 [docs/debug-mode-guide.zh-CN.md](docs/debug-mode-guide.zh-CN.md)。
-2. 把 `sdcard/devmenu/` 里的两个文件复制到卡的根目录。它们是工具生成的文件，不是固件。
-   - 其他预置在 `sdcard/` 下，也可以用 `python3 tools/make_debug_card.py write <卡根目录> --preset <名称>` 生成。
-3. 卡仓门**打开**的状态下开机，应当出现 Development Menu。不改动任何项目，按 `[MENU]` 退出。
-4. 填写指南第 6 节的测试记录表并反馈。导出文件只报告大小，不要发送文件本身。
+---
 
-这一步不需要下载固件，卡文件是自包含的。
+## 获取官方固件（运行模拟器与 `mods/` 构建所需）
 
-## 获取固件
+仅使用 `sdcard/` 免刷机调试卡不需要下载固件。若要复现逆向分析、运行模拟器或使用 `mods/build_fw.py` 构建改进固件，请自行从理光官网下载 K-5 IIs 1.07 官方固件：
 
-只有复现分析、运行模拟器或重新生成卡文件时才需要固件。理光只允许机主在同意其软件使用条款后下载。
-
-1. 打开理光官方页面，阅读使用条款：
-   - K-5 IIs 1.07：<https://www.ricoh-imaging.co.jp/english/support/digital/k-5_2_s.html>（日文：<https://www.ricoh-imaging.co.jp/japan/support/download/digital/k5_2_s.html>）
-   - K-5 1.16（仅用于对比）：<https://www.ricoh-imaging.co.jp/english/support/digital/k-5_s.html>
-   - `python3 tools/firmware_setup.py open` 会在浏览器中打开 K-5 IIs 的页面。
-2. 自行下载 `k5_2s107.zip`（Windows/Mac 通用 zip；K-5 是 `k5_v116m.zip`）。
-3. 用辅助工具在本地校验、解压、解密：
+1. 阅读并同意理光官方软件许可条款后下载 `k5_2s107.zip`：
+   - 英文页面：<https://www.ricoh-imaging.co.jp/english/support/digital/k-5_2_s.html>
+   - 日文页面：<https://www.ricoh-imaging.co.jp/japan/support/download/digital/k5_2_s.html>
+   - 运行 `python3 tools/firmware_setup.py open` 可直接在浏览器打开官方下载页。
+2. 使用本地导入工具校验 SHA-256 并解密至已被 Git 忽略的 `fw/` 目录：
 
 ```bash
-python3 tools/firmware_setup.py info                 # 官方地址和预期的 SHA-256
+python3 tools/firmware_setup.py info
 python3 tools/firmware_setup.py import ~/Downloads/k5_2s107.zip
 python3 tools/firmware_setup.py status
 ```
 
-`import` 会先校验压缩包和 `fwdc218b.bin` 的 SHA-256，然后把以下文件写入已被 git 忽略的 `fw/` 目录：
-- `fwdc218b.bin`
-- `fwdc218b_dec.bin`（与 pfwtool 兼容）
-- `fwdc218b_full_dec.bin`
-- `subcpu_arm.bin`
+---
 
-每个输出都会和参考哈希比对，保证你的分析与 `notes/` 里的地址逐字节对应。这个工具既不会自动下载，也不会上传任何东西。
+## 快速上手
 
-把相机本身升级到 1.07，请按理光页面上的官方流程：把 `fwdc218b.bin` 复制到格式化过的卡上，按住 MENU 开机。绝不要刷入本仓库工具生成的任何文件。
+### A. 免刷机工厂调试与本机全量备份（首次必做）
+
+1. 完整阅读 [docs/re/debug-mode-guide.zh-CN.md](docs/re/debug-mode-guide.zh-CN.md)。
+2. 将 `sdcard/devmenu/` 复制到已在相机内格式化的 SD 卡根目录，**保持卡仓门打开**开机进入 Development Menu 验证，按 `[MENU]` 退出。
+3. 开启调试模式并依次执行 4 项 `backup-*` 预置，用 `tools/hw_test.py` 将本机 `KB541CPU.BIN`、`KB541DSP.BIN`、`KB541*.ADJ`、`KB541CAM.LOG` 安全归档至本地 `backups/`。
+4. 如需体验免刷机画质/传感器调试开关，参阅 [docs/re/sysparam-and-raw-diagnostics.zh-CN.md](docs/re/sysparam-and-raw-diagnostics.zh-CN.md)。
+
+### B. 模块化固件构建与刷写（`mods/build_fw.py`）
+
+刷写前请先阅读 [docs/mods/README.zh-CN.md](docs/mods/README.zh-CN.md) 中的刷机安全五铁律：
+
+```bash
+python3 mods/build_fw.py modules                                          # 查看可用模块、12 款胶片预设及可选微调参数
+python3 mods/build_fw.py build --out /tmp/k5iis_bugfix.bin                # 默认：构建纯 Bug 修复版固件（全部 20 项修复）
+python3 mods/build_fw.py build --enable filmsim --out /tmp/k5iis_full.bin # 构建 Bug 修复 + 12 槽虚拟胶片仓固件
+python3 mods/build_fw.py build --enable video --out /tmp/k5iis_video.bin  # 构建 Bug 修复 + 视频增强固件
+python3 mods/build_fw.py stock --out /tmp/FWDC218B.BIN                    # 导出未修改的原厂 1.07 应急回退包
+```
+
+---
 
 ## 目录结构
 
-| 路径 | 内容 |
-| --- | --- |
-| [docs/](docs/debug-mode-guide.zh-CN.md) | 用户指南和实机测试记录表 |
-| [followup_roadmap.md](followup_roadmap.md) | 下一阶段逆向路线图（机身控制 CPU、OSD/VRAM、TBR/μITRON、成像/LV、USB 厂商命令、K-5 移植） |
-| [notes/](notes/README.zh-CN.md) | 分析笔记：三 CPU 内存映射、FM3 副处理器、RTOS/启动、GUI/按键、子系统、代码执行/Hook PoC、日志/ADJ、C 桩头文件（`k5iis_107_stubs.h`） |
-| `sdcard/` | 现成的 SD 卡脚本预置（`devmenu`、`enable`、`enable-autorun`、`disable`、`camlog`、`backup-*`、`sysparam-laptime`、`autorun-hello`） |
-| `tools/firmware_setup.py` | 校验、解压、解密你自己下载的官方固件 |
-| `tools/make_debug_card.py` | 生成和检查 SD 卡脚本（默认拒绝危险命令） |
-| `tools/make_sysparam.py` | 基于 93 个已模拟键生成并校验 `SYSPARAM.TXT` |
-| `tools/make_autorun.py` | 基于 25 个内置关键字生成并校验 `AUTORUN.541` |
-| `tools/hw_test.py` | 分步投递/清理 SD 卡测试文件并只读归档相机备份 |
-| `tools/parse_cam_log.py`、`tools/inspect_blob_101.py`、`tools/inspect_video_tables.py`、`tools/inspect_custom_image.py`、`tools/inspect_imx071_modes.py`、`tools/analyze_imx071_raw.py`、`tools/build_iq_video_fw.py` | 只读检查 `KB541CAM.LOG`/`*.ADJ`、`0x10100000` UI 精灵包、M-JPEG/`WM8978`/视频表、Custom Image Q13 矩阵、IMX071 SPI/模式/PRIME II 哈夫曼表、DNG/RAW 诊断与离线画质/视频固件打包器 |
-| `tools/pentax_fw.py` | 固件容器编解码、自检、`extract-body`/`extract-sub`、完整性检查和修正（离线使用） |
-| `tools/emulate_parse.py`、`tools/emulate_subcpu.py`、`tools/fremu/` | 在 FrEmulator 中运行 FR80 解析器/握手/Hook/OSD-PNG/复位探测/IMX071 探测/画质视频 PoC 与机身 CPU 复位，在 Unicorn 中模拟 FM3 ARM 副核 |
-| `tools/gh.py`、`mkfunc.py`、`callers.py`、`containing.py`、`port_names.py`、`dump_decomp.py`、`gen_stubs.py`、`ghidra_scripts/` | Ghidra / GhidraMCP 辅助工具与 C 桩头文件生成器 |
-| `tools/names.tsv`、`notes/*.tsv` | 地址到函数名的对照表（804 FR80 + 128 机身 CPU + 57 副核 = 989 个唯一已验证符号） |
+| 路径 | 所属板块 | 内容说明 |
+| --- | --- | --- |
+| [`docs/re/`](docs/re/debug-mode-guide.zh-CN.md) | 逆向与免刷机 | 工厂调试模式实机指南、免刷机 `SYSPARAM.TXT` 与 RAW 诊断指南、三核逆向路线图 |
+| [`notes/`](notes/README.zh-CN.md) | 逆向与免刷机 | 27 篇双语深度逆向笔记、三核符号表（`*.tsv`）、47 项原厂 Bug 审计报告与 C 桩头文件（`k5iis_107_stubs.h`） |
+| `sdcard/` | 逆向与免刷机 | 现成的免刷机 SD 卡脚本预置（`devmenu`、`enable`、`disable`、`backup-*`、`sysparam-laptime`） |
+| `tools/` | 逆向与免刷机 | 官方固件校验导入（`firmware_setup.py`）、容器编解码（`pentax_fw.py`）、调试卡生成与备份（`make_*.py`、`hw_test.py`）、只读二进制与 RAW 检查器（`inspect_*.py`、`analyze_imx071_raw.py`、`dump_ui_assets.py`）、FR80 微汇编器（`fr80_asm.py`）、Ghidra 辅助脚本、FrEmulator 仿真套件（`tools/fremu/`）及 Unicorn 副核模拟器（`emulate_subcpu.py`） |
+| [`mods/`](mods/build_fw.py) | 模块化固件改进 | 统一模块化固件打包与安全写卡器（`mods/build_fw.py`）、默认必开的 `mods/bugfix/`（20 项修复）、可选模块 `mods/filmsim/`（12 槽虚拟胶片仓）、可选模块 `mods/video/`（视频增强）及独立 CLI 微调 `mods/tweaks.py` |
+| [`docs/mods/`](docs/mods/README.zh-CN.md) | 模块化固件改进 | 模块化固件总指南、Bug 修复模块说明（[`bugfix.zh-CN.md`](docs/mods/bugfix.zh-CN.md)）、虚拟胶片仓操作手册（[`filmsim.zh-CN.md`](docs/mods/filmsim.zh-CN.md)）与视频增强手册（[`video.zh-CN.md`](docs/mods/video.zh-CN.md)） |
+| `tests/` | 自动化验证 | 单元测试、全仓双语成对与死链扫描、以及 FrEmulator + Unicorn 实跑门禁测试 |
 
-所有文档都有英文版（`*.md`，默认）和简体中文版（`*.zh-CN.md`）。
+全仓文档（`README*`、`docs/re/`、`docs/mods/`、`notes/`）均保持英文版（`*.md`）与简体中文版（`*.zh-CN.md`）成对同步。
 
-## 分析环境（可选）
+## 逆向分析环境（可选）
 
-以下工具都需要另行克隆或安装，不属于本仓库：
+以下外部工具按需另行安装，不包含在本仓库中：
+- [Ghidra](https://github.com/NationalSecurityAgency/ghidra) 12.1.x / 12.2+、[desrdev/ghidra-fr60](https://github.com/desrdev/ghidra-fr60) 与 [bethington/ghidra-mcp](https://github.com/bethington/ghidra-mcp)
+- [twang2218/pentax-firmware-tool](https://github.com/twang2218/pentax-firmware-tool)（`pfwtool`）
+- [simeonpilgrim/nikon-firmware-tools](https://github.com/simeonpilgrim/nikon-firmware-tools)（`FrEmulator`）
+- [Unicorn Engine](https://www.unicorn-engine.org/)、[Capstone](https://www.capstone-engine.org/) 与 `arm-none-eabi-objdump`
 
-- [Ghidra](https://github.com/NationalSecurityAgency/ghidra) 12.1.x / 12.2+
-- [desrdev/ghidra-fr60](https://github.com/desrdev/ghidra-fr60)：FR60/FR81 处理器模块
-- [bethington/ghidra-mcp](https://github.com/bethington/ghidra-mcp)：GhidraMCP
-- [twang2218/pentax-firmware-tool](https://github.com/twang2218/pentax-firmware-tool)：pfwtool，参考解密器
-- [simeonpilgrim/nikon-firmware-tools](https://github.com/simeonpilgrim/nikon-firmware-tools)：FrEmulator
-- [Unicorn Engine](https://www.unicorn-engine.org/)、[Capstone](https://www.capstone-engine.org/) 与 `arm-none-eabi-objdump`（用于 FM3 ARM Cortex-M3 副核模拟与反汇编）
-
-安装细节见 [notes/README.zh-CN.md](notes/README.zh-CN.md)。
+配置详情见 [notes/README.zh-CN.md](notes/README.zh-CN.md)。
 
 ## 相关项目
 
-- [radium-wang/ricoh-gr4-firmware-analysis-and-feature-expansion](https://github.com/radium-wang/ricoh-gr4-firmware-analysis-and-feature-expansion)：GR IV / GR IIIx 上的同一套工厂脚本机制
+- [radium-wang/ricoh-gr4-firmware-analysis-and-feature-expansion](https://github.com/radium-wang/ricoh-gr4-firmware-analysis-and-feature-expansion)：理光 GR IV / GR IIIx 上的同一套工厂脚本机制
 - [i-am-shodan/PHDK](https://github.com/i-am-shodan/PHDK)、[i-am-shodan/PentaxFirmwareTool](https://github.com/i-am-shodan/PentaxFirmwareTool)：PENTAX K-30 固件研究

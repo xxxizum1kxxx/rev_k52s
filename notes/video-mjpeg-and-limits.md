@@ -89,11 +89,11 @@ Assuming 32 kHz 16-bit stereo PCM audio (`128 KB/s`):
 ## 5. Wave 3 Breakthroughs: `1080p30` Unlock (4 B) & Zero-Alloc `4:2:2` Movie Capture (8 B)
 
 - **`1080p30` is gated ONLY in the Movie Menu UI (`0x1040AC1A..0x1040AD5A`, widget `0x01170014`)**: Every downstream stage (`0x1052B942`, `0x10552664 → 0x05`, `CCisDriver::set_lv_mode` → `0x18` → `TimingMgr` Row 4 `30.00 fps`, `0x10534DAC`, and all 4 callers of `0x107A25B4[2] = 33,333 µs`) already supports `1080p30` natively.
-  - Surgical 4-byte patch (implemented offline as `--unlock-1080p30` in `tools/build_iq_video_fw.py`):
+  - Surgical 4-byte patch (implemented offline as `--unlock-1080p30` in `mods/build_fw.py`):
     - `0x1040AC34` (`0x40AC34`): `a8 1c → a8 2c` (`CMP #1,R12 → CMP #2,R12`)
     - `0x1040AD0E` (`0x40AD0E`): `c0 10 → c0 20` (`LDI:8 #1,R0 → LDI:8 #2,R0`)
   - Throughput (incl. `128 kB/s` audio): `★★★` = **12.50 MB/s target / 14.97 MB/s peak** (tight on SDHC), `★★` = **9.53 / 11.41 MB/s**, `★` = **6.84 / 8.19 MB/s**.
 - **`1080p24` & `720p60` status**: `1080p24` (`a8 0c` / `c0 00`) hits **`W3B-B1`** (`0x105526B4` selects 3:2 `0x01` instead of 16:9) and **`W3B-B2`** (UI timer uses 25 fps). `720p60` exists in `0x107A25B4[3]` and `TimingMgr` Row 5 (`60.00 fps`) but is omitted from `0x1052B94E`, `0x10552664`, and `0x107C3318` (**`W3B-B3`**).
 - **`4:2:2` M-JPEG movie capture — ZERO extra RAM needed (8 B patch)**: Both 4-slot movie YUV pools (`this+0x138C/13A4`, `0x1055314A/72`) are **already allocated at full `4:2:2` size (`0x3FC000` B = `1920×1088×2` each, 32 MiB total)** (**`W3B-B4`**), resize input is already `4:2:2`, and HW resize (`0x10525324`) + HW JPEG (`0x10520854`) already support `fmt = 1`.
-  - Surgical 8-byte patch (implemented offline as `--enable-422` in `tools/build_iq_video_fw.py`): `0x1054AE58` (`c0 2c→c0 1c`), `0x1054DFA4` (`b0 2c→b0 1c`), `0x1054F8E2` (`c0 21→c0 11`), `0x1054F9C6` (`b0 2c→b0 1c`). Verify `SOF0` (`0x21` vs `0x22`) in the first `00dc` frame on hardware.
+  - Surgical 8-byte patch (implemented offline as `--enable-422` in `mods/build_fw.py`): `0x1054AE58` (`c0 2c→c0 1c`), `0x1054DFA4` (`b0 2c→b0 1c`), `0x1054F8E2` (`c0 21→c0 11`), `0x1054F9C6` (`b0 2c→b0 1c`). Verify `SOF0` (`0x21` vs `0x22`) in the first `00dc` frame on hardware.
 - *Clarification:* All 12 callers of `0x107813EC` belong to the **TV/HDMI/OSD display output table**, not movie recording.

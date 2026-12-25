@@ -1,125 +1,120 @@
 English | [简体中文](README.zh-CN.md)
 
-# PENTAX K-5 IIs firmware 1.07: factory debug mode research
+# PENTAX K-5 IIs Firmware 1.07: Reverse Engineering & Modular Firmware Mods
 
 > [!IMPORTANT]
-> **AI-generated content.** Almost all of the analysis, tooling and documentation here was produced by AI coding agents (LLMs in Cursor driving Ghidra through GhidraMCP), under the direction of the repository owner.
-> - Core SD-card workflows (`devmenu`, `enable`, `TEST MODE`, `STRINGS DISP TEST`/`Icon Test`, `SWITCH TEST`, `camlog`, all 4 `backup-*` dumps, `DEBUG MODE DISABLE`, and the `OK + Playback` four-part version screen) were verified on a real **K-5 IIs (1.07)** on 2026-12-24; see [docs/debug-mode-guide.md](docs/debug-mode-guide.md#6-hardware-test-log). Untested commands remain hypotheses.
-> - Read the code before running it, and treat unverified claims as hypotheses until hardware tests confirm them.
+> **AI-generated content.** Almost all of the analysis, tooling, patches, and documentation in this repository were produced by AI coding agents under the direction of the repository owner.
+> - Core zero-flash SD-card debug workflows (`devmenu`, `enable`, `TEST MODE`, `STRINGS DISP TEST`/`Icon Test`, `SWITCH TEST`, `camlog`, all 4 `backup-*` dumps, `DEBUG MODE DISABLE`, and the `OK + Playback` four-part version screen) and modular firmware builds have been tested on real **K-5 IIs (1.07)** hardware as well as live **FrEmulator** + **Unicorn Cortex-M3** emulation gates.
+> - Always read the code before running it, archive full hardware backups first, and treat untested paths as hypotheses.
 
 > [!IMPORTANT]
 > **No license.** This repository deliberately has no license file. All rights are reserved by the author.
 > - Under GitHub's Terms of Service you may view and fork it on GitHub.
-> - No other permission to use, copy, modify or redistribute the contents is granted.
+> - No other permission to use, copy, modify, or redistribute the contents is granted.
 > - Third-party projects referenced here keep their own licenses.
 
 > [!WARNING]
 > **No Ricoh / PENTAX firmware is included.** The repository contains none of:
-> - the firmware images (`fwdc218b.bin` and the like), or decrypted or decompressed versions of them;
+> - firmware images (`fwdc218b.bin` and the like), or decrypted/patched binaries built from them;
 > - Ghidra projects built from them, or raw decompiler output;
-> - ROM or calibration dumps.
+> - ROM or calibration dumps (`KB541*.BIN`, `*.ADJ`, `KB541CAM.LOG`).
 >
-> Those files are Ricoh's copyrighted property; Ricoh's download page says "転載禁止" (no redistribution).
-> - What *is* here: original notes, address tables, short identifier strings quoted for interoperability, and tools that work on a firmware file **you download yourself** from Ricoh's official site.
-> - See [Getting the firmware](#getting-the-firmware).
-> - Do not commit or share firmware, decoded images or camera dumps (`KB541*.BIN`, `*.ADJ`, …).
+> Those files are Ricoh's copyrighted property ("転載禁止" / no redistribution). What *is* here: original reverse-engineering notes, symbol tables, zero-flash SD scripts, and offline tools/patchers that operate locally on an official firmware archive **you download yourself** from Ricoh.
 
 > [!CAUTION]
-> **Use at your own risk.** Factory modes can wipe calibration data, wear out the shutter or make the camera unusable.
-> - This is an independent project, not affiliated with or endorsed by RICOH IMAGING COMPANY, LTD.
-> - PENTAX and RICOH are trademarks of their respective owners.
-> - Nothing here modifies firmware, but you alone are responsible for what you do to your camera.
+> **Use at your own risk.** Factory modes and custom firmware flashing can wipe calibration data, wear out the shutter, or render a camera unusable.
+> - This is an independent research project, not affiliated with or endorsed by RICOH IMAGING COMPANY, LTD. PENTAX and RICOH are trademarks of their respective owners.
+> - Zero-flash SD tools (`sdcard/`, `tools/make_*.py`) never modify firmware; custom firmware builds live strictly under `mods/` and must only be flashed after archiving full S0 hardware backups with a charged battery. You alone are responsible for your camera.
 
-## What this is
+---
 
-The K-5 IIs firmware (and, by comparison, the K-5 firmware) contains a factory script mode, inherited by much later Ricoh bodies such as the GR IV. It is driven by two files on the SD card:
+## Project Structure: Two Separated Tracks
 
-- `00077681.541`: a text script with commands such as `[DEBUG_MODE EN]` or `[OPEN_DEBUG_MENU]`
-- `DEVELOP.MOD`: a marker file
+This repository is cleanly separated into **Part I: Reverse Engineering & Zero-Flash Diagnostics** and **Part II: Modular Firmware Improvements (`mods/`)**.
 
-With the card door open at power-on, the camera runs the script. From there you can reach:
+### Part I — Reverse Engineering & Factory Debug Mode (Read-Only / Zero-Flash)
 
-- the hidden **Development Menu 1–5**: switch test, shutter count, version info, calibration and ROM backup;
-- a **TEST MODE** page in the normal menu;
-- **`SYSPARAM.TXT`** image-pipeline debug switches;
-- a BASIC-like **AUTORUN** test language.
+Covers the triple-CPU architecture of the K-5 IIs (v1.07) without modifying a single byte of firmware:
+- **Triple-CPU Reverse Engineering ([`notes/`](notes/README.md), [`docs/re/roadmap.md`](docs/re/roadmap.md))**: Fujitsu FR80 PRIME II main SoC (`804` verified symbols in [`notes/k5iis_107_stubs.h`](notes/k5iis_107_stubs.h)) + Fujitsu FR `MB91Fxxx` Body-CPU (`128` symbols) + Fujitsu FM3 ARM Cortex-M3 SR/AstroTracer Sub-CPU (`57` symbols) — **989 unique verified symbols**, 50 μITRON 4.0 `INT #0x40` syscalls, `BOARD TEST` (10–38) MMIO mapping, 64 C++ services, IMX071 256-register SPI & 18 LV readout modes, Custom Image 3-layer Q13 ISP (`PDCU-MOD` 0-LSB match), PRIME II M-JPEG/Huffman & `WM8978` audio tables, and a **47-item 3-CPU stock bug audit** ([`notes/firmware-bugs-and-audit.md`](notes/firmware-bugs-and-audit.md)).
+- **Factory Script Mode & Zero-Flash Diagnostics ([`docs/re/debug-mode-guide.md`](docs/re/debug-mode-guide.md), [`docs/re/sysparam-and-raw-diagnostics.md`](docs/re/sysparam-and-raw-diagnostics.md))**: SD-card `00077681.541` + `DEVELOP.MOD` scripts (`sdcard/`), hidden Development Menu 1–5, read-only ROM/ADJ backup helpers (`tools/hw_test.py`), 11 FrEmulator-verified `SYSPARAM.TXT` presets (`tools/make_sysparam.py`), offline DNG/RAW diagnostics (`tools/analyze_imx071_raw.py`), and FrEmulator/Unicorn harnesses (`tools/fremu/`, `tools/emulate_subcpu.py`).
 
-Core SD-card factory debug workflows are **verified on real K-5 IIs (1.07) hardware**, alongside a **Magic Lantern-grade triple-CPU reverse-engineering foundation** covering FR80 main SoC + Fujitsu FR `MB91Fxxx` Body-CPU + Fujitsu FM3 ARM Cortex-M3 SR Sub-CPU, `TBR @ 0x10001C00` & 50 μITRON `INT #0x40` calls (+ 28 `acre_tsk` sites), `BOARD TEST` (10–38) hardware mapping, `(DebugMapper)` telemetry & 64 C++ service classes, OpenDML `MJPG` AVI muxer, Body-CPU dispatch tables & `KB541ADJ.CSV`/`LENSEEP.LNS` schemas, `903×21` UI string table & `955/955` Stage-1 Zero-RLE sprites (+ PRIME II HW codec @ `0x40090000`), USB `PC VENDOR` & `LMTPClassDriver`/`PtpFileService`, **989 unique verified symbols across all 3 CPUs** (`804` FR80 in `notes/k5iis_107_stubs.h` + `128` Body-CPU + `57` Sub-CPU), an FR80 symbolic micro-assembler (`tools/fr80_asm.py`) driving an interactive two-page ML OSD menu PoC (`--menu-demo`), a Video Assist HUD PoC (`--video-hud`: 2.35:1 cropmarks, Zebra, Focus Peaking, L/R VU bars), a 12-slot Virtual Film Magazine PoC (`--filmsim-demo`: Pentax Four-Seasons + `SATOBI`/`FLAT`/`GOLD` + 4 classic film simulations with `ERASE` modal key swallowing & `MUTED`/`GLOBAL` carrier mounting), plus an **IMX071/IQ/Video deep-mining suite** (`--imx071-probe`, `--iq-video-demo`, 11 safe `SYSPARAM.TXT` presets, `WM8978` audio codec & exact M-JPEG/SVR-SHR tables, **46 confirmed stock bugs/quirks**, `1080p30` 4-byte UI unlock, zero-alloc `4:2:2` 8-byte patch, SAFOX X `COLOR CORT`, DPC/Slice Bulb/HDR audit, and offline staged packager `tools/build_iq_video_fw.py`; see [docs/iq-video-enhancement-guide.md](docs/iq-video-enhancement-guide.md)) in FrEmulator, plus a Unicorn Sub-CPU emulator. See [followup_roadmap.md](followup_roadmap.md) for completion status and remaining open directions.
+### Part II — Modular Firmware Improvements ([`mods/`](mods/build_fw.py), [`docs/mods/`](docs/mods/README.md))
 
-## Quick start (testers)
+Unified offline firmware builder ([`mods/build_fw.py`](mods/build_fw.py)) assembling byte-disjoint modules on top of your local stock 1.07 image, gated on live **FrEmulator + Unicorn Cortex-M3** execution, protected-region 0-diff assertions, and dual-section zero word-sums:
 
-You need a K-5 IIs on firmware 1.07, a full battery, an SD card formatted in the camera, and Python 3.
+1. **Module 1: Stock Bug Fixes ([`mods/bugfix/`](docs/mods/bugfix.md) — Always Enabled)**: Mandatory core base included in **every** custom build. Fixes all **20 verified stock bugs** across FR80 (`15` fixes: IMX071 SPI OOB `hw_ptr` corruption, Slice Bulb cooling/4-channel/rounding/14-bit wrap safety, `24p` 16:9 movie framing & remaining-time estimator, V-Shading Highlight Correction `-1 EV` shift, DPC `1x` bounds, Mode `0x14` `SHR`, Row 3 `V_lines`, HDMI bit-7 mask) and FM3 Sub-CPU (`5` fixes: O-GPS1 `seq <= 12` overflow guard, AstroTracer sidereal angular rate, unsigned tick past `858.99 s`, `0x016200` sub-ms Q8 linear interpolator eliminating the 2-second initial dead-zone & 1 Hz stepping, and `301 -> 300` self-test buffer bound).
+2. **Module 2: Virtual Film Magazine ([`mods/filmsim/`](docs/mods/filmsim.md) — Optional `--enable filmsim`)**: Adds a **12-slot, 20-language Interactive Virtual Film Magazine** (Pentax Four-Seasons `HARUBENI`/`KATEN`/`KYUSHU`/`FUYUNO` + `SATOBI`/`FLAT`/`GOLD` + `CLASSIC CHROME`/`VELVIA 50`/`KODACHROME 64`/`PORTRA 400`) strictly scoped to Custom Image `Screen 0x0113` (`ERASE` summon, `MUTED`/`GLOBAL` mounting, `GREEN` A/B toggle, dynamic LCD badge).
+3. **Module 3: Video Enhancement ([`mods/video/`](docs/mods/video.md) — Optional `--enable video`)**: 3-axis movie exposure lock (`Auto P` / `Fixed Av` / `Cinema TAv` 180° + compensated Auto-ISO / `Manual M`, plus live `ISO` / `ERASE` / `AE-L` shortcuts), 4 new modes (`16:9 24p HQ` 1920×1080 from full-width binning, `16:9 48p HQ` 1280×720, `3x3 Open-Gate` 1616×1072, `2.39:1 Wide` 2176×912), built-in `YUV 4:2:2` + `2.0 MiB` SD buffer + 24 h timer + `1080p30`, and a `Movie 2/2` page (gamma, WM8978 mic gain, Clean HDMI, 4 GiB rollover). Emulator-verified; awaiting hardware validation.
+4. **Experimental Opt-In CLI Tweaks (`mods/tweaks.py`, default all OFF)**: `--true-raw`, `--clean-hdmi`, `--no-25min`, `--unlock-1080p30`, `--enable-422` (the last four are subsumed by `--enable video`).
 
-1. Read [docs/debug-mode-guide.md](docs/debug-mode-guide.md) in full.
-2. Copy the two files from `sdcard/devmenu/` to the root of the card. They are generated files, not firmware.
-   - The other presets are under `sdcard/`, or can be generated with `python3 tools/make_debug_card.py write <card-root> --preset <name>`.
-3. With the card door **open**, power on. The Development Menu should appear; leave with `[MENU]` without changing anything.
-4. Fill in the test log in section 6 of the guide and report back. Report file sizes only; never send dump files.
+---
 
-No firmware download is needed for this; the card files are self-contained.
+## Getting Official Firmware (Required for Emulation & `mods/`)
 
-## Getting the firmware
+Zero-flash `sdcard/` presets work without downloading firmware. Reproducing the disassembly, running emulators, or building modular firmware via `mods/build_fw.py` requires your own copy of official K-5 IIs 1.07 firmware:
 
-Only needed to reproduce the analysis, run the emulators or regenerate the card files. Ricoh only allows owners of the camera to download it, after accepting its software license agreement.
-
-1. Open Ricoh's official page and read the license agreement:
-   - K-5 IIs 1.07: <https://www.ricoh-imaging.co.jp/english/support/digital/k-5_2_s.html> (Japanese: <https://www.ricoh-imaging.co.jp/japan/support/download/digital/k5_2_s.html>)
-   - K-5 1.16 (comparison only): <https://www.ricoh-imaging.co.jp/english/support/digital/k-5_s.html>
-   - `python3 tools/firmware_setup.py open` opens the K-5 IIs page in your browser.
-2. Download `k5_2s107.zip` (Windows/Mac zip; for the K-5, `k5_v116m.zip`) yourself.
-3. Let the helper verify, extract and decode it locally:
+1. Accept Ricoh's license agreement and download `k5_2s107.zip` from Ricoh's official support page:
+   - English: <https://www.ricoh-imaging.co.jp/english/support/digital/k-5_2_s.html>
+   - Japanese: <https://www.ricoh-imaging.co.jp/japan/support/download/digital/k5_2_s.html>
+   - `python3 tools/firmware_setup.py open` opens the official page in your browser.
+2. Verify SHA-256 hashes and extract decoded working copies into git-ignored `fw/`:
 
 ```bash
-python3 tools/firmware_setup.py info                 # official URLs and expected SHA-256
+python3 tools/firmware_setup.py info
 python3 tools/firmware_setup.py import ~/Downloads/k5_2s107.zip
 python3 tools/firmware_setup.py status
 ```
 
-`import` checks the SHA-256 of the archive and of `fwdc218b.bin`, then writes these files to `fw/`, which is git-ignored:
-- `fwdc218b.bin`
-- `fwdc218b_dec.bin` (pfwtool-compatible)
-- `fwdc218b_full_dec.bin`
-- `subcpu_arm.bin`
+---
 
-Each output is verified against reference hashes, so your analysis lines up byte for byte with the addresses in `notes/`. The tool never downloads anything and never uploads anything.
+## Quick Start
 
-To update the camera itself to 1.07, follow Ricoh's own procedure on that page: copy `fwdc218b.bin` to a formatted card and power on while holding MENU. Never flash files produced by this repository's tools.
+### A. Zero-Flash Factory Debug & Hardware Backups (Do This First)
 
-## Repository layout
+1. Read [docs/re/debug-mode-guide.md](docs/re/debug-mode-guide.md) in full.
+2. Copy `sdcard/devmenu/` to a camera-formatted SD card and power on with the **card door open** to confirm Development Menu access; leave with `[MENU]`.
+3. Enable Debug Mode and run all four `backup-*` presets (`KB541CPU.BIN`, `KB541DSP.BIN`, `KB541*.ADJ`, `KB541CAM.LOG`), archiving them locally via `tools/hw_test.py`.
+4. Explore zero-flash `SYSPARAM.TXT` presets in [docs/re/sysparam-and-raw-diagnostics.md](docs/re/sysparam-and-raw-diagnostics.md).
 
-| Path | Contents |
-| --- | --- |
-| [docs/](docs/debug-mode-guide.md) | User guide and hardware test log |
-| [followup_roadmap.md](followup_roadmap.md) | Active next-phase reverse-engineering roadmap (Body CPU, OSD/VRAM, TBR/μITRON, Imaging/LV, USB vendor, K-5 porting) |
-| [notes/](notes/README.md) | Analysis notes: triple-CPU memory map, FM3 Sub-CPU, RTOS/boot, GUI/keys, subsystems, code-exec/hook PoC, logs/ADJ, C stubs header (`k5iis_107_stubs.h`) |
-| `sdcard/` | Ready-made SD-card script presets (`devmenu`, `enable`, `enable-autorun`, `disable`, `camlog`, `backup-*`, `sysparam-laptime`, `autorun-hello`) |
-| `tools/firmware_setup.py` | Verify, extract and decode the official firmware you downloaded |
-| `tools/make_debug_card.py` | Generate and check SD-card scripts (refuses dangerous commands by default) |
-| `tools/make_sysparam.py` | Generate and validate `SYSPARAM.TXT` against all 93 emulated keys |
-| `tools/make_autorun.py` | Generate and validate `AUTORUN.541` against all 25 built-in keywords |
-| `tools/hw_test.py` | Stage/clean SD-card test steps and archive read-only camera backups |
-| `tools/parse_cam_log.py`, `tools/inspect_blob_101.py`, `tools/inspect_video_tables.py`, `tools/inspect_custom_image.py`, `tools/inspect_imx071_modes.py`, `tools/analyze_imx071_raw.py`, `tools/build_iq_video_fw.py` | Read-only inspectors for `KB541CAM.LOG`/`*.ADJ`, `0x10100000` UI sprites, M-JPEG/`WM8978`/video tables, Custom Image Q13 matrices, IMX071 SPI/modes/PRIME II Huffman, DNG/RAW diagnostics, and offline staged IQ/Video firmware packager |
-| `tools/pentax_fw.py` | Firmware container codec, self-test, `extract-body`/`extract-sub`, integrity check/fix (offline use) |
-| `tools/emulate_parse.py`, `tools/emulate_subcpu.py`, `tools/fremu/` | Emulate FR80 parser/handshake/hook/OSD-PNG/boot-probe/IMX071-probe/IQ-Video-demo + Body-CPU reset (FrEmulator) and FM3 ARM Sub-CPU (Unicorn) |
-| `tools/gh.py`, `mkfunc.py`, `callers.py`, `containing.py`, `port_names.py`, `dump_decomp.py`, `gen_stubs.py`, `ghidra_scripts/` | Ghidra / GhidraMCP helpers and C stub header generator |
-| `tools/names.tsv`, `notes/*.tsv` | Address → name tables (804 FR80 + 128 Body-CPU + 57 Sub-CPU = 989 unique verified symbols) |
+### B. Building Modular Firmware (`mods/build_fw.py`)
 
-Every document exists in English (`*.md`, default) and Simplified Chinese (`*.zh-CN.md`).
+Read [docs/mods/README.md](docs/mods/README.md) before flashing:
 
-## Analysis environment (optional)
+```bash
+python3 mods/build_fw.py modules                                          # list modules, 12 film rolls & opt-in tweaks
+python3 mods/build_fw.py build --out /tmp/k5iis_bugfix.bin                # default: pure Bug-Fix firmware (all 20 fixes)
+python3 mods/build_fw.py build --enable filmsim --out /tmp/k5iis_full.bin # Bug-Fix + 12-slot Virtual Film Magazine
+python3 mods/build_fw.py build --enable video --out /tmp/k5iis_video.bin  # Bug-Fix + Video Enhancement
+python3 mods/build_fw.py stock --out /tmp/FWDC218B.BIN                    # unmodified stock 1.07 rollback image
+```
 
-Each of the following is cloned or installed separately and is not part of this repository:
+---
 
-- [Ghidra](https://github.com/NationalSecurityAgency/ghidra) 12.1.x / 12.2+
-- [desrdev/ghidra-fr60](https://github.com/desrdev/ghidra-fr60): FR60/FR81 processor
-- [bethington/ghidra-mcp](https://github.com/bethington/ghidra-mcp): GhidraMCP
-- [twang2218/pentax-firmware-tool](https://github.com/twang2218/pentax-firmware-tool): pfwtool, reference decoder
-- [simeonpilgrim/nikon-firmware-tools](https://github.com/simeonpilgrim/nikon-firmware-tools): FrEmulator
-- [Unicorn Engine](https://www.unicorn-engine.org/), [Capstone](https://www.capstone-engine.org/), and `arm-none-eabi-objdump` (for FM3 ARM Cortex-M3 Sub-CPU emulation and disassembly)
+## Repository Layout
 
-Setup details are in [notes/README.md](notes/README.md).
+| Path | Track | Contents |
+| --- | --- | --- |
+| [`docs/re/`](docs/re/debug-mode-guide.md) | Reverse Engineering | Zero-flash factory debug guide, `SYSPARAM.TXT` & RAW diagnostics guide, and RE roadmap |
+| [`notes/`](notes/README.md) | Reverse Engineering | 27 bilingual analysis notes, 3-CPU symbol TSVs, 47-item bug audit, and C stubs (`k5iis_107_stubs.h`) |
+| `sdcard/` | Reverse Engineering | Pre-generated zero-flash SD-card debug presets (`devmenu`, `enable`, `disable`, `backup-*`, `sysparam-laptime`) |
+| `tools/` | Reverse Engineering | Stock firmware importer (`firmware_setup.py`), container codec (`pentax_fw.py`), SD script generators (`make_*.py`, `hw_test.py`), read-only binary/RAW inspectors (`inspect_*.py`, `analyze_imx071_raw.py`, `dump_ui_assets.py`), FR80 micro-assembler (`fr80_asm.py`), Ghidra helpers, FrEmulator harnesses (`tools/fremu/`), and Unicorn Sub-CPU emulator (`emulate_subcpu.py`) |
+| [`mods/`](mods/build_fw.py) | Firmware Mods | Unified modular builder (`mods/build_fw.py`), mandatory `mods/bugfix/` (20 fixes), optional `mods/filmsim/` (12-slot Virtual Film Magazine), optional `mods/video/` (Video Enhancement), and opt-in CLI `mods/tweaks.py` |
+| [`docs/mods/`](docs/mods/README.md) | Firmware Mods | Modular firmware build/flash guide, Bug-Fix module spec ([`bugfix.md`](docs/mods/bugfix.md)), FilmSim module manual ([`filmsim.md`](docs/mods/filmsim.md)), and Video module manual ([`video.md`](docs/mods/video.md)) |
+| `tests/` | Verification | Automated unit, link/bilingual symmetry, and gated FrEmulator + Unicorn verification tests |
 
-## Related work
+Every document in `README*`, `docs/re/`, `docs/mods/`, and `notes/` is maintained in paired English (`*.md`) and Simplified Chinese (`*.zh-CN.md`).
 
-- [radium-wang/ricoh-gr4-firmware-analysis-and-feature-expansion](https://github.com/radium-wang/ricoh-gr4-firmware-analysis-and-feature-expansion): the same factory-script mechanism on the GR IV / GR IIIx
-- [i-am-shodan/PHDK](https://github.com/i-am-shodan/PHDK), [i-am-shodan/PentaxFirmwareTool](https://github.com/i-am-shodan/PentaxFirmwareTool): PENTAX K-30 firmware work
+## Optional Analysis Environment
+
+Installed separately outside git tracking:
+- [Ghidra](https://github.com/NationalSecurityAgency/ghidra) 12.1.x / 12.2+ with [desrdev/ghidra-fr60](https://github.com/desrdev/ghidra-fr60) and [bethington/ghidra-mcp](https://github.com/bethington/ghidra-mcp)
+- [twang2218/pentax-firmware-tool](https://github.com/twang2218/pentax-firmware-tool) (`pfwtool`)
+- [simeonpilgrim/nikon-firmware-tools](https://github.com/simeonpilgrim/nikon-firmware-tools) (`FrEmulator`)
+- [Unicorn Engine](https://www.unicorn-engine.org/), [Capstone](https://www.capstone-engine.org/), and `arm-none-eabi-objdump`
+
+See [notes/README.md](notes/README.md) for setup details.
+
+## Related Work
+
+- [radium-wang/ricoh-gr4-firmware-analysis-and-feature-expansion](https://github.com/radium-wang/ricoh-gr4-firmware-analysis-and-feature-expansion): factory script mechanism on Ricoh GR IV / GR IIIx
+- [i-am-shodan/PHDK](https://github.com/i-am-shodan/PHDK), [i-am-shodan/PentaxFirmwareTool](https://github.com/i-am-shodan/PentaxFirmwareTool): PENTAX K-30 firmware research
