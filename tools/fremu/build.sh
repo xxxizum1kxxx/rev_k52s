@@ -121,6 +121,18 @@ if [ $# -gt 0 ]; then
             --stubs "$root/notes/k5iis_107_stubs.h" --out "$out/ml_filmsim_poc.json"
         "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*" K5FilmSimHarness \
             "$patched_fw" "$out/ml_filmsim_poc.json" "$out/filmsim_s3_poc" --prepatched
+    elif [ "$1" = "--verify-s5" ]; then
+        shift
+        patched_fw="${1:?missing patched decoded FR80 image path}"
+        shift
+        py_bin="$root/.venv/bin/python"
+        [ -x "$py_bin" ] || py_bin="python3"
+        "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*" K5Imx071Harness \
+            "$patched_fw" --verify-patched --verify-s5 "$@"
+        "$py_bin" "$root/tools/fr80_asm.py" assemble "$here/ml_filmsim_poc.s" \
+            --stubs "$root/notes/k5iis_107_stubs.h" --out "$out/ml_filmsim_poc.json"
+        "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*" K5FilmSimHarness \
+            "$patched_fw" "$out/ml_filmsim_poc.json" "$out/filmsim_s5_poc" --prepatched
     elif [ "$1" = "--iq-video-demo" ]; then
         shift
         py_bin="$root/.venv/bin/python"

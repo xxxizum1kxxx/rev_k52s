@@ -13,10 +13,10 @@ Strictly read-only against fw/fwdc218b.bin and fw/fwdc218b_dec.bin:
 
 Subcommands:
   build_filmsim_fw.py presets
-  build_filmsim_fw.py build --stage s0-stock|s1-data-only|s2-full|s3-filmsim-bugfix|s4-filmsim-astro \
-    --out PATH [--preset KYUSHU] [--true-raw] [--skip-emu]
-  build_filmsim_fw.py write-sd --stage s0-stock|s1-data-only|s2-full|s3-filmsim-bugfix|s4-filmsim-astro \
-    --sd-root DIR [--preset KYUSHU] [--true-raw] [--skip-emu]
+  build_filmsim_fw.py build --stage s0-stock|s1-data-only|s2-full|s3-filmsim-bugfix|s4-filmsim-astro|\
+s5-filmsim-final --out PATH [--preset KYUSHU] [--true-raw] [--skip-emu]
+  build_filmsim_fw.py write-sd --stage s0-stock|s1-data-only|s2-full|s3-filmsim-bugfix|s4-filmsim-astro|\
+s5-filmsim-final --sd-root DIR [--preset KYUSHU] [--true-raw] [--skip-emu]
 """
 from __future__ import annotations
 
@@ -41,6 +41,7 @@ STOCK_DEC_SHA256 = "8379b15c058dfa6cb597ef159b3920c50722c033c7e83a0e8a55a46a91ff
 
 STUBS_H = ROOT / "notes" / "k5iis_107_stubs.h"
 FILMSIM_ASM = ROOT / "tools" / "fremu" / "ml_filmsim_poc.s"
+FINAL_BUGFIX_ASM = ROOT / "tools" / "fremu" / "ml_final_bugfix.s"
 BUILD_SH = ROOT / "tools" / "fremu" / "build.sh"
 EMULATE_SUBCPU = ROOT / "tools" / "emulate_subcpu.py"
 
@@ -58,6 +59,8 @@ FM3_ASTRO_CAVE_RVA = 0x016200
 
 CAVE_START = 0x7CD800
 CAVE_END = 0x7CF000
+FINAL_CAVE_START = 0x7D2000
+FINAL_CAVE_END = 0x7D2800
 I18N_CAVE_OFF = 0x7CE800
 STR_ROW_619_OFF = (dua.STR_TABLE_ADDR - BASE) + 619 * dua.NUM_LANGS * 4  # 0x025C78
 STR_ROW_619_LEN = dua.NUM_LANGS * 4  # 84 bytes
@@ -127,6 +130,97 @@ FR80_STOCK_BUGFIXES: tuple[tuple[int, bytes, bytes, str], ...] = (
     (0x7C5552, b"\x08\x80", b"\x04\x40", "Row3-V: TimingMgr Row 3 (48fps) V_lines 2176->1088"),
     (0x4C6EE2, b"\xEE", b"\xE4", "W3A-B1a: dpc_interp_pixel_mono1x unsigned x < width (BLS->BC)"),
     (0x4C6EF2, b"\xEE", b"\xE4", "W3A-B1b: dpc_interp_pixel_mono1x unsigned y < height (BLS->BC)"),
+)
+
+# 5 final FR80 stock bugfixes (s5-filmsim-final): W3C-B1, W3B-B2, W3B-B1, W3A-B5, W3A-B6.
+FR80_FINAL_INPLACE_BUGFIXES: tuple[tuple[int, bytes, bytes, str], ...] = (
+    (
+        0x7900A0,
+        bytes.fromhex("10552392"),
+        bytes.fromhex("1055239A"),
+        "W3B-B1a: LV_MODE_JTBL[0] (LV 0x01 24p) -> slot 1 1620x912 16:9",
+    ),
+    (
+        0x78FF44,
+        bytes.fromhex("1054B290"),
+        bytes.fromhex("1054B296"),
+        "W3B-B1b: LV aspect table[0] (LV 0x01 24p) -> aspect 2 (16:9)",
+    ),
+    (
+        0x52FDA4,
+        bytes.fromhex("C009"),
+        bytes.fromhex("9FA0"),
+        "W3A-B5a: slice_bulb_calc_k allow cooling dt_mid < 0 (NOP clamp)",
+    ),
+)
+
+FR80_FINAL_HOOKS: tuple[tuple[int, bytes, str, str], ...] = (
+    (
+        0x50F906,
+        bytes.fromhex("c40caacaec03c010"),
+        "cave_w3c_b1",
+        "W3C-B1: V-Shading refresh hl_corr R8+0x52 & apply -8 (-1 EV) shift",
+    ),
+    (
+        0x35488E,
+        bytes.fromhex("a824f304a1fa9b09"),
+        "cave_w3b_b2",
+        "W3B-B2: Movie remaining-time estimator exact 24p=2400 / 25p=2500 / 30p=3000",
+    ),
+    (
+        0x551E1C,
+        bytes.fromhex("0090a1c0a8f0e51f"),
+        "cave_w3b_b1_1e1c",
+        "W3B-B1c: LV pipeline config route mode 0x01 (24p) to 16:9 branch",
+    ),
+    (
+        0x54AF24,
+        bytes.fromhex("004ca84ce203004c"),
+        "cave_w3b_b1_af24",
+        "W3B-B1d: LV 95% 16:9 scale include mode 0x01 (24p) + delay slot",
+    ),
+    (
+        0x54AFE4,
+        bytes.fromhex("004c9b0001e0a84c"),
+        "cave_w3b_b1_afe4",
+        "W3B-B1e: LV 16:9 vertical framing height=0x195 include mode 0x01 (24p)",
+    ),
+    (
+        0x555278,
+        bytes.fromhex("008cc004a84ce203"),
+        "cave_w3b_b1_5278",
+        "W3B-B1f: LCD 16:9 letterbox (405px, y=37) include mode 0x01 (24p)",
+    ),
+    (
+        0x52FDD4,
+        bytes.fromhex("9f843ff6e147ca05"),
+        "cave_w3a_b5_ratio",
+        "W3A-B5b: slice_bulb_calc_k honor ENABLE_DARK_FRAME_TV_RATIO (0x34/+0x12E) & exact 10/7",
+    ),
+    (
+        0x52FED6,
+        bytes.fromhex("8ba4cfe59f8c106e"),
+        "cave_w3a_b5_store",
+        "W3A-B5c: slice_bulb_calc_k always store K_q12 (<1.0f fix), +0.5f round, [1, 65535] clamp",
+    ),
+    (
+        0x5303FA,
+        bytes.fromhex("2f8c2f4bafcab75c"),
+        "cave_w3a_b6_ob_offsets",
+        "W3A-B5d/B6a: Slice Bulb per-channel K_q12 + rounded (+0x800)>>12 OB offsets",
+    ),
+    (
+        0x5304EA,
+        bytes.fromhex("049c0480afacb75c"),
+        "cave_w3a_b6_bayer_loop",
+        "W3A-B5d/B6b: Slice Bulb per-channel K_q12 + rounded (+0x800)>>12 Bayer loop (>=0 floor)",
+    ),
+    (
+        0x5309C0,
+        bytes.fromhex("2f062f8c2f49afc6"),
+        "cave_w3a_b6_block_stats",
+        "W3A-B5d/B6c: Slice Bulb per-channel K_q12 + rounded OB block stats & BT.601 luma K",
+    ),
 )
 
 OPTIONAL_FEATURE_PATCHES: dict[str, tuple[tuple[int, bytes, bytes, str], ...]] = {
@@ -430,6 +524,47 @@ def apply_fm3_astro_patches(
     return wl, notes
 
 
+def apply_fr80_final_bugfix_patches(
+    dec: bytearray, stock_dec: bytes
+) -> tuple[list[tuple[int, int]], list[str]]:
+    """Apply s5-filmsim-final FR80 fixes (W3C-B1, W3B-B2, W3B-B1, W3A-B5, W3A-B6)."""
+    syms = fasm.load_symbols_from_stubs(STUBS_H)
+    bundle = fasm.assemble(FINAL_BUGFIX_ASM.read_text(encoding="utf-8"), syms)
+    org = int(bundle["org"], 16)
+    blob = bytes.fromhex(bundle["bytes_hex"])
+    cave_off = org - BASE
+    cave_end = cave_off + len(blob)
+    if cave_off != FINAL_CAVE_START or cave_end > FINAL_CAVE_END:
+        raise SystemExit(
+            f"Final bugfix blob [{cave_off:#x}, {cave_end:#x}) outside cave "
+            f"[{FINAL_CAVE_START:#x}, {FINAL_CAVE_END:#x})"
+        )
+    if not all(b == 0xFF for b in stock_dec[cave_off:cave_end]):
+        raise SystemExit(
+            f"FR80 final bugfix cave [{cave_off:#x}, {cave_end:#x}) is not all 0xFF in stock image"
+        )
+    dec[cave_off:cave_end] = blob
+    wl: list[tuple[int, int]] = [(cave_off, cave_end)]
+    notes: list[str] = [f"FR80 final bugfix cave @ 0x{org:08X} ({len(blob)} B)"]
+
+    for off, exp, rep, desc in FR80_FINAL_INPLACE_BUGFIXES:
+        _apply_checked_patch(dec, off, exp, rep, desc)
+        wl.append((off, off + len(rep)))
+        notes.append(desc)
+
+    labels = bundle["labels"]
+    for off, exp, label, desc in FR80_FINAL_HOOKS:
+        if label not in labels:
+            raise SystemExit(f"Missing label {label!r} in {FINAL_BUGFIX_ASM}")
+        target = int(labels[label], 16)
+        rep = _jump_stub(target)
+        _apply_checked_patch(dec, off, exp, rep, desc)
+        wl.append((off, off + len(rep)))
+        notes.append(desc)
+
+    return wl, notes
+
+
 def _resolve_unicorn_python() -> str:
     venv_py = ROOT / ".venv" / "bin" / "python"
     if venv_py.is_file():
@@ -449,7 +584,11 @@ def _verify_whitelist_and_protected(
     whitelist: list[tuple[int, int]],
 ) -> list[int]:
     diffs = _diff_offsets(stock_dec, patched_dec)
-    protected = PROTECTED_RANGES_S4 if stage == "s4-filmsim-astro" else PROTECTED_RANGES
+    protected = (
+        PROTECTED_RANGES_S4
+        if stage in ("s4-filmsim-astro", "s5-filmsim-final")
+        else PROTECTED_RANGES
+    )
     for lo, hi, desc in protected:
         bad = [o for o in diffs if lo <= o < hi]
         if bad:
@@ -527,7 +666,7 @@ def build_stage_bytes(
         ]
         meta["preset"] = prof["name"]
         meta["r_style"] = list(r_style)
-    elif stage in ("s2-full", "s3-filmsim-bugfix", "s4-filmsim-astro"):
+    elif stage in ("s2-full", "s3-filmsim-bugfix", "s4-filmsim-astro", "s5-filmsim-final"):
         syms = fasm.load_symbols_from_stubs(STUBS_H)
         bundle = fasm.assemble(FILMSIM_ASM.read_text(encoding="utf-8"), syms)
         org = int(bundle["org"], 16)
@@ -632,7 +771,7 @@ def build_stage_bytes(
         ]
 
         applied_bugfixes: list[str] = []
-        if stage in ("s3-filmsim-bugfix", "s4-filmsim-astro"):
+        if stage in ("s3-filmsim-bugfix", "s4-filmsim-astro", "s5-filmsim-final"):
             for off, exp, rep, desc in FR80_STOCK_BUGFIXES:
                 _apply_checked_patch(dec, off, exp, rep, desc)
                 whitelist.append((off, off + len(rep)))
@@ -652,25 +791,31 @@ def build_stage_bytes(
                     whitelist.append((off, off + len(rep)))
                     applied_bugfixes.append(desc)
 
-        if stage == "s4-filmsim-astro":
+        if stage in ("s4-filmsim-astro", "s5-filmsim-final"):
             fm3_wl, fm3_notes = apply_fm3_astro_patches(dec, base_offset=SUB_BASE_OFF)
             whitelist.extend(fm3_wl)
             whitelist.append((SUB_COMP_WORD_OFF, SUB_COMP_WORD_OFF + SUB_COMP_WORD_LEN))
             applied_bugfixes.extend(fm3_notes)
             _fix_section_sum_in_memory(dec, "sub")
 
+        if stage == "s5-filmsim-final":
+            s5_wl, s5_notes = apply_fr80_final_bugfix_patches(dec, stock_dec)
+            whitelist.extend(s5_wl)
+            applied_bugfixes.extend(s5_notes)
+
         _fix_main_sum_in_memory(dec)
-        if stage in ("s3-filmsim-bugfix", "s4-filmsim-astro") and not skip_emu:
+        if stage in ("s3-filmsim-bugfix", "s4-filmsim-astro", "s5-filmsim-final") and not skip_emu:
             with tempfile.TemporaryDirectory(prefix=f"k5iis_{stage}_verify_") as td:
                 patched_fr80 = pathlib.Path(td) / "patched_fr80_dec.bin"
                 patched_fr80.write_bytes(bytes(dec[:0xA00000]))
-                fremu_cmd = ["bash", str(BUILD_SH), "--verify-s3", str(patched_fr80)]
+                mode_flag = "--verify-s5" if stage == "s5-filmsim-final" else "--verify-s3"
+                fremu_cmd = ["bash", str(BUILD_SH), mode_flag, str(patched_fr80)]
                 if true_raw:
                     fremu_cmd.append("--verify-true-raw")
                 r = subprocess.run(fremu_cmd, cwd=str(ROOT), check=False)
                 if r.returncode != 0:
                     raise SystemExit(f"FrEmulator unified {stage} gate FAILED")
-                if stage == "s4-filmsim-astro":
+                if stage in ("s4-filmsim-astro", "s5-filmsim-final"):
                     patched_sub = pathlib.Path(td) / "patched_subcpu.bin"
                     patched_sub.write_bytes(bytes(dec[SUB_BASE_OFF:SUB_END_OFF]))
                     ru = subprocess.run(
@@ -787,6 +932,7 @@ def main(argv: list[str] | None = None) -> int:
                 "s2-full",
                 "s3-filmsim-bugfix",
                 "s4-filmsim-astro",
+                "s5-filmsim-final",
             ),
             required=True,
         )

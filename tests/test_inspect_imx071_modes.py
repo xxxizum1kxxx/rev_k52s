@@ -20,13 +20,24 @@ def test_pga_curve_formula():
 
 
 def test_confirmed_bugs_catalog():
-    assert len(iim.CONFIRMED_BUGS) >= 25
+    assert len(iim.CONFIRMED_BUGS) == 47
     ids = [b["id"] for b in iim.CONFIRMED_BUGS]
     assert len(ids) == len(set(ids))
     assert "S1-B1" in ids
     assert "S2-B1" in ids
     assert "S3-B1" in ids
     assert "S4-B2" in ids
+    assert "W3C-B1" in ids
+    assert "W3B-B1" in ids
+    assert "W3B-B2" in ids
+    assert "W3A-B5" in ids
+    assert "W3A-B6" in ids
+    counts: dict[str, int] = {}
+    for b in iim.CONFIRMED_BUGS:
+        assert b["status"] in ("FIXED", "WONTFIX", "FALSE_POSITIVE", "INFO")
+        assert b["reason"].strip() != ""
+        counts[b["status"]] = counts.get(b["status"], 0) + 1
+    assert counts == {"FIXED": 20, "WONTFIX": 21, "FALSE_POSITIVE": 1, "INFO": 5}
 
 
 def test_real_firmware_imx071_tables_gated():

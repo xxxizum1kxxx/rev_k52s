@@ -254,6 +254,8 @@ def _encode_insn(
         rd = _parse_reg(args[1])
         return hw(0x9F80 | rd, (imm >> 16) & 0xFFFF, imm & 0xFFFF)
     if op == "MOV":
+        if args[0].strip().upper() == "MDL":
+            return hw(0xB750 | _parse_reg(args[1]))
         return hw(0x8B00 | (_parse_reg(args[0]) << 4) | _parse_reg(args[1]))
     if op == "ADDN":
         rd = _parse_reg(args[1])
@@ -273,6 +275,10 @@ def _encode_insn(
         return hw(0xA600 | (_parse_reg(args[0]) << 4) | _parse_reg(args[1]))
     if op == "SUB":
         return hw(0xAC00 | (_parse_reg(args[0]) << 4) | _parse_reg(args[1]))
+    if op == "SUBN":
+        return hw(0xAE00 | (_parse_reg(args[0]) << 4) | _parse_reg(args[1]))
+    if op == "MUL":
+        return hw(0xAF00 | (_parse_reg(args[0]) << 4) | _parse_reg(args[1]))
     if op == "AND":
         return hw(0x8200 | (_parse_reg(args[0]) << 4) | _parse_reg(args[1]))
     if op == "OR":
@@ -291,6 +297,18 @@ def _encode_insn(
         if not (0 <= sh <= 15):
             raise AsmError(f"LSR shift out of range (0..15): {sh}")
         return hw(0xB000 | (sh << 4) | rd)
+    if op == "LSL2":
+        sh = resolve(args[0])
+        rd = _parse_reg(args[1])
+        if not (0 <= sh <= 15):
+            raise AsmError(f"LSL2 shift out of range (0..15): {sh}")
+        return hw(0xB500 | (sh << 4) | rd)
+    if op == "ASR":
+        sh = resolve(args[0])
+        rd = _parse_reg(args[1])
+        if not (0 <= sh <= 15):
+            raise AsmError(f"ASR shift out of range (0..15): {sh}")
+        return hw(0xB800 | (sh << 4) | rd)
     if op == "CMP":
         rd = _parse_reg(args[1])
         if args[0].startswith("#"):
@@ -359,6 +377,8 @@ def _encode_insn(
             disp = resolve(src[6:-1])
             if op == "LD" and (disp & 3) == 0 and -0x200 <= disp <= 0x1FC:
                 return hw(0x2000 | (((disp >> 2) & 0xFF) << 4) | _parse_reg(rd))
+            if op == "LDUB" and 0 <= disp <= 0xFF:
+                return hw(0x6000 | ((disp & 0xFF) << 4) | _parse_reg(rd))
             raise AsmError(f"Unsupported @(R14, disp) load: {op} {src}")
         if src.startswith("@"):
             rj = _parse_reg(src[1:])

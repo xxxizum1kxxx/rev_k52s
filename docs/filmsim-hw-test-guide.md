@@ -76,3 +76,11 @@ python3 tools/build_filmsim_fw.py write-sd --stage s4-filmsim-astro --true-raw -
 ```
 
 > **Note**: `s4-filmsim-astro` updates the internal FM3 Sub-CPU over `MFS4` (with 100% 256 KiB word-for-word read-back verification and automatic retry in `FUN_104B49DA` / `FUN_104B506E`). Always flash with a **> 80% charged battery** and never interrupt power during `UPDATING`. Re-flashing `s0-stock` or `s3-filmsim-bugfix` via `MENU + Power-ON` restores the stock FM3 image byte-for-byte.
+
+### Stage S5 — Final All-in-One Release (`s5-filmsim-final`, Recommended)
+
+Supersedes `s4-filmsim-astro` by adding the final **5 FR80 bugfixes** inside the unused ROM cave `0x107D2000..0x107D230C` (`780 B`, [../tools/fremu/ml_final_bugfix.s](../tools/fremu/ml_final_bugfix.s)): **`W3C-B1`** (V-Shading Highlight Correction `-8` shift with idempotent `hl_corr_eval` refresh), **`W3B-B1`** (`24p` movie `LV 0x01` 16:9 geometry/letterbox while keeping `CIS 0x09` true `24.00 fps` sensor timing), **`W3B-B2`** (exact `24p=2400` remaining-time estimator), **`W3A-B5`** (Slice Bulb cooling `ΔT`, `ENABLE_DARK_FRAME_TV_RATIO`, unconditional clamped `K_q12` store, 4-ch scaling), and **`W3A-B6`** (`+0x800` rounded Q12 dark subtraction keeping `>= 0` safety floor for 12/14-bit `BLS` packers). Total: **20 stock bugfixes** + 20-language FilmSim + `--true-raw`. All remaining catalogued items are explicitly closed as `WONTFIX` / `FALSE_POSITIVE` / `INFO` in [../notes/firmware-bugs-and-audit.md](../notes/firmware-bugs-and-audit.md).
+
+```bash
+python3 tools/build_filmsim_fw.py write-sd --stage s5-filmsim-final --true-raw --sd-root "/Volumes/K-5 II s"
+```

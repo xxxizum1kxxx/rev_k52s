@@ -76,3 +76,11 @@ python3 tools/build_filmsim_fw.py write-sd --stage s4-filmsim-astro --true-raw -
 ```
 
 > **注意**：`s4-filmsim-astro` 会同步升级机身内 FM3 防抖副处理器（Section S，主控 `FUN_104B506E` 全量 256 KiB 100% 逐字回读校验，失败自动重刷）。刷机前请确保电池电量 **> 80%**，升级进度条期间切勿断电；刷完后随时可用 `s0-stock` 或 `s3-filmsim-bugfix` 100% 刷回原厂 FM3 固件。
+
+### Stage S5 — 最终收官全合集版（`s5-filmsim-final`，推荐）
+
+在 `s4-filmsim-astro` 基础上进一步合入最后 **5 项 FR80 原厂 Bug 修复**（位于全 `0xFF` 空闲区 `0x107D2000..0x107D230C`，`780 B`，[../tools/fremu/ml_final_bugfix.s](../tools/fremu/ml_final_bugfix.s)）：**`W3C-B1`**（V-Shading 高光矫正 `-8` 偏移并幂等刷新 `hl_corr_eval`）、**`W3B-B1`**（`24p` 视频 `LV 0x01` 完整对齐 16:9 构图与上下黑边，同时保留 `CIS 0x09` 真 `24.00 fps` 传感器时序）、**`W3B-B2`**（剩余录制时间精确映射 `24p=2400`）、**`W3A-B5`**（Slice Bulb 放开冷却衰减、遵循 `ENABLE_DARK_FRAME_TV_RATIO`、修复 `K<1.0f` 漏写及四通道独立系数）与 **`W3A-B6`**（`+0x800` 四舍五入并保留 `>=0` 下限防无符号 `BLS` 打包器翻转白点）。合计 **20 项原厂 Bug 修复** + 20 语言虚拟胶片仓 + `--true-raw`；其余已知条目已在 [../notes/firmware-bugs-and-audit.zh-CN.md](../notes/firmware-bugs-and-audit.zh-CN.md) 全部标注 `无意修复 (WONTFIX)` / `误报勘误` / `架构说明` 收官。
+
+```bash
+python3 tools/build_filmsim_fw.py write-sd --stage s5-filmsim-final --true-raw --sd-root "/Volumes/K-5 II s"
+```

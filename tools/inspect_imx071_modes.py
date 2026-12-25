@@ -102,44 +102,60 @@ PRIME2_HUFF_CODES_EXPECTED = [
 ]
 PRIME2_HUFF_LENS_EXPECTED = [5, 3, 3, 2, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 12]
 
-# Consolidated confirmed stock firmware bugs (Tracks S1-S4)
+# Complete consolidated 3-CPU stock firmware bug audit catalog (47 items).
+# Closure tally: 20 FIXED (s3:10, s4:5, s5:5), 21 WONTFIX, 1 FALSE_POSITIVE, 5 INFO.
 CONFIRMED_BUGS: list[dict[str, str]] = [
     {
         "id": "S1-B1",
         "cpu": "FR80",
         "severity": "HIGH",
-        "va": "0x106AEAC0 (0x106AEAE4)",
+        "va": "0x106AEAC0 (0x106AEAEA)",
         "summary": "Signed off-by-one reg<=0x100 in cis_spi_write_reg overflows into spi_dev.hw_ptr (+0x410)",
+        "status": "FIXED",
+        "fix_stage": "s3-filmsim-bugfix",
+        "reason": "1 B in-place fix at 0x6AEAEA: ED -> E5 (BGT -> BNC unsigned >= 0x100).",
     },
     {
         "id": "S1-B2",
         "cpu": "FR80",
         "severity": "HIGH",
-        "va": "0x106AEB46 (0x106AEB7A)",
+        "va": "0x106AEB46 (0x106AEB80/8C)",
         "summary": (
             "Signed off-by-one reg<=0x100 in cis_spi_write_range overflows into spi_dev.hw_ptr (+0x410)"
         ),
+        "status": "FIXED",
+        "fix_stage": "s3-filmsim-bugfix",
+        "reason": "2 B in-place fix at 0x6AEB80 & 0x6AEB8C: EC -> E4 (BLE -> BC unsigned < 0x100).",
     },
     {
         "id": "S1-B3",
         "cpu": "FR80",
         "severity": "MED",
-        "va": "0x106ADB82 / 0x106ADB96",
+        "va": "0x106ADB88 / 0x106ADB9C",
         "summary": "Same signed off-by-one reg<=0x100 in set_staged_reg / get_committed_reg",
+        "status": "FIXED",
+        "fix_stage": "s3-filmsim-bugfix",
+        "reason": "2 B in-place fix at 0x6ADB88 & 0x6ADB9C: ED -> E5 (BGT -> BNC unsigned >= 0x100).",
     },
     {
         "id": "S1-B4",
         "cpu": "FR80",
         "severity": "MED",
-        "va": "0x106AE416 / 0x106AE460",
+        "va": "0x106AE420/37 & 0x106AE46A/81",
         "summary": "Bitmask typo 0xF1/0xFFFFFF0E instead of 0xF8/0xFFFFFF07 (uncalled in stock fw)",
+        "status": "FIXED",
+        "fix_stage": "s3-filmsim-bugfix",
+        "reason": "4 B in-place fix: cf1c -> cf8c and 0e -> 07 across setters A and B.",
     },
     {
         "id": "S1-B5",
         "cpu": "FR80",
         "severity": "MED",
-        "va": "0x10698744",
+        "va": "0x10698744 (0x698747)",
         "summary": "CCisDriver mode 0x14 copy-paste loads SVR (+0x4E0) into SHR (+0x0C / reg 0x06..0x07)",
+        "status": "FIXED",
+        "fix_stage": "s3-filmsim-bugfix",
+        "reason": "1 B in-place fix at 0x698747: E0 -> E2 (+0x4E2 SHR).",
     },
     {
         "id": "S1-B6",
@@ -149,15 +165,24 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "summary": (
             "Shared this+0x4A4 mode_struct leaves stale reg 0x01[6] and 0x08..0x0B across mode switches"
         ),
+        "status": "WONTFIX",
+        "fix_stage": "",
+        "reason": (
+            "Stock CCisDriver paths overwrite mode_struct or TimingMgr rewrites 0x08..0x0B; "
+            "blanket clearing risks breaking LV zoom/CDAF state with no field benefit."
+        ),
     },
     {
         "id": "S1-B7",
         "cpu": "FR80",
-        "severity": "LOW",
-        "va": "0x106AE684",
+        "severity": "LOW-MED",
+        "va": "0x106AE684 (0x106AE6B4)",
         "summary": (
             "Missing else in set_reg_44_df_e4 overwrites 0x4E branch (DF=0xE8,E4=0x02) with (0xE0,0x20)"
         ),
+        "status": "FIXED",
+        "fix_stage": "s3-filmsim-bugfix",
+        "reason": "2 B in-place fix at 0x6AE6B4: 8b94 -> e019 (BRA shared tail 0x106AE6E8).",
     },
     {
         "id": "S1-B8",
@@ -165,6 +190,28 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "severity": "LOW",
         "va": "0x10697524 / 0x106AE8B6",
         "summary": "pgc==0 yields gaindown idx=1; full-byte 0x8F write clobbers 0x8F[0] gain-down bit",
+        "status": "WONTFIX",
+        "fix_stage": "",
+        "reason": (
+            "ISO 100 (pgc==0) reg 0x8F idx=1 is baked into stock base metering and factory ADJ "
+            "calibration; changing it shifts base ISO exposure."
+        ),
+    },
+    {
+        "id": "S1-B9",
+        "cpu": "FR80",
+        "severity": "LOW",
+        "va": "0x106AE80A / 0x106974BC",
+        "summary": (
+            "Drops mode_struct+0x14 (0x23[4]); no 0..0xFFF clamp on SVR/SHR; "
+            "no <3 guard in CHANGE_CIS_AD_TIMING"
+        ),
+        "status": "WONTFIX",
+        "fix_stage": "",
+        "reason": (
+            "Stock timing tables keep SVR/SHR within 12-bit bounds and CHANGE_CIS_AD_TIMING "
+            "is debug SYSPARAM-only, unreachable in normal shooting."
+        ),
     },
     {
         "id": "S2-B1",
@@ -172,6 +219,12 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "severity": "MED",
         "va": "0x1050F96C..0x1050F9AC",
         "summary": "H-Shading Correction (R8+0x51) is dead code (always writes 0)",
+        "status": "WONTFIX",
+        "fix_stage": "",
+        "reason": (
+            "No factory H-Shading calibration curve exists for IMX071; forcing it on without "
+            "calibration data introduces horizontal banding artifacts."
+        ),
     },
     {
         "id": "S2-B2",
@@ -181,13 +234,22 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "summary": (
             "ENABLE_STILL_WINDOW_MODE underflows uint16 +0x7A by 0x3C (1-60=0xFFC5 with CAPTURE_ALL_PIXEL)"
         ),
+        "status": "WONTFIX",
+        "fix_stage": "",
+        "reason": (
+            "Requires simultaneously enabling two mutually exclusive debug SYSPARAM flags; "
+            "unreachable in normal camera operation."
+        ),
     },
     {
         "id": "S2-B3",
         "cpu": "FR80",
         "severity": "LOW",
-        "va": "0x1050FB70..0x1050FB78",
+        "va": "0x1050FB78",
         "summary": "SET_STILL_CLAMP_LEVEL compares unsigned LDUH against 0x3E8 using signed BLE",
+        "status": "FIXED",
+        "fix_stage": "s3-filmsim-bugfix",
+        "reason": "1 B in-place fix at 0x50FB78: EC -> EE (BLE -> BLS unsigned <= 1000).",
     },
     {
         "id": "S2-B4",
@@ -195,6 +257,9 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "severity": "LOW",
         "va": "0x1052C732..0x1052C760",
         "summary": "CAPTURE_ALL_PIXEL_V silently overwrites CAPTURE_ALL_PIXEL width 5056 -> 4976",
+        "status": "WONTFIX",
+        "fix_stage": "",
+        "reason": "Precedence quirk between two factory OB debug switches; unreachable in normal shooting.",
     },
     {
         "id": "S2-B5",
@@ -202,13 +267,32 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "severity": "LOW",
         "va": "0x10520998..0x105209A4",
         "summary": "Dead JPEG target-size clamp CMP #0x7FFFF after EXTUH (max 0xFFFF)",
+        "status": "WONTFIX",
+        "fix_stage": "",
+        "reason": (
+            "Harmless always-true redundant check after 16-bit EXTUH; changing field width "
+            "would needlessly alter struct ABI."
+        ),
     },
     {
         "id": "S3-B1",
         "cpu": "FR80",
         "severity": "MED",
-        "va": "0x1069E314..0x1069E32A",
+        "va": "0x1069E314 (0x1069E31C)",
         "summary": "Copy-paste bitmask (AND #0x40; SUBN #0x80) on 0x40040800 always returns 0",
+        "status": "FIXED",
+        "fix_stage": "s3-filmsim-bugfix",
+        "reason": "1 B in-place fix at 0x69E31C: C4 -> C8 (AND #0x80 matching SUBN #0x80).",
+    },
+    {
+        "id": "Row3-V",
+        "cpu": "FR80",
+        "severity": "MED",
+        "va": "0x107C5552",
+        "summary": "TimingMgr Row 3 (48.00 fps) copy-pasted V_lines=2176 (0x0880) instead of 1088 (0x0440)",
+        "status": "FIXED",
+        "fix_stage": "s3-filmsim-bugfix",
+        "reason": "2 B in-place fix at 0x7C5552: 0880 -> 0440.",
     },
     {
         "id": "S3-B2",
@@ -216,6 +300,12 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "severity": "MED",
         "va": "0x104CB6B4..0x104CB716",
         "summary": "Swapped max(100)/min(10000) clamps in M-JPEG Q rate-control 95..105% band",
+        "status": "WONTFIX",
+        "fix_stage": "",
+        "reason": (
+            "Function exit clamp at 0x104CB718 already enforces [100, 10000]; altering the "
+            "deadband unnecessarily shifts stock M-JPEG bitrate fluctuations."
+        ),
     },
     {
         "id": "S3-B3",
@@ -223,6 +313,12 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "severity": "MED",
         "va": "0x10556D00..0x10556D30",
         "summary": "LV_INTEG_TIME dead-skipped unless DebugMode 3 AND ENABLE_PHASE_CTL_GUI != 0",
+        "status": "WONTFIX",
+        "fix_stage": "",
+        "reason": (
+            "Intentional factory bench-test double gate with no retail UI; forcing it open "
+            "would interfere with normal Live View metering."
+        ),
     },
     {
         "id": "S3-B4",
@@ -230,13 +326,22 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "severity": "LOW",
         "va": "0x10621B32..0x10621B6A",
         "summary": "Asymmetric full-reg overwrites in audio_reg_bit_a (+0xC0) / audio_reg_bit_b (+0xC8)",
+        "status": "WONTFIX",
+        "fix_stage": "",
+        "reason": (
+            "Undocumented audio AFE/codec init sequence; changing masks without datasheet "
+            "risks introducing pops or muted mic regressions."
+        ),
     },
     {
         "id": "S4-B1",
         "cpu": "FM3-Sub",
         "severity": "HIGH",
-        "va": "0x018AC (0x018BC)",
-        "summary": "GPS cmd=0x06 checks seq == 12 instead of >= 12 -> up to +3315B RAM overflow toward MSP",
+        "va": "0x018AC (0x018B2)",
+        "summary": "GPS cmd=0x06 checks seq == 12 instead of <= 12 -> up to +3315B RAM overflow toward MSP",
+        "status": "FIXED",
+        "fix_stage": "s4-filmsim-astro",
+        "reason": "12 B in-place unsigned cmp r3, #12; bhi #0x190c bounds guard at FM3 0x018B2.",
     },
     {
         "id": "S4-B2",
@@ -246,6 +351,9 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "summary": (
             "AstroTracer uses solar-day rate 2pi/86400 instead of sidereal 2pi/86164.0905 (-0.273% drift)"
         ),
+        "status": "FIXED",
+        "fix_stage": "s4-filmsim-astro",
+        "reason": "2 B in-place constant fix at FM3 0x0AC64: 5a82 -> 40ed (0x3898ED40).",
     },
     {
         "id": "S4-B3",
@@ -253,20 +361,29 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "severity": "MED",
         "va": "0x03EBA / 0x04014",
         "summary": "AstroTracer 2.5 MHz signed int32 tick overflows negative at 858.99s (~14.3 min)",
+        "status": "FIXED",
+        "fix_stage": "s4-filmsim-astro",
+        "reason": "Unsigned udiv with carry saturation inside FM3 cave 0x016200 (safe to 1,717.98 s).",
     },
     {
         "id": "S4-B4",
         "cpu": "FM3-Sub",
-        "severity": "MED",
+        "severity": "HIGH",
         "va": "0x03EAC / 0x0400A",
-        "summary": "AstroTracer 1-second off-by-one zero-order hold (no linear interpolation)",
+        "summary": "AstroTracer 2-second initial dead-zone + 1.5s lag + 1 Hz stair-step zero-order hold",
+        "status": "FIXED",
+        "fix_stage": "s4-filmsim-astro",
+        "reason": "Sub-millisecond Q8 (32/125) linear interpolator in FM3 cave 0x016200 for both hooks.",
     },
     {
         "id": "S4-B5",
         "cpu": "FM3-Sub",
         "severity": "MED",
-        "va": "0x04114",
+        "va": "0x04114 (0x04116)",
         "summary": "AstroTracer test generator writes 301 entries (0x12D) into 300-entry buffer 0x1FFFF300",
+        "status": "FIXED",
+        "fix_stage": "s4-filmsim-astro",
+        "reason": "1 B in-place fix at FM3 0x04116: 2d -> 2c (300 entries).",
     },
     {
         "id": "S4-B6",
@@ -274,20 +391,276 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "severity": "HIGH",
         "va": "0x01362 / 0x01464",
         "summary": "Unrestricted MEM C->D / D->C arbitrary RAM/MMIO R/W; dst==NULL hangs forever at 0x01540",
+        "status": "WONTFIX",
+        "fix_stage": "",
+        "reason": (
+            "Factory diagnostic IPC command unused in normal shooting or GPS/AstroTracer; "
+            "left intact for diagnostic compatibility."
+        ),
     },
     {
         "id": "S4-B7",
         "cpu": "Body-CPU",
         "severity": "MED",
         "va": "0x000D6AD0 / 0x000D6C96",
-        "summary": "Unchecked index into 342-entry K-mount lens table 0x000F5FA4 executes CALL @R0 OOB",
+        "summary": "Unchecked index into K-mount lens table 0x000F5FA4 (0x00..0x3F) executes CALL @R0 OOB",
+        "status": "WONTFIX",
+        "fix_stage": "",
+        "reason": (
+            "Resides in Body-CPU Section C (locked at 0 B diff: no independent dual-bank "
+            "BootROM recovery); only reachable via corrupted lens contact reply."
+        ),
     },
     {
         "id": "S4-B8",
         "cpu": "Body-CPU",
         "severity": "LOW",
         "va": "0x000D6C00..0x000D6C06",
-        "summary": "Open-bus 0xFF timeout silently collides with valid 0x00 lens reply",
+        "summary": "Open-bus 0xFF timeout silently collides with valid 0x00 lens reply; 2-retry abort",
+        "status": "WONTFIX",
+        "fix_stage": "",
+        "reason": (
+            "Resides in Body-CPU Section C (0 B diff safety boundary) and reflects legacy "
+            "KAF serial bus timing compatibility."
+        ),
+    },
+    {
+        "id": "W3A-B1",
+        "cpu": "FR80",
+        "severity": "MED",
+        "va": "0x104C6EE2 / 0x104C6EF2",
+        "summary": "Off-by-one BLS (<=) instead of BC (<) in 1x-stride DPC interpolator 0x104C6EB6",
+        "status": "FIXED",
+        "fix_stage": "s3-filmsim-bugfix",
+        "reason": "2 B in-place fix at 0x4C6EE2 & 0x4C6EF2: EE -> E4 (BLS -> BC unsigned <).",
+    },
+    {
+        "id": "W3A-B2",
+        "cpu": "FR80",
+        "severity": "MED",
+        "va": "0x104C6DC4..0x104C6E58",
+        "summary": "No neighbor clamp and no R0==0 guard before DIV0U in DPC interpolators; 6/8 slots",
+        "status": "WONTFIX",
+        "fix_stage": "",
+        "reason": (
+            "Factory ADJ defect maps exclude the 2 px border and guarantee valid neighbors; "
+            "6-slot kernel is an intentional anti-zipper choice."
+        ),
+    },
+    {
+        "id": "W3A-B3",
+        "cpu": "FR80",
+        "severity": "LOW",
+        "va": "0x104C0342..0x104C0362",
+        "summary": "(BayerFrameOperation) fills 0x9E080 u16s with 0x0080 before 32 B aligning @0xC005D3D0",
+        "status": "WONTFIX",
+        "fix_stage": "",
+        "reason": (
+            "Buffer allocation at @0xC005D3D0 includes +32 B alignment slack (no overrun) "
+            "and only executes on engineering test-frame fills."
+        ),
+    },
+    {
+        "id": "W3A-B4",
+        "cpu": "FR80",
+        "severity": "LOW",
+        "va": "0x1052FB48..0x1052FB82",
+        "summary": "Latent DIV0U in dead 0x1052FAB2: zero-check runs before LSR R1",
+        "status": "WONTFIX",
+        "fix_stage": "",
+        "reason": "Lives inside confirmed 0-caller dead function 0x1052FAB2 (superseded by 0x1052FD68).",
+    },
+    {
+        "id": "W3A-B5",
+        "cpu": "FR80",
+        "severity": "MED",
+        "va": "0x1052FD68..0x1052FF0C",
+        "summary": (
+            "Slice Bulb K hardcodes 1.43f, clamps cooling dT to 0, skips store when K<1.0f, "
+            "no upper clamp, channel-0-only scaling"
+        ),
+        "status": "FIXED",
+        "fix_stage": "s5-filmsim-final",
+        "reason": (
+            "NOP cooling clamp (0x52FDA4) + ROM cave 0x107D2000 honoring sysparam 0x34/+0x12E "
+            "or exact 10/7, always storing K_q12 rounded & clamped [1, 65535], and 4-ch scaling."
+        ),
+    },
+    {
+        "id": "W3A-B6",
+        "cpu": "FR80",
+        "severity": "LOW",
+        "va": "0x10530470..0x10530556",
+        "summary": "Slice Bulb applies two truncating ASR #12 shifts (+-1 LSB bias) with >=0 clamp",
+        "status": "FIXED",
+        "fix_stage": "s5-filmsim-final",
+        "reason": (
+            "ROM cave 0x107D2000 adds +0x800 half-LSB rounding before every ASR #12 across "
+            "all 4 channels and retains >=0 floor to prevent unsigned BLS 12/14-bit wrap to white."
+        ),
+    },
+    {
+        "id": "W3A-B7",
+        "cpu": "FR80",
+        "severity": "INFO",
+        "va": "0x1052A232 / 0x105354FC",
+        "summary": "ENABLE_ROLLING_STILL has no silent electronic shutter / EFCS bypass",
+        "status": "INFO",
+        "fix_stage": "",
+        "reason": "Hardware/architecture limitation note (by design), not a firmware defect.",
+    },
+    {
+        "id": "W3A-B8",
+        "cpu": "FR80",
+        "severity": "INFO",
+        "va": "Multiple",
+        "summary": (
+            "Confirmed 0-caller dead functions: "
+            "0x104C6372, 0x104F9B20, 0x104C64CE, 0x1052FAB2, 0x1053061A"
+        ),
+        "status": "INFO",
+        "fix_stage": "",
+        "reason": "Unused legacy dead code with zero callers; no runtime effect.",
+    },
+    {
+        "id": "W3B-B1",
+        "cpu": "FR80",
+        "severity": "MED",
+        "va": "0x105526B2..0x105526B4",
+        "summary": "param 0x111 == 0 (24p) uses LV 0x01 with 3:2 geometry/letterbox instead of 16:9",
+        "status": "FIXED",
+        "fix_stage": "s5-filmsim-final",
+        "reason": (
+            "Kept LV 0x01 -> CIS 0x09 (sole 24.00 fps sensor timing) while updating LV_MODE_JTBL[0], "
+            "aspect table[0], and 4 framing/letterbox hooks (0x10551E1C/AF24/AFE4/5278) to 16:9."
+        ),
+    },
+    {
+        "id": "W3B-B2",
+        "cpu": "FR80",
+        "severity": "LOW",
+        "va": "0x1035488E..0x1035489E",
+        "summary": "Remaining-time estimator collapses 0x111 to == 2 ? 30 : 25 fps",
+        "status": "FIXED",
+        "fix_stage": "s5-filmsim-final",
+        "reason": "ROM cave hook @ 0x1035488E maps 0->2400, 1->2500, 2->3000 while keeping R10-1 delay slot.",
+    },
+    {
+        "id": "W3B-B3",
+        "cpu": "FR80",
+        "severity": "INFO",
+        "va": "0x1052B94E..0x1052B96A",
+        "summary": "60 fps / Row 5 exists in AVI/timing tables but omitted from core FPS/LV/CCis dispatch",
+        "status": "INFO",
+        "fix_stage": "",
+        "reason": "Unused feature capability note (60p not wired into core dispatch), not a stock bug.",
+    },
+    {
+        "id": "W3B-B4",
+        "cpu": "FR80",
+        "severity": "LOW",
+        "va": "0x1055314A/72",
+        "summary": "Allocates 32 MiB of 4:2:2 YUV pools then hardcodes 4:2:0 (8 MiB wasted)",
+        "status": "WONTFIX",
+        "fix_stage": "",
+        "reason": (
+            "8 MiB extra SDRAM reservation is benign; switching to 4:2:2 is an optional IQ "
+            "enhancement (--enable-422 / build_iq_video_fw.py), not a stock bugfix."
+        ),
+    },
+    {
+        "id": "W3C-B1",
+        "cpu": "FR80",
+        "severity": "LOW-MED",
+        "va": "0x1050F8CA..0x1050F910",
+        "summary": (
+            "V-Shading threshold (sv8 > 0x40) omits -8 (-1 EV) shift for Highlight Correction (R8+0x52)"
+        ),
+        "status": "FIXED",
+        "fix_stage": "s5-filmsim-final",
+        "reason": (
+            "ROM cave hook @ 0x1050F906 refreshes hl_corr_eval (0x1050F9AE) idempotently so R8+0x52 "
+            "is never stale, then subtracts 8 before comparing against 0x40."
+        ),
+    },
+    {
+        "id": "W3C-B2",
+        "cpu": "FR80",
+        "severity": "INFO",
+        "va": "0x1051805C",
+        "summary": "Stubbed always-0 gate (RET:D; LDI:8 #0,R4) with 4 callers on id 0xD3 path",
+        "status": "INFO",
+        "fix_stage": "",
+        "reason": "Intentional disabled feature gate stub (by design), not a defect.",
+    },
+    {
+        "id": "W3D-B1",
+        "cpu": "Body-CPU",
+        "severity": "MED-HIGH",
+        "va": "0x000A6744..0x000D40BE",
+        "summary": "Unbounded mutual recursion if FR80 echoes any 0x40..0x5F opcode in 0x342CE",
+        "status": "WONTFIX",
+        "fix_stage": "",
+        "reason": (
+            "Resides in Body-CPU Section C (0 B diff safety boundary); FR80 never echoes "
+            "0x40..0x5F opcodes into 0x342CE in stock or patched firmware."
+        ),
+    },
+    {
+        "id": "W3D-B2",
+        "cpu": "FR80",
+        "severity": "FALSE_POSITIVE",
+        "va": "0x1045C950..0x1045C9D0",
+        "summary": "Reclassified NOT a bug: BNE:D executes CMP #1,R0 in its delay slot (valid GCC fcc911)",
+        "status": "FALSE_POSITIVE",
+        "fix_stage": "",
+        "reason": "Valid GCC fcc911 delay-slot scheduling; must NOT be modified.",
+    },
+    {
+        "id": "W3D-B3",
+        "cpu": "FR80",
+        "severity": "LOW",
+        "va": "0x1049DC54..0x1049DC7C",
+        "summary": "Unchecked index into 19-entry 0x1077F6DC flag table (only != 0x10 checked)",
+        "status": "WONTFIX",
+        "fix_stage": "",
+        "reason": "All firmware call sites pass compile-time constant indices in 0x00..0x12.",
+    },
+    {
+        "id": "W3D-B4",
+        "cpu": "Body-CPU",
+        "severity": "LOW-MED",
+        "va": "0x000B74B8/D8, 0x000E647C",
+        "summary": "Unchecked divide-by-zero in SAFOX X color-channel calibration and COLOR CORT pulse",
+        "status": "WONTFIX",
+        "fix_stage": "",
+        "reason": (
+            "Resides in Body-CPU Section C (0 B diff safety boundary); denominators come from "
+            "non-zero factory KB541CPU.ADJ calibration constants."
+        ),
+    },
+    {
+        "id": "W3D-B5",
+        "cpu": "Body-CPU",
+        "severity": "LOW",
+        "va": "0x0009B400..0x0009B436",
+        "summary": "Unchecked step index into 6-byte 1/3-EV LUTs (0xEF09C/A2/A8)",
+        "status": "WONTFIX",
+        "fix_stage": "",
+        "reason": (
+            "Resides in Body-CPU Section C (0 B diff safety boundary); upstream APEX quantizer "
+            "constrains the 1/3-EV remainder to 0..5."
+        ),
+    },
+    {
+        "id": "W3D-B6",
+        "cpu": "Body-CPU",
+        "severity": "INFO",
+        "va": "0x000D6CA6..0x000D6CAA",
+        "summary": "uint8_t lens-block counter 0x35E0D wraps silently without saturation",
+        "status": "INFO",
+        "fix_stage": "",
+        "reason": "Informational diagnostic counter wrap inside Body-CPU Section C.",
     },
 ]
 
@@ -602,7 +975,15 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "prime2-huffman":
         out = parse_prime2_huffman(fw_bytes)
     elif args.command == "bugs-summary":
-        out = {"count": len(CONFIRMED_BUGS), "bugs": CONFIRMED_BUGS}
+        counts_by_status: dict[str, int] = {}
+        for b in CONFIRMED_BUGS:
+            st = b["status"]
+            counts_by_status[st] = counts_by_status.get(st, 0) + 1
+        out = {
+            "count": len(CONFIRMED_BUGS),
+            "counts_by_status": counts_by_status,
+            "bugs": CONFIRMED_BUGS,
+        }
     else:
         out = {
             "timing_rows": TIMING_ROWS,

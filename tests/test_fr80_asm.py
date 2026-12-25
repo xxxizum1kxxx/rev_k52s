@@ -87,3 +87,24 @@ def test_backward_branch_and_errors() -> None:
         asm.assemble(".org 0x107CD000\nLDI:32 #missing_sym, R12\n")
     with pytest.raises(asm.AsmError):
         asm.assemble(".org 0x107CD000\nLDI:8 #0x1FF, R4\n")
+
+
+def test_final_bugfix_mnemonics_match_fr80_spec() -> None:
+    bundle = asm.assemble(
+        """
+        .org 0x107D2000
+        MOV MDL, R12
+        SUBN R11, R12
+        MUL R12, R10
+        ASR #12, R12
+        LSL2 #6, R5
+        LDUB @(R14, 0x0F), R0
+        """
+    )
+    raw = bytes.fromhex(bundle["bytes_hex"])
+    assert raw[0:2] == bytes.fromhex("b75c")  # MOV MDL, R12
+    assert raw[2:4] == bytes.fromhex("aebc")  # SUBN R11, R12
+    assert raw[4:6] == bytes.fromhex("afca")  # MUL R12, R10
+    assert raw[6:8] == bytes.fromhex("b8cc")  # ASR #12, R12
+    assert raw[8:10] == bytes.fromhex("b565")  # LSL2 #6, R5
+    assert raw[10:12] == bytes.fromhex("60f0")  # LDUB @(R14, 0x0F), R0

@@ -168,3 +168,33 @@ def test_s4_filmsim_astro_dual_emulator_gate_and_protected_regions() -> None:
     sub_diffs = [o for o in diffs if 0xA80000 <= o < 0xAC0000]
     assert len(sub_diffs) > 0
     assert hashlib.sha256(bfw.STOCK_DEC.read_bytes()).hexdigest() == bfw.STOCK_DEC_SHA256
+
+
+@pytest.mark.skipif(not HAS_FW, reason="stock firmware files not present in fw/")
+def test_s5_filmsim_final_dual_emulator_gate_and_protected_regions() -> None:
+    # Run WITHOUT skip_emu so FrEmulator (--verify-s5 + FilmSim) AND Unicorn gates all execute!
+    s5 = bfw.build_stage_bytes("s5-filmsim-final", skip_emu=False, true_raw=True)
+    assert pfw.cmd_checksum(s5["bytes"])
+
+    dec_s5 = pfw.transform(s5["bytes"])
+    stock_dec = pfw.transform(bfw.STOCK_ENC.read_bytes())
+    diffs = [i for i, (a, b) in enumerate(zip(stock_dec, dec_s5, strict=True)) if a != b]
+
+    # Zero diffs in FR80 BootROM, Body-CPU Section C, FM3 vectors, FM3 0x30000 flasher, IV & markers
+    assert not any(0 <= o < 0x010000 for o in diffs)
+    assert not any(0x030000 <= o < 0x100000 for o in diffs)
+    assert not any(0xA00000 <= o < 0xA80000 for o in diffs)
+    assert not any(0xA80000 <= o < 0xA80200 for o in diffs)
+    assert not any(0xAB0000 <= o < 0xAB050C for o in diffs)
+    assert not any(0xABFF80 <= o < 0xABFFF8 for o in diffs)
+
+    # Both main and sub zero word-sums must hold
+    assert pfw.word_sum(dec_s5, 0x000000, 0xA00000) == 0
+    assert pfw.word_sum(dec_s5, 0xA80000, 0xAC0000) == 0
+
+    # Verify final bugfix cave @ 0x7D2000 is populated and Sub-CPU AstroTracer fixes are present
+    cave_diffs = [o for o in diffs if bfw.FINAL_CAVE_START <= o < bfw.FINAL_CAVE_END]
+    assert len(cave_diffs) > 0
+    sub_diffs = [o for o in diffs if 0xA80000 <= o < 0xAC0000]
+    assert len(sub_diffs) > 0
+    assert hashlib.sha256(bfw.STOCK_DEC.read_bytes()).hexdigest() == bfw.STOCK_DEC_SHA256
