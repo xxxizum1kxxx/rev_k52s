@@ -97,5 +97,12 @@ SRAM 跨越 Cortex-M3 `0x20000000` 边界（`0x1FFFD170–0x1FFFD2F4` 存放 10 
 - `probe_calib_blocks()` → 10 个有效 SRAM 指针（`0x1FFFD170–0x1FFFD2F4`），越界索引 10 返回 0
 - `probe_t100_hw_ver()` → 与 `(PDIR4 & 0x3C) >> 2` 一致
 - `probe_mfs4_txrx()` → 16 字节收发序列完全一致
+- `probe_astro_constants()` → **X = `0.932 µm/LSB`（`5.129 LSB/px`，Q8 = `1313`）**、**Y = `0.921 µm/LSB`（`5.190 LSB/px`，Q8 = `1329`）**，AstroTracer `0x0AC64` 使用**太阳日 `2π/86400`**（系统性 **`−0.2731%` 欠追踪**）。
+
+## 6. 像素位移（RRS）可行性与已证实 FM3 Bug（Track S4）
+
+- **4 帧像素位移超分（RRS）**：物理可行（`~0.19 px/LSB` 精度），可通过 `cmd=0x61`（`MEM D to C`）向 `0x1FFFCFF0`/`F4`/`D070` 写入静态 Q8 目标值 `1313`/`1329`。
+- **天文微抖动**：经 `cmd=0x05` 可直接实现 ±24 步（约 13 px/步）。
+- **AstroTracer 300 s 上限与 Bug**：上限位于 FM3（`0x0AC3E`/`0x03ED2`/`0x04026`）；`0x0AB88..0x0AD8C` 实为单精度 **`float`**（勘误此前 `double` 说法）。完整 Bug 清单（**S4-B1..B6**）见 [firmware-bugs-and-audit.zh-CN.md](firmware-bugs-and-audit.zh-CN.md)。
 
 符号表：[subcpu-names.tsv](subcpu-names.tsv)。

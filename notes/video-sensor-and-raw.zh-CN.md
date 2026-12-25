@@ -49,3 +49,15 @@
 | `LV_SVR_SHR_SETTING` | 尾部解析（`0x104A7AC6`，`+0x021`/`+0x09A`） | 直接结构体读取 | LV 手动快门寄存器设置（不经 `jtbl[0x00..0x58]`） |
 | `LV_INTEG_TIME` | 尾部解析（`0x104A7B12`，`+0x020`/`+0x0A0`） | 直接结构体读取 | 固定 LV 积分时间（曝光时长） |
 | `LV_FIXED_GAIN` | 尾部解析（`0x104A7B4C`，`+0x02C`/`+0x0A4`） | 直接结构体读取 | 固定 LV 模拟/数字增益 |
+
+## 4. Wave 2.5 更新：IMX071 `SVR`/`SHR` 精确公式与快门角度表
+
+来自 `LiveViewService`（`0x10556D32..0x10556E48`）与 `TimingMgr`（`0x107C557C`）：
+- **`V_fw = floor((T_VD_us * 1000) / T_H_ns)`**、**`SVR = floor(exp_us / T_VD_us)`**、**`SHR = V_fw - floor(((exp_us - SVR * T_VD_us) * 1000) / T_H_ns)`**。
+- **`LV_SVR_SHR_SETTING`**（`+0x21`/`+0x9A`/`+0x9C`）直接**绕过** `LV_INTEG_TIME` 所需的 DebugMode slot 3 门禁（`0x10556CD4`），调用 `CCisDriver::set_svr_shr`（`0x106974BC`）。注意两条路径均未对 `SVR`/`SHR` 做 `0..0xFFF` 钳位，且若同时开启 `CIS_SVR_SHR_SETTING`（`idx 0x1D`）会被后者覆盖。
+- **180° 快门角度典型值**：
+  - `1080p25` / `720p25`（Row 2，`V_fw=2000, T_H=20.00 µs`）：`1/50 s` = **`(SVR=0, SHR=1000)`**（`20,000 µs`）；`1/25 s` = `(1, 2000)`。
+  - `720p30`（Row 4，`V_fw=1500, T_H=22.22 µs`）：`1/60 s` = **`(SVR=0, SHR=750)`**（`16,667 µs`）；`1/30 s` = `(1, 1500)`。
+  - `24p`（Row 1，`V_fw=2175, T_H=19.15 µs`）：`1/48 s` = **`(SVR=0, SHR=1088)`**（`20,814 µs`）。
+- **Row 3（`48 fps`）表项错配**：`0x107C554C[3]` = `2176`（从 Row 1 `24 fps` 误抄），而实算 `V_fw` = **`1087`**（`2176 / 2 = 1088`）。
+- 完整 256 寄存器映射、18 种 LV 读出描述与已证实 SPI/驱动 Bug（**S1-B1..B9**）：[imx071-sensor-modes.zh-CN.md](imx071-sensor-modes.zh-CN.md)、[firmware-bugs-and-audit.zh-CN.md](firmware-bugs-and-audit.zh-CN.md)。

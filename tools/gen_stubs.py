@@ -54,7 +54,11 @@ CATEGORIES: list[tuple[str, tuple[str, ...]]] = [
     ),
     (
         "Video, JPEG Codec & Display DMA",
-        ("jpeg_", "video_", "lcd_dma_"),
+        ("jpeg_", "video_", "lcd_dma_", "hdmi_"),
+    ),
+    (
+        "IMX071 CIS Driver, Timing & Still ISP",
+        ("cis_", "isp_"),
     ),
     (
         "Custom Image ISP, MakerNote & Recovery",

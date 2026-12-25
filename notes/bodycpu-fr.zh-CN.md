@@ -40,13 +40,13 @@ PASS: Body-CPU FR image verified and reset slice executed in FrEmulator.
 ```
 复位代码依次设置 `SP = 0x0003FFFC`、清零 BSS（`0xDEADBEEF → 0x00000000`）、自 `0x000FCA54` 拷贝初始化数据，随后跳入驻留 RAM 的引导桩 `0x0003E30A`（`RP = 0x000C68CA`）。
 
-## 3. FR80 ↔ 机身控制 CPU IPC 协议（61 个包装函数，`cmd 0x00–0x3B`）
+## 3. FR80 ↔ 机身控制 CPU IPC 协议（62 个包装函数，`cmd 0x00–0x3C`）
 
 主核 `body_ipc_send`（`0x1049D3EA`）通过两张步长 2 字节的表构造报文：
 - **组头表（`0x1077F418`，16 项，按 `R6` 索引）**：`[0]=0x80`、`[1]=0x81`、`[2]=0x82`、`[3]=0x83`、`[4]=0x84`、`[5]=0x85`、`[6]=0x86`、`[7]=0x87`、`[8]=0x88`、`[9]=0x90`、`[10]=0x91`、`[11]=0x92`、`[12]=0x93`、`[13]=0x94`、`[14]=0x95`、`[15]=0x99`。
 - **子命令/长度表（`0x1077F43A`，62 项，按 `R7 = 0x00..0x3D` 索引）**：成对保存 `(subcmd, wire_len)`（较长载荷：`0x04` → `0x27`/39 B、`0x38` → `0x1A`/26 B、`0x2B` 与 `0x34` → `0x07`/7 B）。
 
-全部 61 个 FR80 包装函数（`0x1049C11A..0x1049CBAE`）分组汇总：
+全部 62 个 FR80 包装函数（`0x1049C11A..0x1049CBF6`）分组汇总：
 
 | 分组（`R6`） | 组头（`0x1077F418`） | 命令 ID（`R7`） | FR80 包装函数范围 | 代表指令 |
 | --- | --- | --- | --- | --- |
@@ -56,12 +56,12 @@ PASS: Body-CPU FR image verified and reset slice executed in FrEmulator.
 | `0x05` | `0x85` | `0x11..0x26`（22） | `0x1049C45A..0x1049C7F2` | **`0x24`**（`body_ipc_af_mode`, `0..3`）、**`0x25`**（`body_ipc_af_corr`, BE16 µm） |
 | `0x06` | `0x86` | `0x27..0x29`（3） | `0x1049C824..0x1049C880` | `0x27/0x28`（2 B） |
 | `0x07` | `0x87` | `0x2A..0x39`（16） | `0x1049C8A6..0x1049CB58` | `0x2B/0x34`（7 B）、`0x2D/0x33`（5 B）、`0x38`（26 B） |
-| `0x08` | `0x88` | `0x3A..0x3B`（2） | `0x1049CB86..0x1049CBAE` | 各 1 B |
+| `0x08` | `0x88` | `0x3A..0x3C`（3） | `0x1049CB86..0x1049CBF6` | 各 1 B（`0x3C` @ `0x1049CBD6`，调用点 `0x105D5016`） |
 
-经 `K5BodyCpuHarness --disasm` 勘误，机身 CPU 侧 `0x000EC658`（60 项）实际为 3×3 邻域均值滤波/阵列处理表（见 [bodycpu-names.tsv](bodycpu-names.tsv)）；真正的序言函数分发表（`0x000EF0B0` 40 项、`0x000F0B0C` 22 项、`0x000F5FA4` 342 项）与镜头/`KB541ADJ.CSV` 协议见 [lens-and-body-ipc.zh-CN.md](lens-and-body-ipc.zh-CN.md)。
+经 `K5BodyCpuHarness --disasm` 勘误，机身 CPU 侧 `0x000EC658`（60 项）实际为 3×3 邻域均值滤波/阵列处理表（见 [bodycpu-names.tsv](bodycpu-names.tsv)）；真正的序言函数分发表（`0x000EF0B0` 40 项、`0x000F0B0C` 22 项、`0x000F5FA4` 342 项 K 卡口镜头串行/命令分发表）与镜头/`KB541ADJ.CSV` 协议见 [lens-and-body-ipc.zh-CN.md](lens-and-body-ipc.zh-CN.md)。已证实的机身 CPU Bug（**S4-B7** 未校验 `0x000F5FA4` 索引、**S4-B8** `0xFF→0x00` 总线超时碰撞）详见 [firmware-bugs-and-audit.zh-CN.md](firmware-bugs-and-audit.zh-CN.md)。
 
 ## 4. 主要 ROM 指针表
 
 扫描 `0x00080100..0x000F7FFF` 共发现 29 张 ≥16 项的 ROM 指针表，规模最大的包括：
 - `0x000EC658`（60 项 — `0x00..0x3B` 命令表）
-- `0x000EC908`（545 项）、`0x000EF804`（560 项）、`0x000F1724`（1,756 项）、`0x000F68A0`（809 项）— 疑似机身状态机、镜头码表与曝光/机械时序查找表。
+- `0x000EC908`（545 项）、`0x000EF804` / `0x000EFC04`（紧邻的两张 256 项 TX/RX IPC 组帧表）、`0x000F1724`（1,756 项）、`0x000F68A0`（809 项）。Wave 3 SAFOX X `COLOR CORT`（`0x000E5EE6`）与 **`W3D-B1/B4/B5/B6`** 详见 [lens-and-body-ipc.zh-CN.md](lens-and-body-ipc.zh-CN.md) 与 [firmware-bugs-and-audit.zh-CN.md](firmware-bugs-and-audit.zh-CN.md)。

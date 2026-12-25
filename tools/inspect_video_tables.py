@@ -33,9 +33,29 @@ AVI_HDR_VA = 0x107A232C
 AVI_HDR_LEN = 0x20
 AVI_FOURCC_VA = 0x107A25C8
 AVI_FOURCC_LEN = 0x70
+AVI_USPF_TABLE_VA = 0x107A25B4
+AVI_USPF_COUNT = 5
+HDMI_RES_MAP_VA = 0x10781700
+HDMI_RES_MAP_COUNT = 6
+EXP_LUT_START_VA = 0x107AEBFA
+EXP_LUT_END_VA = 0x107B0DFA
+MOVIE_RATE_1080P_VA = 0x1078BBCC
+MOVIE_RATE_720P_VA = 0x1078BBDC
+MOVIE_RATE_VGA_VA = 0x1078BBEC
+ISP_GAMMA_LUTS_4K: list[tuple[str, int, str]] = [
+    ("std", 0x107B3EF2, "standard gamma (~2.85, 12b->8b)"),
+    ("std_scurve", 0x107B8BB6, "standard S-curve (~3.10, 12b->8b)"),
+    ("lift", 0x107B4EF2, "shadow-lift gamma (~4.70, 12b->8b)"),
+    ("lift_scurve", 0x107B9BB6, "shadow-lift S-curve (~5.20, 12b->8b)"),
+]
+ISP_TONECURVE_BANK_VA = 0x107B5FB6  # 22 x 256 x be uint16_t (2B header 0x0040 at 0x107B5FB4)
+ISP_TONECURVE_COUNT = 22
+MOVIE_DF_LUT_BANK_VA = 0x107C821C  # 3 x 256 B u8
+WM8978_RESET_DEFAULTS_VA = 0x106AA8E4
 MOVIE_LIMIT_MS = 1_500_000  # 0x0016E360 (25 min 00 s)
 MOVIE_LIMIT_4GB = 0xFCE00000  # 4 GiB - 50 MiB (4,242,538,496 B)
 MOVIE_STAGING_ALLOC = 0x000DBC00  # 900,096 B
+RAW_MOVIE_WRITE_BYTES = 0x003FC000  # 1920 * 1088 * 2 = 4,177,920 B
 
 # Verified register-setter helper offsets relative to *(audio_obj + 0x10)
 AUDIO_REG_HELPERS: list[tuple[int, str, int, str]] = [
@@ -219,13 +239,201 @@ def estimate_bitrate_budget(
     }
 
 
+def parse_fps_table(fw_bytes: bytes, table_va: int = AVI_USPF_TABLE_VA, base: int = BASE) -> dict[str, Any]:
+    """Dump the hidden AVI dwMicroSecPerFrame table @ 0x107A25B4 (24/25/30/60/100 fps)."""
+    off = table_va - base
+    if off < 0 or off + AVI_USPF_COUNT * 4 > len(fw_bytes):
+        raise ValueError(f"FPS table out of bounds at 0x{table_va:08X}")
+    entries = []
+    for i in range(AVI_USPF_COUNT):
+        uspf = struct.unpack_from(">I", fw_bytes, off + i * 4)[0]
+        fps = round(1_000_000.0 / uspf, 2) if uspf else 0.0
+        entries.append({"index": i, "us_per_frame": uspf, "fps": fps})
+    return {
+        "table_va": f"0x{table_va:08X}",
+        "count": len(entries),
+        "entries": entries,
+        "raw_movie_write_bytes": RAW_MOVIE_WRITE_BYTES,
+    }
+
+
+def parse_hdmi_regs(fw_bytes: bytes, map_va: int = HDMI_RES_MAP_VA, base: int = BASE) -> dict[str, Any]:
+    """Return verified LCD vs external HDMI OSD-Alpha DMA registers and HDMI output mode map."""
+    off = map_va - base
+    res = parse_resolutions(fw_bytes, base=base)["entries"]
+    refresh = [60, 50, 60, 50, 60, 50]
+    modes = []
+    if off >= 0 and off + HDMI_RES_MAP_COUNT * 4 <= len(fw_bytes):
+        for i in range(HDMI_RES_MAP_COUNT):
+            idx = struct.unpack_from(">I", fw_bytes, off + i * 4)[0]
+            if idx < len(res):
+                e = res[idx]
+                modes.append(
+                    {
+                        "hdmi_idx": i,
+                        "res_idx": idx,
+                        "width": e["width"],
+                        "height": e["height"],
+                        "refresh_hz": refresh[i],
+                    }
+                )
+    return {
+        "lcd_alpha_reg": "0x400400C0",
+        "lcd_alpha_enable_bit": "bit 15 (0x8000, active-low: 0=ON, 1=OFF)",
+        "lcd_alpha_helper_va": "0x1069CA0E",
+        "hdmi_alpha_reg": "0x400408C0",
+        "hdmi_alpha_enable_bit": "bit 15 (0x8000, active-low: 0=ON, 1=OFF/Clean)",
+        "hdmi_alpha_helper_va": "0x1069F1D4",
+        "hdmi_alpha_callers": ["0x104A9620", "0x104ABC72", "0x104AEE12", "0x104AF078"],
+        "hdmi_ctrl_bug_va": "0x1069E314 (AND #0x40; SUBN #0x80 always returns 0)",
+        "res_map_va": f"0x{map_va:08X}",
+        "output_modes": modes,
+    }
+
+
+def parse_exp_luts(
+    fw_bytes: bytes,
+    start_va: int = EXP_LUT_START_VA,
+    end_va: int = EXP_LUT_END_VA,
+    base: int = BASE,
+) -> dict[str, Any]:
+    """Audit the 34 x 256 B (128 x be u16) exponential LUT bank @ 0x107AEBFA..0x107B0DFA."""
+    off = start_va - base
+    total = end_va - start_va
+    n_slots = total // 0x100
+    slots = []
+    for i in range(n_slots):
+        vals = list(struct.unpack_from(">128H", fw_bytes, off + i * 0x100))
+        uniq = len(set(vals))
+        slots.append(
+            {
+                "slot": i,
+                "va": f"0x{start_va + i * 0x100:08X}",
+                "uniq": uniq,
+                "min": min(vals),
+                "max": max(vals),
+                "is_constant": uniq == 1,
+            }
+        )
+    return {
+        "range": f"0x{start_va:08X}..0x{end_va:08X}",
+        "count": n_slots,
+        "constant_slots": sum(1 for s in slots if s["is_constant"]),
+        "curve_slots": sum(1 for s in slots if not s["is_constant"]),
+        "slots": slots,
+    }
+
+
+def parse_movie_rate_tables(fw_bytes: bytes, base: int = BASE) -> dict[str, Any]:
+    """Parse exact M-JPEG target/max byte tables @ 0x1078BBCC..0x1078BBFB (formula @ 0x104FFDEC)."""
+    specs = [
+        ("1080p25", 1920, 1088, 25.0, MOVIE_RATE_1080P_VA),
+        ("720p30", 1280, 720, 30.0, MOVIE_RATE_720P_VA),
+        ("720p25", 1280, 720, 25.0, MOVIE_RATE_720P_VA),
+        ("vga30", 640, 480, 30.0, MOVIE_RATE_VGA_VA),
+    ]
+    out = []
+    for name, w, h, fps, va in specs:
+        vals = list(struct.unpack_from(">4I", fw_bytes, va - base))
+        stars = {}
+        for idx, label in ((1, "3star"), (2, "2star"), (3, "1star")):
+            div = vals[idx]
+            target_b = (((w * h * 3) // 2) * 100 // div + 15) & ~15
+            max_b = (target_b * 120 // 100 + 15) & ~15
+            stars[label] = {
+                "divisor": div,
+                "target_bytes": target_b,
+                "max_bytes": max_b,
+                "target_mbps": round(target_b * fps * 8 / 1_000_000, 2),
+                "max_mbps": round(max_b * fps * 8 / 1_000_000, 2),
+            }
+        out.append({"mode": name, "table_va": f"0x{va:08X}", "raw_divisors": vals, "stars": stars})
+    return {
+        "chroma_subsampling": "4:2:0 (hardcoded flag=2 @ 0x1054F8E2)",
+        "initial_q_x100": 9500,
+        "modes": out,
+    }
+
+
+def parse_gamma_tone_luts(fw_bytes: bytes, base: int = BASE) -> dict[str, Any]:
+    """Summarize real 4x4096 B 12b->8b ISP Gamma LUTs and 22x256x14b Tone-Curve bank."""
+    gammas = []
+    for name, va, note in ISP_GAMMA_LUTS_4K:
+        off = va - base
+        data = fw_bytes[off : off + 4096]
+        gammas.append(
+            {
+                "name": name,
+                "va": f"0x{va:08X}",
+                "len": len(data),
+                "min": min(data),
+                "max": max(data),
+                "mid_2048": data[2048],
+                "note": note,
+            }
+        )
+    tc_off = ISP_TONECURVE_BANK_VA - base
+    tc_maxes = []
+    for i in range(ISP_TONECURVE_COUNT):
+        vals = struct.unpack_from(">256H", fw_bytes, tc_off + i * 512)
+        tc_maxes.append(max(vals))
+    return {
+        "gamma_luts_4k": gammas,
+        "tonecurve_bank_va": f"0x{ISP_TONECURVE_BANK_VA:08X}",
+        "tonecurve_header_va": f"0x{ISP_TONECURVE_BANK_VA - 2:08X}",
+        "tonecurve_count": ISP_TONECURVE_COUNT,
+        "tonecurve_max_val": max(tc_maxes),
+        "movie_df_lut_bank_va": f"0x{MOVIE_DF_LUT_BANK_VA:08X}",
+    }
+
+
+def parse_wm8978_codec() -> dict[str, Any]:
+    """Return verified external Wolfson WM8978-family audio codec control map (Track M3)."""
+    return {
+        "driver_ctor_va": "0x106A7E32",
+        "vtable_va": "0x107C4CE0",
+        "serial_frame": "(reg << 9) | (val & 0x1FF) @ 0x106AA9F8",
+        "sample_rate_lut_va": "0x107C4DC0",
+        "sample_rates": {
+            "0": "48 kHz (R0x07=0x001)",
+            "1": "32 kHz (R0x07=0x003, stock default)",
+            "2": "24 kHz (R0x07=0x005)",
+            "3": "16 kHz (R0x07=0x007)",
+            "4": "12 kHz (R0x07=0x009)",
+            "5": "8 kHz (R0x07=0x00B)",
+        },
+        "key_regs": {
+            "R0x04": "0x009 mono / 0x008 stereo",
+            "R0x06": "0x000 slave mode (external MCLK)",
+            "R0x0E": "0x1D0 HPF wind-cut ON (stock rec) / 0x000 OFF",
+            "R0x20": "ALCSEL b[8:7]: 0x038 OFF (manual), 0x138 L-only, 0x1B8 L+R",
+            "R0x2C": "0x103 L internal mic / 0x166 L+R external mic",
+            "R0x2D_2E": "Manual PGA -12..+35.25 dB (0.75 dB/LSB); stock rec 0x198 (+6 dB)",
+            "R0x2F_30": "0x100 +20 dB boost ON / 0x000 OFF",
+        },
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
         "command",
         nargs="?",
         default="summary",
-        choices=("summary", "resolutions", "qtables", "avi-templates", "audio-regs", "bitrate-budget"),
+        choices=(
+            "summary",
+            "resolutions",
+            "qtables",
+            "avi-templates",
+            "audio-regs",
+            "bitrate-budget",
+            "fps-table",
+            "hdmi-regs",
+            "exp-luts",
+            "movie-rates",
+            "gamma-luts",
+            "wm8978-audio",
+        ),
     )
     ap.add_argument("--image", type=pathlib.Path, default=pathlib.Path("fw/fwdc218b_dec.bin"))
     ap.add_argument("--json", action="store_true")
@@ -233,6 +441,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "bitrate-budget":
         data = estimate_bitrate_budget()
+    elif args.command == "wm8978-audio":
+        data = parse_wm8978_codec()
     else:
         fw_bytes = args.image.read_bytes()
         if args.command == "resolutions":
@@ -243,12 +453,28 @@ def main(argv: list[str] | None = None) -> int:
             data = parse_avi_templates(fw_bytes)
         elif args.command == "audio-regs":
             data = parse_audio_regs(fw_bytes)
+        elif args.command == "fps-table":
+            data = parse_fps_table(fw_bytes)
+        elif args.command == "hdmi-regs":
+            data = parse_hdmi_regs(fw_bytes)
+        elif args.command == "exp-luts":
+            data = parse_exp_luts(fw_bytes)
+        elif args.command == "movie-rates":
+            data = parse_movie_rate_tables(fw_bytes)
+        elif args.command == "gamma-luts":
+            data = parse_gamma_tone_luts(fw_bytes)
         else:
             data = {
                 "resolutions": parse_resolutions(fw_bytes),
                 "qtables": parse_qtables(fw_bytes),
                 "avi_templates": parse_avi_templates(fw_bytes),
                 "audio_regs": parse_audio_regs(fw_bytes),
+                "fps_table": parse_fps_table(fw_bytes),
+                "hdmi_regs": parse_hdmi_regs(fw_bytes),
+                "exp_luts": parse_exp_luts(fw_bytes),
+                "movie_rates": parse_movie_rate_tables(fw_bytes),
+                "gamma_luts": parse_gamma_tone_luts(fw_bytes),
+                "wm8978_audio": parse_wm8978_codec(),
                 "bitrate_budget": estimate_bitrate_budget(),
             }
 
@@ -281,6 +507,30 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Bit-clear masks found: {len(data['bit_clear_masks'])}")
         for m in data["bit_clear_masks"]:
             print(f"  {m['va']}: {m['mask']}")
+    elif args.command == "fps-table":
+        print(f"AVI dwMicroSecPerFrame @ {data['table_va']} ({data['count']} entries):")
+        for e in data["entries"]:
+            print(f"  [{e['index']}] {e['us_per_frame']} us -> {e['fps']} fps")
+        print(f"RAW movie write size: {data['raw_movie_write_bytes']:,} B")
+    elif args.command == "hdmi-regs":
+        print(
+            f"LCD Alpha:  {data['lcd_alpha_reg']} {data['lcd_alpha_enable_bit']} "
+            f"({data['lcd_alpha_helper_va']})"
+        )
+        print(
+            f"HDMI Alpha: {data['hdmi_alpha_reg']} {data['hdmi_alpha_enable_bit']} "
+            f"({data['hdmi_alpha_helper_va']})"
+        )
+        print(f"HDMI callers: {', '.join(data['hdmi_alpha_callers'])}")
+        for m in data["output_modes"]:
+            print(f"  [{m['hdmi_idx']}] {m['width']}x{m['height']}@{m['refresh_hz']}Hz")
+    elif args.command == "exp-luts":
+        print(
+            f"LUT bank {data['range']}: {data['count']} slots "
+            f"(const={data['constant_slots']}, curve={data['curve_slots']})"
+        )
+    elif args.command in ("movie-rates", "gamma-luts", "wm8978-audio"):
+        print(json.dumps(data, indent=2))
     elif args.command == "bitrate-budget":
         print(f"Limits: {data['limit_ms']} ms / {data['limit_4gb_bytes']:,} B")
         for r in data["modes"]:

@@ -49,3 +49,15 @@ From `SysParam_get` (`0x104A5ACE`, 89-entry jump table `0x10780E6C`) and tail pa
 | `LV_SVR_SHR_SETTING` | tail parser (`0x104A7AC6`, `+0x021`/`+0x09A`) | direct struct access | Manual LV shutter register override (not exposed via `jtbl[0x00..0x58]`) |
 | `LV_INTEG_TIME` | tail parser (`0x104A7B12`, `+0x020`/`+0x0A0`) | direct struct access | Fixed LV integration time (exposure duration) |
 | `LV_FIXED_GAIN` | tail parser (`0x104A7B4C`, `+0x02C`/`+0x0A4`) | direct struct access | Fixed LV analog/digital gain |
+
+## 4. Wave 2.5 Update: IMX071 `SVR`/`SHR` Formula & Shutter-Angle Tables
+
+Verified from `LiveViewService` (`0x10556D32..0x10556E48`) and `TimingMgr` (`0x107C557C`):
+- **`V_fw = floor((T_VD_us * 1000) / T_H_ns)`**, **`SVR = floor(exp_us / T_VD_us)`**, **`SHR = V_fw - floor(((exp_us - SVR * T_VD_us) * 1000) / T_H_ns)`**.
+- **`LV_SVR_SHR_SETTING`** (`+0x21`, `+0x9A`, `+0x9C`) **bypasses** the DebugMode slot 3 gate (`0x10556CD4`) required by `LV_INTEG_TIME`, and writes directly to `CCisDriver::set_svr_shr` (`0x106974BC`). Beware: neither path clamps `SVR`/`SHR` to `0..0xFFF`, and `CIS_SVR_SHR_SETTING` (`idx 0x1D`) overrides it if also set.
+- **180° shutter-angle examples**:
+  - `1080p25` / `720p25` (Row 2, `V_fw=2000, T_H=20.00 µs`): `1/50 s` = **`(SVR=0, SHR=1000)`** (`20,000 µs`); `1/25 s` = `(1, 2000)`.
+  - `720p30` (Row 4, `V_fw=1500, T_H=22.22 µs`): `1/60 s` = **`(SVR=0, SHR=750)`** (`16,667 µs`); `1/30 s` = `(1, 1500)`.
+  - `24p` (Row 1, `V_fw=2175, T_H=19.15 µs`): `1/48 s` = **`(SVR=0, SHR=1088)`** (`20,814 µs`).
+- **Row 3 (`48 fps`) table mismatch**: `0x107C554C[3]` = `2176` (copied from Row 1 `24 fps`), whereas computed `V_fw` = **`1087`** (`2176 / 2 = 1088`).
+- Full 256-register map, 18 LV readout descriptors, and confirmed SPI/driver bugs (**S1-B1..B9**): [imx071-sensor-modes.md](imx071-sensor-modes.md), [firmware-bugs-and-audit.md](firmware-bugs-and-audit.md).

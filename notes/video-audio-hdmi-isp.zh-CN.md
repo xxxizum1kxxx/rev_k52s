@@ -66,3 +66,17 @@ PASS: FR80 Video Assist HUD rendered cropmarks, zebra, peaking, VU bars, and tex
 ### Rack Focus（A → B 预设拉焦）可行性
 
 `(ContrastAfService)`（`0x106389E2..0x10638CA2`）、`(ContrastAfDetection)`（`0x1063DBA2`）、`(TrackObjectPipeService)`（`0x106378BC`）与 `(FaceDetectPipeService)`（`0x106406C6`）已提供完整的 Live View 反差对焦评分与目标跟踪；镜头对焦马达指令经 FR80 → 机身控制 CPU IPC 下发（[lens-and-body-ipc.zh-CN.md](lens-and-body-ipc.zh-CN.md)）。要落地平滑 A → B 拉焦，需进一步定名机身控制 CPU `0x000F5FA4` 主分发表（342 项）中的对焦马达指令码。
+
+## 5. Wave 2.5 更新：Wolfson `WM8978` 音频编解码器与低有效 Clean HDMI
+
+- **外置音频编解码芯片已破译（`0x106A7E32`，虚表 `0x107C4CE0`）**：58 个影子寄存器（`0x00..0x39`），16 位串行帧 `(reg << 9) | (val & 0x1FF)`（`0x106AA9F8`），与 **Wolfson `WM8978` 系列**逐位吻合：
+  - **AGC/ALC（`R0x20`）**：`b[8:7]` = `ALCSEL`（`0x038` = **关闭 / 手动**、`0x138` = 仅左声道、`0x1B8` = L+R）。
+  - **手动麦克风 PGA（`R0x2D`/`R0x2E`）**：`-12..+35.25 dB`（`0.75 dB/LSB`；原厂录影 `0x198` = `+6 dB`，测试 `0x1B3` = `+26.25 dB`）。`R0x2F`/`R0x30` 控制固定 `+20 dB` 增益（`0x100` 开 / `0x000` 关）。
+  - **HPF / 防风切低切（`R0x0E`）**：原厂录影 RMW `|= 0x1D0`（`HPFEN=1, HPFAPP=1, HPFCUT=101`）。
+  - **编解码器原生支持 48 kHz（`0x106A812A`，跳转表 `0x107C4DC0`）**：`idx 0 = 48 kHz (R0x07=0x001)`、`idx 1 = 32 kHz (0x003，原厂默认)`。芯片工作在从机模式（`R0x06=0x000`），启用完整 48 kHz 录影音轨仍需同步匹配 SoC I2S MCLK/BCLK（`12.288 MHz`）。
+- **Clean HDMI 极性勘误（FrEmulator 实测验证）**：`lcd_dma_enable_osd`（`0x1069CA0E` → `0x400400C0`）与 `hdmi_alpha_enable`（`0x1069F1D4` → `0x400408C0`）均为**低有效（active-low）**（`R5=1` 写 **`0x0000` = 开启**；`R5=0` 写 **`0x8000` = 关闭 / Clean HDMI**）。4 处精确调用点：`0x104A9620`、`0x104ABC72`、`0x104AEE12`、`0x104AF078`。详见 `tools/inspect_video_tables.py hdmi-regs` / `wm8978-audio`。
+
+## 6. Wave 3 SoC I2S 时钟树与动态 AVI `auds`/`strf`
+
+- **不存在 `0x4000xxxx` 音频时钟寄存器**：`AudioMgr`、`AudioService` 与 `WM8978` 仅访问片上外设 **`0x5C009000`**（`audio_mgr_ctor @ 0x10621814`，中断 `0x106833DC`）。候选时钟/格式寄存器为 `0x5C009000 = 0x4600`（`0x106214CE` + `0x106214DE`）和 `0x5C009004 = 0x0005`（`0x106214BC → 0x10621BE2`）。精确 `8.192 → 12.288 MHz` 分频位（或改用 `WM8978` 内部 PLL 主机模式 `R0x06/R0x24..27`）需实机示波探测确认。
+- **AVI `auds`/`strf` 头部写入 100% 动态化**（`0x1062874C..D2`、`0x10628D00..DB0`）。切换 `48 kHz` 需同步更新 `0x7D00`/`0xFA00`/`0x1F400` 常量（含 `0x1063E978`、`0x1063EA04` 与 `AudioService` 环形缓冲 `0x1F400 B` @ `0x1063E856/EC34/F516/F534`，避免缓冲时长由 `1.0 s` 缩至 `0.667 s`）。

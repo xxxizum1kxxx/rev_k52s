@@ -39,3 +39,11 @@ def test_emulate_real_subcpu_routines():
     got_tx, got_rx = emulate_subcpu.probe_mfs4_txrx(mu, tx, rx)
     assert got_tx == tx
     assert got_rx == rx
+
+    # AstroTracer solar-day rate bug & IMX071 Hall/Pixel-Shift Q8 calibration
+    astro = emulate_subcpu.probe_astro_constants(SUBCPU_PATH.read_bytes())
+    assert abs(astro["x_um_per_lsb"] - 0.932) < 1e-5
+    assert abs(astro["y_um_per_lsb"] - 0.921) < 1e-5
+    assert astro["q8_px_x"] == 1313
+    assert astro["q8_px_y"] == 1329
+    assert astro["drift_pct"] < -0.25

@@ -133,6 +133,30 @@ def probe_mfs4_txrx(mu: Uc, tx_payload: bytes, rx_reply: bytes) -> tuple[bytes, 
     return bytes(captured_tx), rx_out
 
 
+def probe_astro_constants(image_bytes: bytes) -> dict[str, float | int]:
+    """Read & verify FM3 Hall-sensor um/LSB, Pixel Shift Q8 offsets, and AstroTracer solar-day bug."""
+    import math
+
+    x_um = struct.unpack_from("<f", image_bytes, 0x0AC84)[0]
+    y_um = struct.unpack_from("<f", image_bytes, 0x0AC88)[0]
+    rate = struct.unpack_from("<f", image_bytes, 0x0AC64)[0]
+    sidereal = 2.0 * math.pi / 86164.0905
+    solar = 2.0 * math.pi / 86400.0
+    pitch = 4.78
+    return {
+        "x_um_per_lsb": x_um,
+        "y_um_per_lsb": y_um,
+        "x_lsb_per_px": pitch / x_um,
+        "y_lsb_per_px": pitch / y_um,
+        "q8_px_x": round((pitch / x_um) * 256.0),
+        "q8_px_y": round((pitch / y_um) * 256.0),
+        "rate_rad_s": rate,
+        "solar_rad_s": solar,
+        "sidereal_rad_s": sidereal,
+        "drift_pct": (rate - sidereal) / sidereal * 100.0,
+    }
+
+
 def main(argv: list[str]) -> int:
     img_path = pathlib.Path(argv[1]) if len(argv) > 1 else DEFAULT_IMAGE
     if not img_path.exists():
@@ -159,6 +183,13 @@ def main(argv: list[str]) -> int:
     print(f"MFS4 TxRx 16B: tx_match={got_tx == tx} rx_match={got_rx == rx}")
     if got_tx != tx or got_rx != rx:
         return 1
+    astro = probe_astro_constants(data)
+    print(
+        f"SR/Astro: X={astro['x_um_per_lsb']:.3f}um/LSB ({astro['x_lsb_per_px']:.3f} LSB/px, "
+        f"Q8={astro['q8_px_x']}), Y={astro['y_um_per_lsb']:.3f}um/LSB "
+        f"({astro['y_lsb_per_px']:.3f} LSB/px, Q8={astro['q8_px_y']}), "
+        f"drift={astro['drift_pct']:.4f}%"
+    )
     return 0
 
 

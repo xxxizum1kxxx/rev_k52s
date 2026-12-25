@@ -165,6 +165,47 @@ SPECS: dict[str, KeySpec] = {
 
 PRESETS: dict[str, list[tuple[str, list[int]]]] = {
     "laptime": [("ENABLE_RELEASE_LAP_TIME_DISPLAY", [1])],
+    "true-raw-astro": [
+        ("DISABLE_BAYER_ALL_FILTER", [1]),
+        ("DISABLE_CIS_GAIN_DOWN", [1]),
+        ("DISABLE_BULB_ALG", [1]),
+    ],
+    "pure-diag-raw": [
+        ("DISABLE_BAYER_ALL_FILTER", [1]),
+        ("DISABLE_V_SHADING_CORR", [1]),
+        ("DISABLE_CIS_GAIN_DOWN", [1]),
+        ("ENABLE_SET_FLAVOR_OFFSET", [1, 0]),
+        ("ENABLE_SET_ADDTIONAL_OB", [1, 0]),
+        ("SET_STILL_CLAMP_LEVEL", [1, 64]),
+    ],
+    "overscan-full": [
+        ("CAPTURE_ALL_PIXEL", [1]),
+    ],
+    "dfs-fast-50": [
+        ("ENABLE_DARK_FRAME_TV_RATIO", [1, 50]),
+    ],
+    "fine-sharpness": [
+        ("FORCE_FINE_SHARPNESS", [1]),
+    ],
+    "analog-pure-iso": [
+        ("DIS_ISO_ADJ_GAIN", [1]),
+        ("DIS_RGB_ADJ_GAIN", [1]),
+        ("DISABLE_BAYER_ALL_FILTER", [1]),
+    ],
+    "lv-hful-1to1": [
+        ("LV_MODE", [1, 2]),
+    ],
+    "lv-hbin-2to1": [
+        ("LV_MODE", [1, 3]),
+    ],
+    "lv-9mix-night": [
+        ("LV_MODE", [1, 0]),
+    ],
+    "lv-manual-phase": [
+        ("ENABLE_PHASE_CTL_GUI", [1]),
+        ("KILL_LV_AE", [1, 10000, 8192]),
+        ("LV_INTEG_TIME", [1, 40000]),
+    ],
 }
 
 _ATOI_RE = re.compile(r"^-?\d+$")

@@ -66,3 +66,17 @@ Rendered overlays verified visually in PNG:
 ### Rack Focus (A → B) Feasibility
 
 `(ContrastAfService)` (`0x106389E2..0x10638CA2`), `(ContrastAfDetection)` (`0x1063DBA2`), `(TrackObjectPipeService)` (`0x106378BC`), and `(FaceDetectPipeService)` (`0x106406C6`) already provide Live View contrast-AF metrics and ROI tracking, while lens focus drive commands cross the FR80 → Body-CPU IPC boundary ([lens-and-body-ipc.md](lens-and-body-ipc.md)). Implementing smooth A → B Rack Focus requires further naming of the focus-motor command opcodes inside Body-CPU dispatch table `0x000F5FA4` (342 entries).
+
+## 5. Wave 2.5 Update: Wolfson `WM8978` Audio Codec & Active-Low Clean HDMI
+
+- **External Audio Codec IC cracked (`0x106A7E32`, vtable `0x107C4CE0`)**: 58 shadow regs (`0x00..0x39`), 16-bit serial frame `(reg << 9) | (val & 0x1FF)` (`0x106AA9F8`), matching **Wolfson `WM8978`-family** bit-for-bit:
+  - **AGC/ALC (`R0x20`)**: `b[8:7]` = `ALCSEL` (`0x038` = **OFF / manual**, `0x138` = L-only, `0x1B8` = L+R).
+  - **Manual Mic PGA (`R0x2D`/`R0x2E`)**: `-12..+35.25 dB` (`0.75 dB/LSB`; stock rec `0x198` = `+6 dB`, test `0x1B3` = `+26.25 dB`). Fixed `+20 dB` boost in `R0x2F`/`R0x30` (`0x100` ON / `0x000` OFF).
+  - **HPF / Wind-Cut (`R0x0E`)**: stock rec RMW `|= 0x1D0` (`HPFEN=1, HPFAPP=1, HPFCUT=101`).
+  - **48 kHz IS supported on the codec IC (`0x106A812A`, jtbl `0x107C4DC0`)**: `idx 0 = 48 kHz (R0x07=0x001)`, `idx 1 = 32 kHz (0x003, stock default)`. Codec runs in slave mode (`R0x06=0x000`), so full 48 kHz movie audio also requires matching SoC I2S MCLK/BCLK (`12.288 MHz`).
+- **Clean HDMI Polarity Correction (FrEmulator-verified)**: Both `lcd_dma_enable_osd` (`0x1069CA0E` → `0x400400C0`) and `hdmi_alpha_enable` (`0x1069F1D4` → `0x400408C0`) are **ACTIVE-LOW** (`R5=1` writes **`0x0000` = ON**; `R5=0` writes **`0x8000` = OFF / Clean HDMI**). Four exact callers: `0x104A9620, 0x104ABC72, 0x104AEE12, 0x104AF078`. See `tools/inspect_video_tables.py hdmi-regs` / `wm8978-audio`.
+
+## 6. Wave 3 SoC I2S Clock Tree & Dynamic AVI `auds`/`strf`
+
+- **Zero `0x4000xxxx` audio clock regs**: `AudioMgr`, `AudioService`, and `WM8978` reference only the on-chip peripheral at **`0x5C009000`** (`audio_mgr_ctor @ 0x10621814`, IRQ `0x106833DC`). Candidate clock/format init regs: `0x5C009000 = 0x4600` (`0x106214CE` + `0x106214DE`) and `0x5C009004 = 0x0005` (`0x106214BC → 0x10621BE2`). Exact `8.192 → 12.288 MHz` divider bits (or switching `WM8978` to internal PLL master mode `R0x06/R0x24..27`) require hardware oscilloscope probing.
+- **AVI `auds`/`strf` writers are 100% dynamic** (`0x1062874C..D2`, `0x10628D00..DB0`). Hardcoded `32 kHz` (`0x7D00`) / `64 kB/s` (`0xFA00`) / `128 kB/s` (`0x1F400`) sites to bump for `48 kHz` include `0x1063E978`, `0x1063EA04`, and the `AudioService` ring buffer `0x1F400 B` (`0x1063E856`, `0x1063EC34`, `0x1063F516`, `0x1063F534`; `1.0 s @ 32 kHz` → `0.667 s @ 48 kHz`).

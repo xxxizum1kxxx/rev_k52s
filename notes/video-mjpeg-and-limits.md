@@ -73,3 +73,27 @@ Assuming 32 kHz 16-bit stereo PCM audio (`128 KB/s`):
 | `vga30` | 7.8 Mbps | 1.06 MB/s | 45,454 f | ~63.9 min | **25 min** |
 
 > Practical implication: on FAT32, raising `1080p25` M-JPEG bitrate further shrinks single-file duration below ~16 min unless paired with an in-memory seamless auto-restart hook triggered when `movie_check_under_4gb` returns `0`.
+
+## 4. Exact Movie Bitrate Tables, Chroma Subsampling & Real 1D Gamma/Tone Curves (Wave 2.5)
+
+- **Exact target/max frame-byte tables (`0x1078BBCC..0x1078BBFB`, consumers `0x104FFDEC` / `0x104FFED4`)**:
+  - Formula: `target = (((w * h * 3) / 2) * 100 / table[idx] + 15) & ~15`, `max = (target * 120 / 100 + 15) & ~15` (`★★★→idx 1`, `★★→idx 2`, `★→idx 3`).
+  - `1920×1088` (`0x1078BBCC`: `[1, 760, 1000, 1400]`) @ 25 fps: `★★★` **`412,304 B/f (82.46 Mbps, max 98.95 Mbps)`**, `★★` `313,344 B/f (62.67 Mbps)`, `★` `223,824 B/f (44.76 Mbps)`.
+  - `1280×720` (`0x1078BBDC`: `[1, 650, 1000, 1400]`): `212,688 / 138,240 / 98,752 B/f` (`51.05 / 33.18 / 23.70 Mbps` at 30 fps).
+  - `640×480` (`0x1078BBEC`: `[1, 650, 1000, 1400]`): `70,896 / 46,080 / 32,928 B/f`.
+- **Chroma subsampling**: hardcoded to `2` (**4:2:0**, allocates `Y + w*h/4 + w*h/4`) at `0x1054F8E2`; switching to 4:2:2 requires updating both the flag and the YUV buffer allocations.
+- **Hidden frame-rate table (`0x107A25B4`)**: `dwMicroSecPerFrame = [41666 (24p), 40000 (25p), 33333 (30p), 16666 (60p), 10000 (100p)]`. No `1080p` block against `30 fps` was found in `0x1052B942` / `0x1053DDB0`.
+- **Rate-control clamp bug (`S3-B2`, `0x104CB6B4..0x104CB716`)**: `max(100)` / `min(10000)` are swapped in the `95..105%` deadband.
+- **Real 4×4096 B ISP Gamma & 22×256 14-bit Tone-Curve banks**: `0x107B3EF2`, `0x107B8BB6`, `0x107B4EF2`, `0x107B9BB6` (`12b→8b`), 14-bit curve bank `0x107B5FB4` (peak `16294`), and movie-only 3×256 B filter bank `0x107C821C` (dump via `tools/inspect_video_tables.py movie-rates` / `gamma-luts`).
+
+## 5. Wave 3 Breakthroughs: `1080p30` Unlock (4 B) & Zero-Alloc `4:2:2` Movie Capture (8 B)
+
+- **`1080p30` is gated ONLY in the Movie Menu UI (`0x1040AC1A..0x1040AD5A`, widget `0x01170014`)**: Every downstream stage (`0x1052B942`, `0x10552664 → 0x05`, `CCisDriver::set_lv_mode` → `0x18` → `TimingMgr` Row 4 `30.00 fps`, `0x10534DAC`, and all 4 callers of `0x107A25B4[2] = 33,333 µs`) already supports `1080p30` natively.
+  - Surgical 4-byte patch (implemented offline as `--unlock-1080p30` in `tools/build_iq_video_fw.py`):
+    - `0x1040AC34` (`0x40AC34`): `a8 1c → a8 2c` (`CMP #1,R12 → CMP #2,R12`)
+    - `0x1040AD0E` (`0x40AD0E`): `c0 10 → c0 20` (`LDI:8 #1,R0 → LDI:8 #2,R0`)
+  - Throughput (incl. `128 kB/s` audio): `★★★` = **12.50 MB/s target / 14.97 MB/s peak** (tight on SDHC), `★★` = **9.53 / 11.41 MB/s**, `★` = **6.84 / 8.19 MB/s**.
+- **`1080p24` & `720p60` status**: `1080p24` (`a8 0c` / `c0 00`) hits **`W3B-B1`** (`0x105526B4` selects 3:2 `0x01` instead of 16:9) and **`W3B-B2`** (UI timer uses 25 fps). `720p60` exists in `0x107A25B4[3]` and `TimingMgr` Row 5 (`60.00 fps`) but is omitted from `0x1052B94E`, `0x10552664`, and `0x107C3318` (**`W3B-B3`**).
+- **`4:2:2` M-JPEG movie capture — ZERO extra RAM needed (8 B patch)**: Both 4-slot movie YUV pools (`this+0x138C/13A4`, `0x1055314A/72`) are **already allocated at full `4:2:2` size (`0x3FC000` B = `1920×1088×2` each, 32 MiB total)** (**`W3B-B4`**), resize input is already `4:2:2`, and HW resize (`0x10525324`) + HW JPEG (`0x10520854`) already support `fmt = 1`.
+  - Surgical 8-byte patch (implemented offline as `--enable-422` in `tools/build_iq_video_fw.py`): `0x1054AE58` (`c0 2c→c0 1c`), `0x1054DFA4` (`b0 2c→b0 1c`), `0x1054F8E2` (`c0 21→c0 11`), `0x1054F9C6` (`b0 2c→b0 1c`). Verify `SOF0` (`0x21` vs `0x22`) in the first `00dc` frame on hardware.
+- *Clarification:* All 12 callers of `0x107813EC` belong to the **TV/HDMI/OSD display output table**, not movie recording.

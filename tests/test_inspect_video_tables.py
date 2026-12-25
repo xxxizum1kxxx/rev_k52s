@@ -98,6 +98,28 @@ def test_real_firmware_video_tables_gated():
     assert len(aud["helpers"]) == 8
     assert len(aud["bit_clear_masks"]) >= 10
 
+    fps = ivt.parse_fps_table(fw)
+    assert [e["fps"] for e in fps["entries"]] == [24.0, 25.0, 30.0, 60.0, 100.0]
+
+    hdmi = ivt.parse_hdmi_regs(fw)
+    assert hdmi["hdmi_alpha_reg"] == "0x400408C0"
+    assert "active-low" in hdmi["hdmi_alpha_enable_bit"]
+    assert len(hdmi["output_modes"]) == 6
+    assert hdmi["output_modes"][0]["width"] == 1920
+
+    rates = ivt.parse_movie_rate_tables(fw)
+    m_1080 = next(m for m in rates["modes"] if m["mode"] == "1080p25")
+    assert m_1080["stars"]["3star"]["target_bytes"] == 412304
+    assert m_1080["stars"]["3star"]["target_mbps"] == 82.46
+
+    gluts = ivt.parse_gamma_tone_luts(fw)
+    assert len(gluts["gamma_luts_4k"]) == 4
+    assert gluts["tonecurve_count"] == 22
+    assert gluts["tonecurve_max_val"] == 16294
+
+    wm = ivt.parse_wm8978_codec()
+    assert wm["sample_rates"]["0"].startswith("48 kHz")
+
 
 def test_video_hud_fremu_poc_gated(tmp_path: pathlib.Path):
     if not (FW_PATH.exists() and FREMU_DIR.is_dir()):

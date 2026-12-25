@@ -97,5 +97,12 @@ Dynamic results (no real hardware):
 - `probe_calib_blocks()` → 10 valid SRAM pointers (`0x1FFFD170–0x1FFFD2F4`) + NULL for index 10
 - `probe_t100_hw_ver()` → matches `(PDIR4 & 0x3C) >> 2`
 - `probe_mfs4_txrx()` → exact 16-byte TX and RX wire transfer verified
+- `probe_astro_constants()` → **X = `0.932 µm/LSB` (`5.129 LSB/px`, Q8 = `1313`)**, **Y = `0.921 µm/LSB` (`5.190 LSB/px`, Q8 = `1329`)**; AstroTracer `0x0AC64` uses **solar day `2π/86400`** (systematic **`−0.2731%` under-tracking**).
+
+## 6. Pixel Shift (RRS) Feasibility & Confirmed FM3 Bugs (Track S4)
+
+- **4-frame Pixel Shift Super-Resolution (RRS)**: physically feasible (`~0.19 px/LSB` resolution) by writing static Q8 targets `1313`/`1329` to `0x1FFFCFF0`/`F4`/`D070` via `cmd=0x61` (`MEM D to C`).
+- **Astro-dithering**: directly achievable via `cmd=0x05` (±24 steps, ~13 px/step).
+- **AstroTracer 300 s cap & bugs**: cap enforced on FM3 (`0x0AC3E`/`0x03ED2`/`0x04026`); `0x0AB88..0x0AD8C` are single-precision **`float`** (correcting the earlier `double` note). Full bug list (**S4-B1..B6**) is in [firmware-bugs-and-audit.md](firmware-bugs-and-audit.md).
 
 Symbol table: [subcpu-names.tsv](subcpu-names.tsv).

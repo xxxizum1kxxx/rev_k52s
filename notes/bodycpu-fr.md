@@ -40,13 +40,13 @@ PASS: Body-CPU FR image verified and reset slice executed in FrEmulator.
 ```
 The reset code initializes `SP = 0x0003FFFC`, zeroes BSS (`0xDEADBEEF → 0x00000000`), copies initialized data from `0x000FCA54`, and jumps into its RAM-resident boot stub at `0x0003E30A` (`RP = 0x000C68CA`).
 
-## 3. FR80 ↔ Body-CPU IPC protocol (61 wrappers, `cmd 0x00–0x3B`)
+## 3. FR80 ↔ Body-CPU IPC protocol (62 wrappers, `cmd 0x00–0x3C`)
 
 Main CPU calls `body_ipc_send` (`0x1049D3EA`), indexing two 2-byte-stride descriptor tables:
 - **Packet group headers (`0x1077F418`, 16 entries indexed by `R6`)**: `[0]=0x80, [1]=0x81, [2]=0x82, [3]=0x83, [4]=0x84, [5]=0x85, [6]=0x86, [7]=0x87, [8]=0x88, [9]=0x90, [10]=0x91, [11]=0x92, [12]=0x93, [13]=0x94, [14]=0x95, [15]=0x99`.
 - **Subcommand/length table (`0x1077F43A`, 62 entries indexed by `R7 = 0x00..0x3D`)**: pairs `(subcmd, wire_len)` (notable long payloads: `0x04` → `0x27` / 39 B, `0x38` → `0x1A` / 26 B, `0x2B` & `0x34` → `0x07` / 7 B).
 
-Complete mapping of all 61 FR80 wrapper functions (`0x1049C11A..0x1049CBAE`):
+Complete mapping of all 62 FR80 wrapper functions (`0x1049C11A..0x1049CBF6`):
 
 | Group (`R6`) | Header (`0x1077F418`) | Command IDs (`R7`) | FR80 wrapper range | Notable commands |
 | --- | --- | --- | --- | --- |
@@ -56,12 +56,12 @@ Complete mapping of all 61 FR80 wrapper functions (`0x1049C11A..0x1049CBAE`):
 | `0x05` | `0x85` | `0x11..0x26` (22) | `0x1049C45A..0x1049C7F2` | **`0x24`** (`body_ipc_af_mode`, `0..3`), **`0x25`** (`body_ipc_af_corr`, BE16 µm) |
 | `0x06` | `0x86` | `0x27..0x29` (3) | `0x1049C824..0x1049C880` | `0x27/0x28` (2 B) |
 | `0x07` | `0x87` | `0x2A..0x39` (16) | `0x1049C8A6..0x1049CB58` | `0x2B/0x34` (7 B), `0x2D/0x33` (5 B), `0x38` (26 B) |
-| `0x08` | `0x88` | `0x3A..0x3B` (2) | `0x1049CB86..0x1049CBAE` | 1 B each |
+| `0x08` | `0x88` | `0x3A..0x3C` (3) | `0x1049CB86..0x1049CBF6` | 1 B each (`0x3C` @ `0x1049CBD6`, caller `0x105D5016`) |
 
-Correction from `K5BodyCpuHarness --disasm`: on the Body-CPU side, `0x000EC658` (60 entries) is a 3×3 neighborhood `uint16_t` averaging routine table (`>> 3`), not the wire IPC command dispatcher (`notes/bodycpu-names.tsv`). The real prologue-backed Body-CPU dispatch tables (`0x000EF0B0` 40 entries, `0x000F0B0C` 22 entries, `0x000F5FA4` 342 entries) and K-mount lens / `KB541ADJ.CSV` protocols are documented in [lens-and-body-ipc.md](lens-and-body-ipc.md).
+Correction from `K5BodyCpuHarness --disasm`: on the Body-CPU side, `0x000EC658` (60 entries) is a 3×3 neighborhood `uint16_t` averaging routine table (`>> 3`), not the wire IPC command dispatcher (`notes/bodycpu-names.tsv`). The real prologue-backed Body-CPU dispatch tables (`0x000EF0B0` 40 entries, `0x000F0B0C` 22 entries, `0x000F5FA4` 342 entries — K-mount lens serial/command dispatcher) and K-mount lens / `KB541ADJ.CSV` protocols are documented in [lens-and-body-ipc.md](lens-and-body-ipc.md). Confirmed Body-CPU bugs (**S4-B7** unchecked `0x000F5FA4` index, **S4-B8** `0xFF→0x00` open-bus timeout collision) are tracked in [firmware-bugs-and-audit.md](firmware-bugs-and-audit.md).
 
 ## 4. Major Body-CPU pointer tables
 
 Static scan of `0x00080100..0x000F7FFF` found 29 ROM jump/dispatch tables (≥16 entries each), led by:
 - `0x000EC658` (60 entries — `0x00..0x3B` command table)
-- `0x000EC908` (545 entries), `0x000EF804` (560 entries), `0x000F1724` (1,756 entries), `0x000F68A0` (809 entries) — likely state-machine, lens-code, and exposure/mechanical timing lookup tables.
+- `0x000EC908` (545 entries), `0x000EF804` / `0x000EFC04` (two back-to-back 256-entry TX/RX IPC framing tables), `0x000F1724` (1,756 entries), `0x000F68A0` (809 entries). See also Wave 3 SAFOX X `COLOR CORT` (`0x000E5EE6`) and **`W3D-B1/B4/B5/B6`** in [lens-and-body-ipc.md](lens-and-body-ipc.md) and [firmware-bugs-and-audit.md](firmware-bugs-and-audit.md).

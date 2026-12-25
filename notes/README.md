@@ -46,8 +46,8 @@ The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at
 ## Documents
 
 - [memory-map.md](memory-map.md): container layout, triple-CPU overview, address spaces, system flags
-- [bodycpu-fr.md](bodycpu-fr.md), `bodycpu-names.tsv`: Fujitsu FR (`MB91Fxxx`) Body Control CPU (`KB541CPU.BIN`) Ghidra analysis, 61-command IPC wire tables, and FrEmulator reset execution (`tools/fremu/K5BodyCpuHarness.java`)
-- [subcpu-arm.md](subcpu-arm.md), `subcpu-names.tsv`: Fujitsu FM3 (ARM Cortex-M3) SR/DR/AH/Astrotracer Sub-CPU analysis and Unicorn verification (`tools/emulate_subcpu.py`)
+- [bodycpu-fr.md](bodycpu-fr.md), `bodycpu-names.tsv`: Fujitsu FR (`MB91Fxxx`) Body Control CPU (`KB541CPU.BIN`) Ghidra analysis, 62-command IPC wire tables, and FrEmulator reset execution (`tools/fremu/K5BodyCpuHarness.java`)
+- [subcpu-arm.md](subcpu-arm.md), `subcpu-names.tsv`: Fujitsu FM3 (ARM Cortex-M3) SR/DR/AH/Astrotracer Sub-CPU analysis, Hall resolution (`0.932/0.921 µm/LSB`), Pixel Shift feasibility, and Unicorn verification (`tools/emulate_subcpu.py`)
 - [rtos-and-boot.md](rtos-and-boot.md): triple-CPU boot flow, singleton init hub, corrected μITRON `INT #0x40` syscall table, heap
 - [mmio-and-interrupts.md](mmio-and-interrupts.md): FR80 `TBR @ 0x10001C00` (51 unique ISRs), μITRON SRAM object pools, `IO_HI` register map, and FrEmulator early-boot reset probe (`tools/fremu/K5BootProbeHarness.java`)
 - [board-test-and-mmio.md](board-test-and-mmio.md): `BOARD TEST` (10–38) hardware-to-driver mapping, all 50 μITRON 4.0 `INT #0x40` service classifications, and 28 `acre_tsk` dynamic task creation sites
@@ -59,13 +59,17 @@ The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at
 - [video-sensor-and-raw.md](video-sensor-and-raw.md): Phase 3 V3 `C:\MOV%04d.RAW` / `C:\Pch%04d.raw` dumpers, IMX071 `ESensorMode` / drive modes, and `SYSPARAM` LV exposure hooks
 - [video-audio-hdmi-isp.md](video-audio-hdmi-isp.md): Phase 3 V4–V7 audio controller (`0x5C009000`), LCD/HDMI DMA (`0x40040000..0x40040C00`, Clean HDMI feasibility), `(MovieDigitalFilterParamServer)`, Rack Focus feasibility, and FrEmulator Video Assist HUD PoC (`--video-hud`)
 - [custom-image-and-filmsim.md](custom-image-and-filmsim.md): Phase 4 F1–F5 Custom Image 3-layer ISP, MakerNote `0x021A`/`0x021B`, `PDCU-MOD` 0-LSB equivalence, 12-slot Virtual Film Magazine PoC (`--filmsim-demo`), and `tools/inspect_custom_image.py`
+- [imx071-sensor-modes.md](imx071-sensor-modes.md): Sony IMX071 256/256 SPI defaults, 4-ch PGA formula, 23-row timing tables, and all 18 LiveView readout modes (`tools/inspect_imx071_modes.py`, `--imx071-probe`)
+- [still-iq-and-raw-pipeline.md](still-iq-and-raw-pipeline.md): `BayerPreFilter` ("Star Eater") matrix, 7-stage gain chain, default OB clamp table, `5056×3346` overscan, and Bulb/DFS pipeline (`tools/analyze_imx071_raw.py`)
+- [firmware-bugs-and-audit.md](firmware-bugs-and-audit.md): complete 3-CPU catalog of 46 confirmed stock firmware bugs/quirks (S1..S4 + Wave 3 W3A/B/C/D) and surgical fixes (`tools/build_iq_video_fw.py`)
+- [../docs/iq-video-enhancement-guide.md](../docs/iq-video-enhancement-guide.md): zero-flash `SYSPARAM.TXT` presets (11 verified), offline DNG analyzer, and staged IQ/Video firmware packager
 - [telemetry-and-services.md](telemetry-and-services.md): named allocator `0x1062E686` (306 callers), all 64 C++ service tags, all 55 `(DebugMapper)` fields, and `ENABLE_SR_EVALUATION` (`C:\SR%04d.bin`)
 - [lens-and-body-ipc.md](lens-and-body-ipc.md): Body-CPU prologue dispatch tables (`0x000EF0B0`, `0x000F0B0C`, `0x000F5FA4`), `KB541ADJ.CSV`/`TST.CSV`, K-mount `LENSEEP.LNS`/`LENSCPU.bin`, and O-GPS1 updater
 - [usb-vendor-protocol.md](usb-vendor-protocol.md): complete USB `PC VENDOR` handler map, outer `LMTPClassDriver`/`CUsbDeviceProtocolFactory`/`PtpFileService` layer, and `AUTORUN` state manager (`0x1049319E`)
 - [camera-subsystems.md](camera-subsystems.md): settings store, flash partitions, `InternalCmdBroker`, USB/`PC VENDOR` broker, Body-CPU IPC, capture/LV/SR hooks
 - [code-exec-and-patching.md](code-exec-and-patching.md): SD/USB code-load audit, crypto signature audit, ROM caves, in-memory hook PoC (`--hook-demo`), and symbolic FR80 assembler + interactive ML OSD menu PoC (`tools/fr80_asm.py`, `--menu-demo`)
 - [camera-logs-and-adj.md](camera-logs-and-adj.md): `KB541CAM.LOG`, `KB541.ADJ`, and `KB541CPU.ADJ` layouts and read-only parser (`tools/parse_cam_log.py`)
-- [k5iis_107_stubs.h](k5iis_107_stubs.h): Magic Lantern-style C stubs header generated from `tools/names.tsv` (**588** verified FR80 symbols; **726** across all 3 CPUs) via `tools/gen_stubs.py`
+- [k5iis_107_stubs.h](k5iis_107_stubs.h): Magic Lantern-style C stubs header generated from `tools/names.tsv` (**804** verified FR80 symbols; **989** unique across all 3 CPUs) via `tools/gen_stubs.py`
 - [sd-file-entrypoints.md](sd-file-entrypoints.md): every SD-card entry file (`KBCHG.BIN`, `NOWAIT`, `C:\%08d.bin`/`.jpg`, `WRITE_CF_VNDR`)
 - [debug-script.md](debug-script.md): factory script file name, entry conditions, command table, execution semantics
 - `emulate_parse_all.txt`: P-code emulation results
@@ -78,9 +82,9 @@ The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at
 - [autorun.md](autorun.md), [fremulator_autorun_probe.txt](fremulator_autorun_probe.txt): all 25 `AUTORUN.541` keywords, error codes, `0x82` handshake root cause, and FrEmulator probe results
 - Tools:
   - Card files and emulation: `tools/make_debug_card.py`, `tools/make_sysparam.py`, `tools/make_autorun.py`, `tools/hw_test.py`, `tools/emulate_parse.py`, `tools/emulate_subcpu.py`
-  - Firmware & logs: `tools/firmware_setup.py`, `tools/pentax_fw.py` (`extract-body`, `extract-sub`), `tools/parse_cam_log.py`, `tools/inspect_blob_101.py`, `tools/inspect_video_tables.py`, `tools/inspect_custom_image.py`
+  - Firmware & logs: `tools/firmware_setup.py`, `tools/pentax_fw.py` (`extract-body`, `extract-sub`), `tools/parse_cam_log.py`, `tools/inspect_blob_101.py`, `tools/inspect_video_tables.py`, `tools/inspect_custom_image.py`, `tools/inspect_imx071_modes.py`, `tools/analyze_imx071_raw.py`, `tools/build_iq_video_fw.py`
   - Analysis helpers & stubs: `tools/port_names.py`, `tools/containing.py`, `tools/dump_decomp.py`, `tools/gen_stubs.py`, `tools/ghidra_scripts/SetupK5MemoryAndNames.java`
-  - FrEmulator build & PoCs: `tools/fremu/build.sh` (`--autorun --probe-handshake`, `--hook-demo`, `--osd-demo`, `--body-cpu`, `--boot-probe`, `--menu-demo`, `--video-hud`, `--filmsim-demo`)
+  - FrEmulator build & PoCs: `tools/fremu/build.sh` (`--autorun --probe-handshake`, `--hook-demo`, `--osd-demo`, `--body-cpu`, `--boot-probe`, `--menu-demo`, `--video-hud`, `--filmsim-demo`, `--imx071-probe`, `--iq-video-demo`)
 
 Raw decompiler output (`notes/dec_*.c`) is derived from the copyrighted firmware and is not committed. Regenerate it locally with `tools/dump_decomp.py`.
 

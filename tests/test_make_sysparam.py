@@ -92,3 +92,11 @@ def test_build_guards_and_repo_laptime_preset(tmp_path):
     assert errors == []
     assert warnings == []
     assert entries == [("ENABLE_RELEASE_LAP_TIME_DISPLAY", ["1"])]
+
+
+def test_all_safe_presets_build_cleanly():
+    assert len(msp.PRESETS) >= 11
+    for name, items in msp.PRESETS.items():
+        raw = msp.build_sysparam(items, allow_dangerous=False)
+        _entries, errors, _warnings = msp.parse_sysparam(raw)
+        assert errors == [], f"preset {name} failed validation: {errors}"

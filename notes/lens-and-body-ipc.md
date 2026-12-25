@@ -18,7 +18,18 @@ Full ROM pointer-table scanning identified the **real** code-prologue dispatch t
 | `0x000EE620` | 23 | 14 | 7/16 | `0x00093BCA..` |
 | `0x000EEC78` | 24 | 14 | 7/16 | `0x00097644..` |
 
-On the FR80 side, `body_ipc_send` (`0x1049D3EA`) remains confirmed with 61 wrappers (`0x1049C11A..0x1049CBAE`, group headers `0x1077F418`: `0x80..0x88, 0x90..0x95, 0x99`; `(subcmd, wire_len)` table `0x1077F43A`: `0x00..0x3B`).
+On the FR80 side, `body_ipc_send` (`0x1049D3EA`) is now confirmed with **62** wrappers (`0x1049C11A..0x1049CBF6`, including previously omitted `R7=0x3C` at `0x1049CBD6`, caller `0x105D5016`; group headers `0x1077F418`: `0x80..0x88, 0x90..0x95, 0x99`; `(subcmd, wire_len)` table `0x1077F43A`: `0x00..0x3D`).
+
+On the Body-CPU side, `0x000F5FA4` (called from `0x000D6AD0` and `0x000D6C96`) is refined by Wave 3 Track W3-D: it is actually **21 separate contiguous ROM jump tables**, where the K-mount lens serial dispatcher spans only `0x00..0x3F` (sharpening **Bug S4-B7** — indices `0x40..0xFF` jump straight into unrelated state-machine tables). `0x000EF804` is two back-to-back 256-entry framing tables: **`0x000EF804`** (TX builders) and **`0x000EFC04`** (RX ack handlers). Open-bus `0xFF` timeouts collide with valid `0x00` replies (**Bug S4-B8**).
+
+## 4. Wave 3: Bidirectional IPC, SAFOX X `COLOR CORT` & Bracketing
+
+- **FR80 RX dispatcher (`0x1049513A`, `0x1077C5EA` → `0x1077EB74`)**: 27 bounds-checked entries (`< 0x1B`), incl. `0x56` (`'V'`, 4 B → `SetICcdOffsetInformationData`), `0x57` (`'W'`, 5 B → `SetAfPintShiftInformationData`), `0x58` (`'X'`, 2 B → `SetPowerOnInformationData`). All 3 FR80 wrappers `0x22/0x23/0x26` (`0x1049C72E/760/7F2`) have 0 static callers.
+- **SAFOX X Runtime Tungsten/Fluorescent AF Shift (`COLOR CORT`)**: Solved on **Body-CPU `0x000E5EE6..0x000E6124`** (not FR80) — 5-segment continuous piecewise-linear curve (peak `54 µm @ av=5`, `90 µm @ av=8`), converted via `0x000E6444` and subtracted live from the selected AF-point defocus `*(int16_t*)0x34F14` (`0x34F16[11]`).
+- **`TEST MODE` Flag ID Correction (`JMP:D` delay slot @ `0x1060FD58`)**: **`SR_BULB = 0x1C`** (`0x106111E4 → idx 0x0F`), **`DIS_AF_F28 = 0x1D`** (`0x1061126A → idx 0x11`), **`ONLY_AF_F28 = 0x1E`** (`0x106112EA → idx 0x12`) in 19-entry table `0x1077F6DC`.
+- **Exposure Bracketing (`0x1045B320`, `0x1039BAE0`)**: EV step `id=0x06/0x07` (`0..8 → 0.0..2.0 EV`), count `id=0x4A` (`2, 3, 5`), 2-shot dir `id=0x4B` (`+/-`).
+
+On the FR80 SAFOX X AF side (Wave 2.5): `0x10494C42` (`IccdPint4B`) and `0x10494C9E` (`PintShift5B`) are clean lock-assisted double-buffer getters (`R11` is populated in the `BEQ:D` delay slot — no uninitialized-register bug). Their writers (`0x10495CE8`/`0x10495D42`/`0x10495D9C`) exhibit a lock-collision quirk: on reader contention they invoke `assert(...)` and fall straight through to overwrite the contested buffer. See [firmware-bugs-and-audit.md](firmware-bugs-and-audit.md) (incl. **W3D-B1..B6**).
 
 ## 2. Built-in `KB541ADJ.CSV` / `KB541TST.CSV` Text Schema
 

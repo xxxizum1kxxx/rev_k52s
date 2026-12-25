@@ -43,8 +43,8 @@
 ## 文档索引
 
 - [memory-map.zh-CN.md](memory-map.zh-CN.md)：容器布局、三 CPU 概览、地址空间、系统标志
-- [bodycpu-fr.zh-CN.md](bodycpu-fr.zh-CN.md)、`bodycpu-names.tsv`：富士通 FR（`MB91Fxxx`）机身控制 CPU（`KB541CPU.BIN`）Ghidra 分析、61 项 IPC 线协议表与 FrEmulator 复位执行（`tools/fremu/K5BodyCpuHarness.java`）
-- [subcpu-arm.zh-CN.md](subcpu-arm.zh-CN.md)、`subcpu-names.tsv`：富士通 FM3（ARM Cortex-M3）SR/DR/AH/天体追踪副处理器分析与 Unicorn 验证（`tools/emulate_subcpu.py`）
+- [bodycpu-fr.zh-CN.md](bodycpu-fr.zh-CN.md)、`bodycpu-names.tsv`：富士通 FR（`MB91Fxxx`）机身控制 CPU（`KB541CPU.BIN`）Ghidra 分析、62 项 IPC 线协议表与 FrEmulator 复位执行（`tools/fremu/K5BodyCpuHarness.java`）
+- [subcpu-arm.zh-CN.md](subcpu-arm.zh-CN.md)、`subcpu-names.tsv`：富士通 FM3（ARM Cortex-M3）SR/DR/AH/天体追踪副处理器分析、霍尔分辨率（`0.932/0.921 µm/LSB`）、像素位移可行性与 Unicorn 验证（`tools/emulate_subcpu.py`）
 - [rtos-and-boot.zh-CN.md](rtos-and-boot.zh-CN.md)：三 CPU 启动流程、单例初始化中枢、勘误后的 μITRON `INT #0x40` 系统调用表与堆函数
 - [mmio-and-interrupts.zh-CN.md](mmio-and-interrupts.zh-CN.md)：FR80 `TBR @ 0x10001C00`（51 个唯一 ISR）、μITRON SRAM 对象池、`IO_HI` 寄存器分布与 FrEmulator 早期复位探测（`tools/fremu/K5BootProbeHarness.java`）
 - [board-test-and-mmio.zh-CN.md](board-test-and-mmio.zh-CN.md)：`BOARD TEST`（10–38）硬件外设映射、完整 50 项 μITRON 4.0 `INT #0x40` 服务分类与 28 个 `acre_tsk` 动态任务创建点
@@ -56,13 +56,17 @@
 - [video-sensor-and-raw.zh-CN.md](video-sensor-and-raw.zh-CN.md)：Phase 3 V3 `C:\MOV%04d.RAW` / `C:\Pch%04d.raw` 转储函数、IMX071 `ESensorMode` / 驱动模式与 `SYSPARAM` LV 曝光开关
 - [video-audio-hdmi-isp.zh-CN.md](video-audio-hdmi-isp.zh-CN.md)：Phase 3 V4–V7 音频控制器（`0x5C009000`）、LCD/HDMI DMA（`0x40040000..0x40040C00`，Clean HDMI 可行性）、`(MovieDigitalFilterParamServer)`、Rack Focus 可行性与 FrEmulator 视频辅助 HUD PoC（`--video-hud`）
 - [custom-image-and-filmsim.zh-CN.md](custom-image-and-filmsim.zh-CN.md)：Phase 4 F1–F5 Custom Image 三层 ISP、MakerNote `0x021A`/`0x021B`、`PDCU-MOD` 0 LSB 等价性、12 槽虚拟胶卷仓 PoC（`--filmsim-demo`）与 `tools/inspect_custom_image.py`
+- [imx071-sensor-modes.zh-CN.md](imx071-sensor-modes.zh-CN.md)：Sony IMX071 256/256 SPI 默认值、4 通道 PGA 公式、23 行时序表与全部 18 种 LiveView 读出模式（`tools/inspect_imx071_modes.py`、`--imx071-probe`）
+- [still-iq-and-raw-pipeline.zh-CN.md](still-iq-and-raw-pipeline.zh-CN.md)：`BayerPreFilter`（"Star Eater"）矩阵、7 级增益链、默认 OB 钳位表、`5056×3346` 过扫描与 B 门/DFS 管线（`tools/analyze_imx071_raw.py`）
+- [firmware-bugs-and-audit.zh-CN.md](firmware-bugs-and-audit.zh-CN.md)：三核 46 项已证实原厂固件 Bug/瑕疵清单（S1..S4 + Wave 3 W3A/B/C/D）与精准修复（`tools/build_iq_video_fw.py`）
+- [../docs/iq-video-enhancement-guide.zh-CN.md](../docs/iq-video-enhancement-guide.zh-CN.md)：零刷机 `SYSPARAM.TXT` 预设（11 套已模拟验证）、离线 DNG 分析器与分阶段画质/视频固件打包器
 - [telemetry-and-services.zh-CN.md](telemetry-and-services.zh-CN.md)：命名内存池 `0x1062E686`（306 处调用）、全部 64 个 C++ 服务标签、全部 55 个 `(DebugMapper)` 字段与 `ENABLE_SR_EVALUATION`（`C:\SR%04d.bin`）
 - [lens-and-body-ipc.zh-CN.md](lens-and-body-ipc.zh-CN.md)：机身 CPU 真实序言分发表（`0x000EF0B0`、`0x000F0B0C`、`0x000F5FA4`）、`KB541ADJ.CSV`/`TST.CSV`、K 卡口 `LENSEEP.LNS`/`LENSCPU.bin` 与 O-GPS1 升级器
 - [usb-vendor-protocol.zh-CN.md](usb-vendor-protocol.zh-CN.md)：完整 USB `PC VENDOR` 处理函数表、外层 `LMTPClassDriver`/`CUsbDeviceProtocolFactory`/`PtpFileService` 层与 `AUTORUN` 状态管理器（`0x1049319E`）
 - [camera-subsystems.zh-CN.md](camera-subsystems.zh-CN.md)：中央设置库、Flash 分区、`InternalCmdBroker`、USB/`PC VENDOR` 代理、机身 CPU IPC、拍摄/LV/SR 挂钩点
 - [code-exec-and-patching.zh-CN.md](code-exec-and-patching.zh-CN.md)：SD/USB 代码加载面审计、签名审计、ROM 空白区、纯内存 Hook PoC（`--hook-demo`）与符号化 FR80 微汇编器 + 双页交互式 ML OSD 菜单 PoC（`tools/fr80_asm.py`、`--menu-demo`）
 - [camera-logs-and-adj.zh-CN.md](camera-logs-and-adj.zh-CN.md)：`KB541CAM.LOG`、`KB541.ADJ` 与 `KB541CPU.ADJ` 结构与只读解析工具（`tools/parse_cam_log.py`）
-- [k5iis_107_stubs.h](k5iis_107_stubs.h)：由 `tools/gen_stubs.py` 从 `tools/names.tsv`（**588** 个已验证 FR80 符号；三核共 **726** 个）生成的 Magic Lantern 风格 C 桩头文件
+- [k5iis_107_stubs.h](k5iis_107_stubs.h)：由 `tools/gen_stubs.py` 从 `tools/names.tsv`（**804** 个已验证 FR80 符号；三核唯一符号共 **989** 个）生成的 Magic Lantern 风格 C 桩头文件
 - [sd-file-entrypoints.zh-CN.md](sd-file-entrypoints.zh-CN.md)：全部 SD 卡入口文件（`KBCHG.BIN`、`NOWAIT`、`C:\%08d.bin`/`.jpg`、`WRITE_CF_VNDR`）
 - [debug-script.zh-CN.md](debug-script.zh-CN.md)：工厂脚本的文件名、进入条件、命令表、执行语义
 - `notes/emulate_parse_all.txt`：P-code 模拟验证结果
@@ -75,9 +79,9 @@
 - [autorun.zh-CN.md](autorun.zh-CN.md)、[fremulator_autorun_probe.txt](fremulator_autorun_probe.txt)：经 FrEmulator 验证的全部 25 个 `AUTORUN.541` 关键字、错误码、`0x82` 握手根因与探测输出
 - 工具：
   - 卡文件与模拟：`tools/make_debug_card.py`、`tools/make_sysparam.py`、`tools/make_autorun.py`、`tools/hw_test.py`、`tools/emulate_parse.py`、`tools/emulate_subcpu.py`
-  - 固件与日志：`tools/firmware_setup.py`、`tools/pentax_fw.py`（`extract-body`、`extract-sub`）、`tools/parse_cam_log.py`、`tools/inspect_blob_101.py`、`tools/inspect_video_tables.py`、`tools/inspect_custom_image.py`
+  - 固件与日志：`tools/firmware_setup.py`、`tools/pentax_fw.py`（`extract-body`、`extract-sub`）、`tools/parse_cam_log.py`、`tools/inspect_blob_101.py`、`tools/inspect_video_tables.py`、`tools/inspect_custom_image.py`、`tools/inspect_imx071_modes.py`、`tools/analyze_imx071_raw.py`、`tools/build_iq_video_fw.py`
   - 分析辅助与桩生成：`tools/port_names.py`、`tools/containing.py`、`tools/dump_decomp.py`、`tools/gen_stubs.py`、`tools/ghidra_scripts/SetupK5MemoryAndNames.java`
-  - FrEmulator 构建与 PoC：`tools/fremu/build.sh`（`--autorun --probe-handshake`、`--hook-demo`、`--osd-demo`、`--body-cpu`、`--boot-probe`、`--menu-demo`、`--video-hud`、`--filmsim-demo`）
+  - FrEmulator 构建与 PoC：`tools/fremu/build.sh`（`--autorun --probe-handshake`、`--hook-demo`、`--osd-demo`、`--body-cpu`、`--boot-probe`、`--menu-demo`、`--video-hud`、`--filmsim-demo`、`--imx071-probe`、`--iq-video-demo`）
 
 原始反编译输出（`notes/dec_*.c`）属于受版权保护固件的派生内容，不提交到仓库，可以用 `tools/dump_decomp.py` 在本地重新生成。
 

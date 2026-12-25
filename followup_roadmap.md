@@ -1,6 +1,19 @@
 # PENTAX K-5 IIs 1.07 逆向路线图与完成状态（`followup_roadmap.md`）
 
-> 本文件跟踪 **早期 → 中期 Magic Lantern 成熟度** 各阶段逆向课题的执行状态。Phase 1（除外部样本阻塞的 **P2-6** 外）、Phase 2（**T1–T6**）、Phase 3（**V1–V7**）与 **Phase 4：Custom Image 胶片模拟与虚拟胶卷仓（F1–F5）全部已在 `dig` 分支完成并通过静态/仿真器/自动化测试验证**。三核累计已验证符号：**`726` 个**（FR80 **`588`** + 机身控制 CPU **`93`** + FM3 副核 **`45`**）。
+> 本文件跟踪 **早期 → 中期 Magic Lantern 成熟度** 各阶段逆向课题的执行状态。Phase 1（除外部样本阻塞的 **P2-6** 外）、Phase 2（**T1–T6**）、Phase 3（**V1–V7**）、Phase 4（**F1–F5**）与 **Phase 5：IMX071 传感器隐藏模式、单帧/视频画质与三核原厂 Bug 深度挖掘（S1–S4 + Wave 2.5 + Wave 3 W3A–W3D）** 均已完成并通过静态/仿真器/自动化测试验证。三核累计唯一已验证符号：**`989` 个**（FR80 **`804`** + 机身控制 CPU **`128`** + FM3 副核 **`57`**）。
+
+---
+
+## 负一、Phase 5：IMX071 隐藏模式、单帧/视频画质与三核 Bug 深度挖掘（已完成）
+
+| 编号 | 课题 | 状态 | 关键产出与验证 |
+| --- | --- | --- | --- |
+| **S1** | IMX071 256 寄存器 SPI、4 通道 PGA、23 行时序与 9 项 Bug | **已完成** | [notes/imx071-sensor-modes.zh-CN.md](notes/imx071-sensor-modes.zh-CN.md)、`tools/inspect_imx071_modes.py`、`--imx071-probe`（复现 S1-B1 越界覆写与 4 通道 PGA） |
+| **S2** | `BayerPreFilter`（Star Eater）、7 级增益链、OB 钳位、过扫描与 B 门/DFS | **已完成** | [notes/still-iq-and-raw-pipeline.zh-CN.md](notes/still-iq-and-raw-pipeline.zh-CN.md)、`tools/analyze_imx071_raw.py`、11 套安全 `SYSPARAM.TXT` 预设（[docs/iq-video-enhancement-guide.zh-CN.md](docs/iq-video-enhancement-guide.zh-CN.md)） |
+| **S3** | 18 种 LV/视频模式、`LV_MODE` 覆盖、低有效 Clean HDMI 与 4 项 Bug | **已完成** | [notes/imx071-sensor-modes.zh-CN.md](notes/imx071-sensor-modes.zh-CN.md)、`tools/inspect_video_tables.py`（`fps-table`/`hdmi-regs`/`exp-luts`），实测证实 `0x400408C0` 低有效极性 |
+| **S4** | FM3 霍尔精度/RRS/AstroTracer Bug、Body-CPU 62 包装与 PRIME II 哈夫曼 | **已完成** | [notes/subcpu-arm.zh-CN.md](notes/subcpu-arm.zh-CN.md)、[notes/firmware-bugs-and-audit.zh-CN.md](notes/firmware-bugs-and-audit.zh-CN.md)、`emulate_subcpu.py` `probe_astro_constants()`、15/15 哈夫曼表验证 |
+| **Wave 2.5** | `WM8978` 音频编解码、精确 M-JPEG 码率/Gamma、`SVR/SHR` 公式与 SAFOX X | **已完成** | [notes/video-mjpeg-and-limits.zh-CN.md](notes/video-mjpeg-and-limits.zh-CN.md)、[notes/video-audio-hdmi-isp.zh-CN.md](notes/video-audio-hdmi-isp.zh-CN.md)、[notes/video-sensor-and-raw.zh-CN.md](notes/video-sensor-and-raw.zh-CN.md)、`tools/build_iq_video_fw.py`、`--iq-video-demo` |
+| **Wave 3 (W3A–D)** | DPC/Slice Bulb、**`1080p30` (4 B) / `4:2:2` (8 B)**、镜头矫正/HDR/D-Range 与双向 IPC/`COLOR CORT` | **已完成** | 新增 20 项 Bug（总计 **46 项**）；`--unlock-1080p30` & `--enable-422` 集成至 `tools/build_iq_video_fw.py`；解出 Body-CPU `0x000E5EE6` `COLOR CORT` 与 15 符号 PRIME II 哈夫曼表 |
 
 ---
 
@@ -66,19 +79,19 @@
 
 ## 四、已落地符号表与核心工具
 
-- FR80 符号与 C 桩头文件：[tools/names.tsv](tools/names.tsv) → [notes/k5iis_107_stubs.h](notes/k5iis_107_stubs.h)（**`588`** 个已验证符号）。
-- 机身控制 CPU 符号表：[notes/bodycpu-names.tsv](notes/bodycpu-names.tsv)（**`93`** 个符号）。
-- FM3 副核符号表：[notes/subcpu-names.tsv](notes/subcpu-names.tsv)（**`45`** 个符号）。
-- 全套 FrEmulator 验证模式：`tools/fremu/build.sh` 支持 `--sysparam`、`--autorun --probe-handshake`、`--hook-demo`、`--osd-demo`、`--body-cpu`、`--boot-probe`、`--menu-demo`、`--video-hud`、`--filmsim-demo`。
+- FR80 符号与 C 桩头文件：[tools/names.tsv](tools/names.tsv) → [notes/k5iis_107_stubs.h](notes/k5iis_107_stubs.h)（**`804`** 个已验证符号）。
+- 机身控制 CPU 符号表：[notes/bodycpu-names.tsv](notes/bodycpu-names.tsv)（**`128`** 个唯一符号）。
+- FM3 副核符号表：[notes/subcpu-names.tsv](notes/subcpu-names.tsv)（**`57`** 个唯一符号）。
+- 全套 FrEmulator 验证模式：`tools/fremu/build.sh` 支持 `--sysparam`、`--autorun --probe-handshake`、`--hook-demo`、`--osd-demo`、`--body-cpu`、`--boot-probe`、`--menu-demo`、`--video-hud`、`--filmsim-demo`、`--imx071-probe`、`--iq-video-demo`。
 
 ---
 
 ## 五、后续开放方向
 
-1. **K-5 1.16 跨代移植（P2-6）**：本地导入 `k5_v116m.zip` 后，执行 `tools/port_names.py` 移植 544 个 FR80 符号。
-2. **PRIME II 硬件编解码器（`0x40090000`）协议逆向**：分析 `0xDF 0xE0` 位流格式以便离线纯软件解码 `955` 张 UI 精灵 PNG。
-3. **机身 CPU `0x000F5FA4`（342 项）主分发表语义细化**：逐项定名快门/光圈/镜头触点指令。
-4. **实机验证（具备硬件时）**：测试 `boot_class == 2` 触发路径、`LV_DEBUG_SW`、`ENABLE_PHASE_CTL_GUI` 与其余 `SYSPARAM.TXT` 键。
+1. **K-5 1.16 跨代移植（P2-6）**：本地导入 `k5_v116m.zip` 后，执行 `tools/port_names.py` 移植 FR80 符号。
+2. **仅剩需实机硬件验证项**：`WM8978` 从机 48 kHz 对应的 `0x5C009000/04` 分频位（或内部 PLL 主机模式）、`--unlock-1080p30` 与 `--enable-422` 实拍 `SOF0`/`SDHC` 吞吐、`LV_SVR_SHR_SETTING` 下 `SHR=V_fw` 与 `SHR=0` 边界、11 套零刷机 `SYSPARAM.TXT` 预设实拍 DNG 评估、`boot_class == 2` 触发路径与 `s1/s2` 实机行为。
+3. **机身 CPU 底层线圈驱动与间隔/多重曝光上限**：物理驱动螺杆/SDM/光圈拨杆/EFCS 线圈例程及间隔拍摄/多重曝光（`2..9`）运行时钳位。
+4. **低优先级静态余项**：`*(lens_obj)->vtable+0x18`（参数 `0x09`）具体镜头 ID 畸变/色差表实现、以及 `store` 级 `14b` DNG/PEF 打包循环。
 
 ---
 
