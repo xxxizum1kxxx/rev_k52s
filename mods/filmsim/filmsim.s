@@ -26,7 +26,7 @@
 //   +0x00 magic        = 0x464C4D31 ("FLM1")
 //   +0x04 menu_open    (0 = standby, 1 = modal menu active)
 //   +0x08 active_id    (0 = NATIVE, 1..11 = film preset index)
-//   +0x0C saved_id     (remembered roll for GREEN A/B compare; default 3 = KYUSHU)
+//   +0x0C saved_id     (remembered roll for GREEN A/B compare; default 6 = KYUSHU)
 //   +0x10 page         (0..2)
 //   +0x14 cursor       (0..3 within current page)
 //   +0x18 mount_mode   (0 = MUTED carrier slot idx=5, 1 = GLOBAL override)
@@ -330,9 +330,9 @@ filmsim_poll_check:
     LDI:8 #0x00, R0
     LDI:8 #0x08, R13
     ST R0, @(R13,R9)            // active_id = 0
-    LDI:8 #0x03, R0
+    LDI:8 #0x06, R0
     LDI:8 #0x0C, R13
-    ST R0, @(R13,R9)            // saved_id = 3 (KYUSHU)
+    ST R0, @(R13,R9)            // saved_id = 6 (KYUSHU)
     LDI:8 #0x00, R0
     LDI:8 #0x10, R13
     ST R0, @(R13,R9)            // page = 0
@@ -1771,8 +1771,8 @@ ro_draw_str:
 
 // ---------------- Read-Only Strings & 12-Slot Film Table ----------------
 .align 4
-pg_t0: .asciz "4-SEASONS"
-pg_t1: .asciz "PENTAX EXT"
+pg_t0: .asciz "PENTAX EXT"
+pg_t1: .asciz "4-SEASONS"
 pg_t2: .asciz "FILM SIM"
 
 .align 4
@@ -1791,13 +1791,13 @@ str_hint2:   .asciz " GRN:A/B  OK/MENU/ERS:EXIT"
 str_footer:  .asciz " UD:SEL LR:PG SWS:SHOOT"
 
 bn_0:  .asciz "NATIVE"
-bn_1:  .asciz "HARUBENI"
-bn_2:  .asciz "KATEN"
-bn_3:  .asciz "KYUSHU"
-bn_4:  .asciz "FUYUNO"
-bn_5:  .asciz "SATOBI"
-bn_6:  .asciz "FLAT"
-bn_7:  .asciz "GOLD"
+bn_1:  .asciz "SATOBI"
+bn_2:  .asciz "FLAT"
+bn_3:  .asciz "GOLD"
+bn_4:  .asciz "HARUBENI"
+bn_5:  .asciz "KATEN"
+bn_6:  .asciz "KYUSHU"
+bn_7:  .asciz "FUYUNO"
 bn_8:  .asciz "C-CHROME"
 bn_9:  .asciz "VELVIA50"
 bn_10: .asciz "KODACH64"
@@ -1816,53 +1816,57 @@ mp_slot5_offs:
 film_table:
     // +0x26..+0x2F: mode_id, f1_sat, f2_hue, f3_cont, f4_sharp, f5_key, f6_smode, f7_hs_en, f8_hi, f9_sh
     // Raw slider values: 0=-4 .. 4=0 .. 8=+4; f6_smode=0 Normal; f7_hs_en=0 Off / 1 On.
+    // Page 1/3 PENTAX EXT (00..03): NATIVE(MUTED), SATOBI, FLAT, GOLD
     // 00: NATIVE (stock Muted defaults)
     .asciz "NATIVE"
     .byte 0,0,0,0,0,0,0,0,0,0,0,0,0
     .half 8192, 0, 0, 0, 8192, 0, 0, 0, 8192
     .byte 0, 4, 4, 1, 2, 8, 0, 0, 4, 4
 
-    // 01: HARUBENI (KF 0x021A mode 29)
-    .asciz "HARUBENI"
-    .byte 0,0,0,0,0,0,0,0,0,0,0
-    .half 8969, 1010, -1787, -735, 10060, -1133, -1238, 2711, 6719
-    .byte 29, 4, 4, 6, 3, 4, 0, 1, 4, 2
-
-    // 02: KATEN (KF 0x021A mode 30)
-    .asciz "KATEN"
-    .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0
-    .half 9436, -894, -350, 154, 9509, -1471, 442, -821, 8571
-    .byte 30, 4, 4, 8, 5, 4, 0, 1, 7, 1
-
-    // 03: KYUSHU (KF 0x021A mode 31)
-    .asciz "KYUSHU"
-    .byte 0,0,0,0,0,0,0,0,0,0,0,0,0
-    .half 8939, -1642, 895, 1247, 5915, 1030, 57, 2165, 5970
-    .byte 31, 4, 4, 5, 4, 3, 0, 1, 4, 3
-
-    // 04: FUYUNO (KF 0x021A mode 32)
-    .asciz "FUYUNO"
-    .byte 0,0,0,0,0,0,0,0,0,0,0,0,0
-    .half 5924, 2000, 268, 325, 7046, 821, 401, 2237, 5554
-    .byte 32, 4, 4, 8, 5, 7, 0, 1, 0, 8
-
-    // 05: SATOBI (Pentax mode 28)
+    // 01: SATOBI (Pentax mode 28)
     .asciz "SATOBI"
     .byte 0,0,0,0,0,0,0,0,0,0,0,0,0
     .half 7198, 1159, -165, 1119, 6130, 943, 810, 1588, 5794
     .byte 28, 4, 4, 6, 4, 4, 0, 0, 4, 4
 
-    // 06: FLAT (Pentax mode 27)
+    // 02: FLAT (Pentax mode 27)
     .asciz "FLAT"
     .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
     .half 8224, 67, -99, 620, 7664, -92, 268, 194, 7730
     .byte 27, 4, 4, 0, 4, 4, 0, 0, 4, 4
 
-    // 07: GOLD (Pentax mode 33)
+    // 03: GOLD (Pentax mode 33)
     .asciz "GOLD"
     .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
     .half 7736, 385, 71, -118, 8011, 299, -186, 175, 8203
     .byte 33, 4, 4, 4, 1, 4, 0, 0, 4, 4
+
+    // Page 2/3 4-SEASONS (04..07): HARUBENI, KATEN, KYUSHU, FUYUNO
+    // 04: HARUBENI (KF 0x021A mode 29)
+    .asciz "HARUBENI"
+    .byte 0,0,0,0,0,0,0,0,0,0,0
+    .half 8969, 1010, -1787, -735, 10060, -1133, -1238, 2711, 6719
+    .byte 29, 4, 4, 6, 3, 4, 0, 1, 4, 2
+
+    // 05: KATEN (KF 0x021A mode 30)
+    .asciz "KATEN"
+    .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0
+    .half 9436, -894, -350, 154, 9509, -1471, 442, -821, 8571
+    .byte 30, 4, 4, 8, 5, 4, 0, 1, 7, 1
+
+    // 06: KYUSHU (KF 0x021A mode 31)
+    .asciz "KYUSHU"
+    .byte 0,0,0,0,0,0,0,0,0,0,0,0,0
+    .half 8939, -1642, 895, 1247, 5915, 1030, 57, 2165, 5970
+    .byte 31, 4, 4, 5, 4, 3, 0, 1, 4, 3
+
+    // 07: FUYUNO (KF 0x021A mode 32)
+    .asciz "FUYUNO"
+    .byte 0,0,0,0,0,0,0,0,0,0,0,0,0
+    .half 5924, 2000, 268, 325, 7046, 821, 401, 2237, 5554
+    .byte 32, 4, 4, 8, 5, 7, 0, 1, 0, 8
+
+    // Page 3/3 FILM SIM (08..11): CLASSIC CHROME, VELVIA 50, KODACHROME 64, PORTRA 400
 
     // 08: CLASSIC CHROME (non-Pentax: neutral middle)
     .asciz "CLASSIC CHROME"

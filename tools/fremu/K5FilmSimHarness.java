@@ -641,11 +641,11 @@ public class K5FilmSimHarness {
             throw new AssertionError("T2: Modal 4WD leaked across key hooks");
         }
 
-        // T3: modalR above already stepped 4WD once (0 -> 1); two more taps reach KYUSHU (3)
-        if (mem.load32(STATE_BASE + 0x08) != 1) throw new AssertionError("T3: Expected HARUBENI (1) after modal 4WD");
-        assertArrEq("HARUBENI ModeParam[5]", readModeParamSlot5(mem), SLIDERS_HARUBENI);
-        assertArrEq("HARUBENI live slot5", readSlot5Fields(emu, cpu, USET_OBJ + 0x14), SLIDERS_HARUBENI);
-        assertArrEq("HARUBENI shared master slot5", readSlot5Fields(emu, cpu, USET_MASTER), SLIDERS_HARUBENI);
+        // T3: modalR above already stepped 4WD once (0 -> 1 = SATOBI on Page 1 PENTAX EXT)
+        if (mem.load32(STATE_BASE + 0x08) != 1) throw new AssertionError("T3: Expected SATOBI (1) after modal 4WD");
+        assertArrEq("SATOBI ModeParam[5]", readModeParamSlot5(mem), SLIDERS_SATOBI);
+        assertArrEq("SATOBI live slot5", readSlot5Fields(emu, cpu, USET_OBJ + 0x14), SLIDERS_SATOBI);
+        assertArrEq("SATOBI shared master slot5", readSlot5Fields(emu, cpu, USET_MASTER), SLIDERS_SATOBI);
         if (mem.load32(STUB_COUNTERS + 0x14) != 1
                 || mem.load32(STUB_COUNTERS + 0x18) != 0x01120052
                 || mem.load32(STUB_COUNTERS + 0x1C) != 0x001C0001) {
@@ -655,9 +655,19 @@ public class K5FilmSimHarness {
                     mem.load32(STUB_COUNTERS + 0x18),
                     mem.load32(STUB_COUNTERS + 0x1C)));
         }
+        callCcmWithSentinels(emu, cpu, 5, "override-Muted-SATOBI");
+        short[] satobiR = readMat9(mem, mem.load32(VIRT_DESC + 0x04));
+        captureLiveFbPng(mem, satobiR, outDir.resolve("filmsim_page1_satobi.png"));
+
+        // Page 2 (4-SEASONS): 4WR -> HARUBENI (4), then 2x 4WD -> KYUSHU (6)
+        tapKeyNative(emu, cpu, mem, KEY_4WR);
+        if (mem.load32(STATE_BASE + 0x08) != 4) throw new AssertionError("T3: Expected HARUBENI (4)");
+        assertArrEq("HARUBENI ModeParam[5]", readModeParamSlot5(mem), SLIDERS_HARUBENI);
+        assertArrEq("HARUBENI live slot5", readSlot5Fields(emu, cpu, USET_OBJ + 0x14), SLIDERS_HARUBENI);
+        assertArrEq("HARUBENI shared master slot5", readSlot5Fields(emu, cpu, USET_MASTER), SLIDERS_HARUBENI);
         tapKeyNative(emu, cpu, mem, KEY_4WD);
         tapKeyNative(emu, cpu, mem, KEY_4WD);
-        if (mem.load32(STATE_BASE + 0x08) != 3) throw new AssertionError("T3: Expected KYUSHU (3)");
+        if (mem.load32(STATE_BASE + 0x08) != 6) throw new AssertionError("T3: Expected KYUSHU (6)");
         assertArrEq("KYUSHU ModeParam[5]", readModeParamSlot5(mem), SLIDERS_KYUSHU);
         assertArrEq("KYUSHU live slot5", readSlot5Fields(emu, cpu, USET_OBJ + 0x14), SLIDERS_KYUSHU);
         assertArrEq("KYUSHU shared master slot5", readSlot5Fields(emu, cpu, USET_MASTER), SLIDERS_KYUSHU);
@@ -681,17 +691,7 @@ public class K5FilmSimHarness {
         if (kyushuDiff > 1 || pdcuDiff > 2) {
             throw new AssertionError("T3: KYUSHU matmul mismatch");
         }
-        captureLiveFbPng(mem, kyushuR, outDir.resolve("filmsim_page1_kyushu.png"));
-
-        tapKeyNative(emu, cpu, mem, KEY_4WR);
-        tapKeyNative(emu, cpu, mem, KEY_4WD);
-        if (mem.load32(STATE_BASE + 0x08) != 5) throw new AssertionError("T3: Expected SATOBI (5)");
-        assertArrEq("SATOBI ModeParam[5]", readModeParamSlot5(mem), SLIDERS_SATOBI);
-        assertArrEq("SATOBI live slot5", readSlot5Fields(emu, cpu, USET_OBJ + 0x14), SLIDERS_SATOBI);
-        assertArrEq("SATOBI shared master slot5", readSlot5Fields(emu, cpu, USET_MASTER), SLIDERS_SATOBI);
-        callCcmWithSentinels(emu, cpu, 5, "override-Muted-SATOBI");
-        short[] satobiR = readMat9(mem, mem.load32(VIRT_DESC + 0x04));
-        captureLiveFbPng(mem, satobiR, outDir.resolve("filmsim_page2_satobi.png"));
+        captureLiveFbPng(mem, kyushuR, outDir.resolve("filmsim_page2_kyushu.png"));
 
         tapKeyNative(emu, cpu, mem, KEY_4WR);
         if (mem.load32(STATE_BASE + 0x08) != 8) throw new AssertionError("T3: Expected CLASSIC CHROME (8)");
@@ -779,7 +779,7 @@ public class K5FilmSimHarness {
                     "T4: 640x480 [C-CHROME] centering failed: box=%d all=%d exp=%d",
                     lcd640BoxPx, lcd640AllPx, allBadgePx));
         }
-        mem.store32(STATE_BASE + 0x08, 2); // KATEN (7 chars)
+        mem.store32(STATE_BASE + 0x08, 5); // KATEN (7 chars)
         fillFb(mem, 0);
         call(emu, cpu, OSD_DMA_COMMIT, DISP_OBJ, FB_ADDR, 0, 0);
         int katenAllPx = countNonZeroRange(mem, 640 * 480);

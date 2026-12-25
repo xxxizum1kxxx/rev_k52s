@@ -25,14 +25,14 @@ Every simulated profile preserves exact D65 white-point neutrality (`row_sums ==
 
 | Page | Slot | Name | Badge | Default Sliders (Con / Shrp / Key / Hi / Sh) | Character |
 | --- | --- | --- | --- | --- | --- |
-| — | `00` | `NATIVE` | *(hidden)* | `-3 / -2 / +4 / 0 / 0` (stock `Muted` defaults) | Unmodified stock Pentax Custom Image matrix |
-| **1/3 `4-SEASONS`** | `01` | `HARUBENI` (春紅) | `[HARUBENI]` | `+2 / -1 / 0 / 0 / -2` (Hi/Sh on) | Pentax Four-Seasons spring cherry-blossom warmth & soft cyan skies |
-| **1/3 `4-SEASONS`** | `02` | `KATEN` (夏茜) | `[KATEN]` | `+4 / +1 / 0 / +3 / -3` (Hi/Sh on) | Deep summer crimson/amber sunset separation |
-| **1/3 `4-SEASONS`** | `03` | `KYUSHU` (九秋) | `[KYUSHU]` | `+1 / 0 / -1 / 0 / -1` (Hi/Sh on) | Golden autumn foliage & rich cobalt blues (`PDCU-MOD` verified) |
-| **1/3 `4-SEASONS`** | `04` | `FUYUNO` (冬野) | `[FUYUNO]` | `+4 / +1 / +3 / -4 / +4` (Hi/Sh on) | Crisp winter air, subdued warm casts & clean shadow separation |
-| **2/3 `PENTAX EXT`** | `05` | `SATOBI` (里び) | `[SATOBI]` | `+2 / 0 / 0 / 0 / 0` | Nostalgic muted earth tones, olive greens & warm cyan-shifted skies |
-| **2/3 `PENTAX EXT`** | `06` | `FLAT` | `[FLAT]` | `-4 / 0 / 0 / 0 / 0` | Low-saturation grading baseline preserving skin & shadow detail |
-| **2/3 `PENTAX EXT`** | `07` | `GOLD` | `[GOLD]` | `0 / -3 / 0 / 0 / 0` | Warm golden-hour amber/skin response |
+| **1/3 `PENTAX EXT`** | `00` | `NATIVE` (`MUTED`) | *(hidden)* | `-3 / -2 / +4 / 0 / 0` (stock `Muted` defaults) | Unmodified stock Pentax Custom Image matrix |
+| **1/3 `PENTAX EXT`** | `01` | `SATOBI` (里び) | `[SATOBI]` | `+2 / 0 / 0 / 0 / 0` | Nostalgic muted earth tones, olive greens & warm cyan-shifted skies |
+| **1/3 `PENTAX EXT`** | `02` | `FLAT` | `[FLAT]` | `-4 / 0 / 0 / 0 / 0` | Low-saturation grading baseline preserving skin & shadow detail |
+| **1/3 `PENTAX EXT`** | `03` | `GOLD` | `[GOLD]` | `0 / -3 / 0 / 0 / 0` | Warm golden-hour amber/skin response |
+| **2/3 `4-SEASONS`** | `04` | `HARUBENI` (春紅) | `[HARUBENI]` | `+2 / -1 / 0 / 0 / -2` (Hi/Sh on) | Pentax Four-Seasons spring cherry-blossom warmth & soft cyan skies |
+| **2/3 `4-SEASONS`** | `05` | `KATEN` (夏茜) | `[KATEN]` | `+4 / +1 / 0 / +3 / -3` (Hi/Sh on) | Deep summer crimson/amber sunset separation |
+| **2/3 `4-SEASONS`** | `06` | `KYUSHU` (九秋) | `[KYUSHU]` | `+1 / 0 / -1 / 0 / -1` (Hi/Sh on) | Golden autumn foliage & rich cobalt blues (`PDCU-MOD` verified) |
+| **2/3 `4-SEASONS`** | `07` | `FUYUNO` (冬野) | `[FUYUNO]` | `+4 / +1 / +3 / -4 / +4` (Hi/Sh on) | Crisp winter air, subdued warm casts & clean shadow separation |
 | **3/3 `FILM SIM`** | `08` | `CLASSIC CHROME` | `[C-CHROME]` | `0 / 0 / 0 / 0 / 0` (neutral) | Documentary desaturated reds/yellows with deep teal-cyan skies |
 | **3/3 `FILM SIM`** | `09` | `VELVIA 50` | `[VELVIA50]` | `0 / 0 / 0 / 0 / 0` (neutral) | High-chroma slide transparency punch across greens, blues & reds |
 | **3/3 `FILM SIM`** | `10` | `KODACHROME 64` | `[KODACH64]` | `0 / 0 / 0 / 0 / 0` (neutral) | Archival Kodachrome warm reds, restrained greens & classic blue |
@@ -45,7 +45,7 @@ Every simulated profile preserves exact D65 white-point neutrality (`row_sums ==
 2. **Open Virtual Film Magazine**: Single-press **`ERASE` (🗑️)** inside `Screen 0x0113` (a NO-OP key in stock `Screen 0x0113`).
 3. **Navigate Inside Modal Menu**:
    - `▲` / `▼` (`4WU` / `4WD`): Select film roll (all 4 key hooks are isolated — underlying screen never scrolls).
-   - `◄` / `►` (`4WL` / `4WR`): Switch pages (`1/3 4-SEASONS`, `2/3 PENTAX EXT`, `3/3 FILM SIM`).
+   - `◄` / `►` (`4WL` / `4WR`): Switch pages (`1/3 PENTAX EXT`, `2/3 4-SEASONS`, `3/3 FILM SIM`).
    - `INFO`: Toggle carrier mount mode between **`MUTED`** (applies only to the `Film`/Muted slot) and **`GLOBAL`** (overrides all color Custom Image slots while leaving Monochrome untouched).
    - `GREEN`: Instant A/B comparison toggle (`selected roll ↔ NATIVE`).
    - `OK` / `MENU` / `ERASE`: Close modal menu and trigger native `Screen 0x0113` redraw (`widget_invalidate_all`, `ci_update_radar_polygon` `0x1023D4F8`, `ci_request_still_preview` `0x10237818`, and `ui_screen_request_redraw`) so Pentax sliders, the 6-axis color hexagon, and OVF last-photo preview update immediately.
