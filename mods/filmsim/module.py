@@ -1,7 +1,8 @@
 """Module 2: Optional 12-slot, 20-language Interactive Virtual Film Magazine (`filmsim`).
 
 Occupies FR80 ROM cave 0x107CD800..0x107CEFFF and SRAM state 0x6A017800..0x6A0178FF,
-with 8 hooks strictly scoped to Custom Image Screen 0x0113. Zero byte overlap with `bugfix`.
+with 9 hooks (8 scoped to Custom Image Screen 0x0113 + 1 NVRAM save guard at 0x1048B4F6).
+Zero byte overlap with `bugfix` or `video`.
 """
 from __future__ import annotations
 
@@ -53,6 +54,8 @@ HOOK_CI_ENTER_PTR_OFF = 0x70FE6C
 EXPECTED_CI_ENTER_PTR = 0x1023382A
 HOOK_CI_EXIT_PTR_OFF = 0x70FE74
 EXPECTED_CI_EXIT_PTR = 0x10233DEA
+HOOK_NVRAM_PTR_OFF = 0x48B4F6
+EXPECTED_NVRAM_PTR = 0x10482F62
 
 # Enforced at 0 byte diffs whenever the `filmsim` module is NOT enabled!
 FILMSIM_PROTECTED_WHEN_DISABLED: tuple[tuple[int, int, str], ...] = (
@@ -66,6 +69,7 @@ FILMSIM_PROTECTED_WHEN_DISABLED: tuple[tuple[int, int, str], ...] = (
     (HOOK_OSD_PTR_OFF, HOOK_OSD_PTR_OFF + 4, "OSD DMA commit pointer (filmsim disabled)"),
     (HOOK_CI_ENTER_PTR_OFF, HOOK_CI_ENTER_PTR_OFF + 4, "Screen 0x0113 onShow (filmsim disabled)"),
     (HOOK_CI_EXIT_PTR_OFF, HOOK_CI_EXIT_PTR_OFF + 4, "Screen 0x0113 onHide (filmsim disabled)"),
+    (HOOK_NVRAM_PTR_OFF, HOOK_NVRAM_PTR_OFF + 4, "UserSettings NVRAM save pointer (filmsim disabled)"),
 )
 
 
@@ -116,6 +120,12 @@ def apply_filmsim_module(dec: bytearray, stock_dec: bytes) -> PatchArtifact:
             f"Unexpected vtable pointer at {BASE + HOOK_CI_EXIT_PTR_OFF:#x}: "
             f"{orig_ci_exit:#x} != {EXPECTED_CI_EXIT_PTR:#x}"
         )
+    orig_nvram_ptr = struct.unpack_from(">I", stock_dec, HOOK_NVRAM_PTR_OFF)[0]
+    if orig_nvram_ptr != EXPECTED_NVRAM_PTR:
+        raise SystemExit(
+            f"Unexpected NVRAM save pointer at {BASE + HOOK_NVRAM_PTR_OFF:#x}: "
+            f"{orig_nvram_ptr:#x} != {EXPECTED_NVRAM_PTR:#x}"
+        )
     for off, label in (
         (HOOK_RISING_OFF, "key_is_rising"),
         (HOOK_FALLING_OFF, "key_is_falling"),
@@ -136,6 +146,7 @@ def apply_filmsim_module(dec: bytearray, stock_dec: bytes) -> PatchArtifact:
     repeat_hook = int(labels["filmsim_repeat_hook"], 16)
     ccm_hook = int(labels["filmsim_ccm_hook"], 16)
     osd_hook = int(labels["filmsim_osd_commit_hook"], 16)
+    nvram_hook = int(labels["filmsim_nvram_save_hook"], 16)
 
     dec[cave_off : cave_off + len(blob)] = blob
 
@@ -161,6 +172,7 @@ def apply_filmsim_module(dec: bytearray, stock_dec: bytes) -> PatchArtifact:
     struct.pack_into(">I", dec, HOOK_OSD_PTR_OFF, osd_hook)
     struct.pack_into(">I", dec, HOOK_CI_ENTER_PTR_OFF, ci_enter_hook)
     struct.pack_into(">I", dec, HOOK_CI_EXIT_PTR_OFF, ci_exit_hook)
+    struct.pack_into(">I", dec, HOOK_NVRAM_PTR_OFF, nvram_hook)
 
     ranges = [
         (STR_ROW_619_OFF, STR_ROW_619_OFF + STR_ROW_619_LEN),
@@ -172,13 +184,14 @@ def apply_filmsim_module(dec: bytearray, stock_dec: bytes) -> PatchArtifact:
         (HOOK_OSD_PTR_OFF, HOOK_OSD_PTR_OFF + 4),
         (HOOK_CI_ENTER_PTR_OFF, HOOK_CI_ENTER_PTR_OFF + 4),
         (HOOK_CI_EXIT_PTR_OFF, HOOK_CI_EXIT_PTR_OFF + 4),
+        (HOOK_NVRAM_PTR_OFF, HOOK_NVRAM_PTR_OFF + 4),
         (cave_off, cave_off + len(blob)),
         (I18N_CAVE_OFF, i18n_cur),
     ]
     notes = [
         f"FilmSim 12-slot Virtual Film Magazine cave @ 0x{org:08X} ({len(blob)} B)",
         f"FilmSim 20-language ID=619 ('Film'/'FILM') strings @ 0x{BASE + I18N_CAVE_OFF:08X}",
-        "FilmSim 8 Screen-0x0113 scoped UI/key/CCM/OSD hooks",
+        "FilmSim 9 hooks (8 Screen-0x0113 UI/key/CCM/OSD + 1 NVRAM save guard @ 0x1048B4F6)",
     ]
     return PatchArtifact(
         name="filmsim",
@@ -197,17 +210,18 @@ def apply_filmsim_module(dec: bytearray, stock_dec: bytes) -> PatchArtifact:
                 "repeat": hex(repeat_hook),
                 "ccm": hex(ccm_hook),
                 "osd_commit": hex(osd_hook),
+                "nvram_save": hex(nvram_hook),
             },
         },
     )
 
 
 def verify_filmsim_emulator(patched_fr80: pathlib.Path) -> None:
-    """Execute full T0-T6 FilmSim 8-hook verification in FrEmulator on pre-patched binary."""
+    """Execute full T0-T6 FilmSim 9-hook verification in FrEmulator on pre-patched binary."""
     r = subprocess.run(
         ["bash", str(BUILD_SH), "--verify-filmsim", str(patched_fr80)],
         cwd=str(ROOT),
         check=False,
     )
     if r.returncode != 0:
-        raise SystemExit("FrEmulator FilmSim 8-hook T0-T6 verification gate FAILED")
+        raise SystemExit("FrEmulator FilmSim 9-hook T0-T6 verification gate FAILED")

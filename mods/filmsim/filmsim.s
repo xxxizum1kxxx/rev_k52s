@@ -1,5 +1,5 @@
 // Virtual Film Magazine (12-slot Custom Image / Four-Seasons / Film Sim) for PENTAX K-5 IIs 1.07.
-// Screen 0x0113 (Custom Image / Photo 2) scoped build — 8 hooks, zero INFO home screen impact:
+// Screen 0x0113 (Custom Image / Photo 2) scoped build — 9 hooks, zero INFO home screen impact:
 //   - Screen 0x0113 vtable +0x70 (0x1070FE6C, stock 0x1023382A) -> filmsim_ci_enter_hook (onShow)
 //   - Screen 0x0113 vtable +0x78 (0x1070FE74, stock 0x10233DEA) -> filmsim_ci_exit_hook  (onHide)
 //   - Full 4-hook key isolation (key_is_pressed 0x104B73A2, key_is_rising 0x104B744E,
@@ -15,6 +15,8 @@
 //     at (x_center = live_w/2 + 4, y = 352) above Check; active in OVF, LiveView, and Movie (-MV).
 //   - Full R0..R3 ABI save/restore in filmsim_ccm_hook (0x104F04F8), active across shooting/LV.
 //   - 4-byte OSD DMA commit pointer hook at 0x104AF652 (replaces 0x1069D482 inside 0x104AF622).
+//   - 4-byte NVRAM save guard pointer hook at 0x1048B4F6 (replaces 0x10482F62 inside 0x1048B47E)
+//     so powering off in any film 01..11 never pollutes Muted slot 5 in NOR flash (0x10004000).
 //
 // Memory layout:
 //   Code & read-only preset tables : ROM cave 0x107CD800 (inside 0x107CD800..0x107CE7FF, 4,096 B)
@@ -43,6 +45,8 @@
 //   +0x78 swallow_grace (previous-tick swallow_mask so same-tick key_is_falling is swallowed)
 //   +0x7C applied_sig  ((bank << 8) | active_id last written to UserSettings slot 5)
 //   +0x80 line_buf     (64 bytes scratch buffer for firmware sprintf, <=26 B used)
+//   +0xC0 native_sliders (54 bytes: 6 banks * 9 saved clean NATIVE slot-5 slider bytes)
+//   +0xF6 native_saved_mask (u8 bitmask of banks 0..5 currently overridden by film 01..11)
 
 .org 0x107CD800
 
@@ -97,8 +101,7 @@ cie_call_show:
     BEQ cie_done
     // Event #0x02 inside UiHostClient::show preempts before +0x49/"CISC" are set,
     // so stamp the slot-gated badge immediately onto the fresh Photo 2 framebuffer.
-    LDI:32 #filmsim_refresh_live_osd, R12
-    CALL @R12
+    CALL filmsim_refresh_live_osd
 cie_done:
     LD @R15+, R8
     LD @R15+, RP
@@ -350,15 +353,16 @@ filmsim_poll_check:
     LDI:32 #0xFFFFFFFF, R0
     LDI:8 #0x7C, R13
     ST R0, @(R13,R9)            // applied_sig = 0xFFFFFFFF (force initial sync)
+    LDI:8 #0x00, R0
+    LDI:8 #0xF6, R13
+    STB R0, @(R13,R9)           // native_saved_mask = 0
 
-    LDI:32 #filmsim_refresh_live_osd, R12
-    CALL @R12
+    CALL filmsim_refresh_live_osd
     BRA pc_clear_done
 
 pc_active:
     MOV R8, R4
-    LDI:32 #filmsim_poll_input, R12
-    CALL @R12
+    CALL filmsim_poll_input
 
 pc_clear_done:
     LDI:8 #0x00, R0
@@ -627,8 +631,7 @@ filmsim_osd_commit_hook:
     BEQ oc_commit
 
     // Strictly scoped to active Screen 0x0113 (zero writes on INFO / LV home / Playback)
-    LDI:32 #filmsim_is_ci_ready, R12
-    CALL @R12
+    CALL filmsim_is_ci_ready
     CMP #0x0, R4
     BEQ oc_commit
 
@@ -637,8 +640,7 @@ filmsim_osd_commit_hook:
     CMP #0x0, R0
     BEQ oc_chk_clear
     MOV R9, R4
-    LDI:32 #filmsim_render_osd, R12
-    CALL @R12
+    CALL filmsim_render_osd
     BRA oc_commit
 
 oc_chk_clear:
@@ -649,8 +651,7 @@ oc_chk_clear:
     LDI:8 #0x00, R0
     ST R0, @(R13,R10)
     MOV R9, R4
-    LDI:32 #filmsim_clear_osd_box, R12
-    CALL @R12
+    CALL filmsim_clear_osd_box
 
 oc_chk_badge:
     LDI:8 #0x08, R13
@@ -675,8 +676,7 @@ oc_chk_global:
     BEQ oc_commit
 oc_draw_badge:
     MOV R9, R4
-    LDI:32 #filmsim_render_osd, R12
-    CALL @R12
+    CALL filmsim_render_osd
 
 oc_commit:
     MOV R8, R4
@@ -701,8 +701,7 @@ filmsim_refresh_live_osd:
     BEQ rlo_done
     LDI:8 #0x20, R13
     LD @(R13,R1), R4
-    LDI:32 #filmsim_osd_commit_hook, R12
-    CALL @R12
+    CALL filmsim_osd_commit_hook
 rlo_done:
     LD @R15+, RP
     RET
@@ -955,8 +954,7 @@ pi_chk_close:
     LDI:8 #0x78, R13
     ST R0, @(R13,R9)            // swallow_grace = curr & 0xC1
     CALL filmsim_close_and_redraw_ci
-    LDI:32 #pi_exit, R12
-    JMP @R12
+    BRA pi_exit
 
 pi_chk_info:
     MOV R11, R0
@@ -969,8 +967,7 @@ pi_chk_info:
     LDI:8 #0x01, R1
     EOR R1, R0
     ST R0, @(R13,R9)
-    LDI:32 #pi_preview_and_redraw, R12
-    JMP @R12
+    BRA pi_preview_and_redraw
 
 pi_chk_green:
     MOV R11, R0
@@ -987,15 +984,13 @@ pi_chk_green:
     LDI:8 #0x00, R0
     LDI:8 #0x08, R13
     ST R0, @(R13,R9)
-    LDI:32 #pi_apply_and_redraw, R12
-    JMP @R12
+    BRA pi_apply_and_redraw
 pi_ab_restore:
     LDI:8 #0x0C, R13
     LD @(R13,R9), R0
     LDI:8 #0x08, R13
     ST R0, @(R13,R9)
-    LDI:32 #pi_sync_pos, R12
-    JMP @R12
+    BRA pi_sync_pos
 
 pi_chk_down:
     MOV R11, R0
@@ -1091,8 +1086,7 @@ pi_preview_and_redraw:
     CALL filmsim_request_ci_preview
 
 pi_redraw_exit:
-    LDI:32 #filmsim_refresh_live_osd, R12
-    CALL @R12
+    CALL filmsim_refresh_live_osd
 
 pi_exit:
     LDM1 (R8,R9,R10,R11)
@@ -1138,10 +1132,144 @@ rcp_done:
     LD @R15+, RP
     RET
 
+// Helper: filmsim_slot5_ptr(R4 = data_buf, R5 = bank) -> R4 = data_buf + bank*0x368 + 0x223
+// Matches 0x104886D6/0x1048872A (0x1B8 + bank*0x368 + 0x38 + slot5*10 + field1). Preserves R1..R3, R5..R11.
+filmsim_slot5_ptr:
+    LDI:20 #0x00223, R12
+    ADDN R12, R4
+    MOV R5, R0
+    CMP #0x0, R0
+    BEQ s5p_done
+    LDI:20 #0x00368, R12
+s5p_lp:
+    ADDN R12, R4
+    ADDN2 #-1, R0
+    CMP #0x0, R0
+    BNE s5p_lp
+s5p_done:
+    RET
+
+// Helper: filmsim_copy9(R4 = dst, R5 = src) copies 9 contiguous slot-5 slider bytes. Preserves R1..R11.
+filmsim_copy9:
+    LDI:8 #0x00, R13
+cp9_lp:
+    LDUB @(R13,R5), R0
+    STB R0, @(R13,R4)
+    ADDN #1, R13
+    CMP #0x09, R13
+    BNE cp9_lp
+    RET
+
+// ---------------- HOOK 9: filmsim_nvram_save_hook (4-byte ptr @ 0x1048B4F6) ----------------
+// Intercepts UserSettings::saveToNvram -> nvram_flash_write(flash_obj, dst, src_ram, len_hw).
+// Temporarily swaps any bank overridden by FilmSim 01..11 in 0xC005A790 back to its clean
+// saved 00 NATIVE (Muted) sliders during the NOR flash write, then restores live film sliders.
+filmsim_nvram_save_hook:
+    LDI:32 #0x6A017800, R0
+    LD @R0, R12
+    LDI:32 #0x464C4D31, R1      // "FLM1"
+    CMP R1, R12
+    BNE nsh_passthrough
+    LDI:32 #0xC005A790, R1      // UserSettings master SDRAM buffer
+    CMP R1, R6
+    BNE nsh_passthrough
+    LDI:8 #0xF6, R13
+    LDUB @(R13,R0), R12         // native_saved_mask (overridden banks 0..5)
+    CMP #0x0, R12
+    BNE nsh_wrap
+nsh_passthrough:
+    LDI:32 #nvram_flash_write, R12
+    JMP @R12
+
+nsh_wrap:
+    ST RP, @-R15
+    STM1 (R8,R9,R10,R11)
+    ADDSP #-0x04C               // +0x00..+0x10 = R4..R7,mask; +0x14..+0x49 = 6*9B live film backup
+    ST R4, @R15
+    ST R5, @(R15,0x04)
+    ST R6, @(R15,0x08)
+    ST R7, @(R15,0x0C)
+    ST R12, @(R15,0x10)
+    MOV R12, R8                 // R8 = mask
+    LDI:32 #0x6A017800, R9      // R9 = STATE_BASE
+
+    // Phase 1: save live film slot-5 bytes -> stack, swap clean NATIVE sliders -> 0xC005A790
+    LDI:8 #0x00, R10
+    LDI:8 #0x01, R11
+nsh_pre_lp:
+    MOV R8, R0
+    AND R11, R0
+    CMP #0x0, R0
+    BEQ nsh_pre_next
+    MOV R10, R1
+    LSL #3, R1
+    ADDN R10, R1                // R1 = bank * 9
+    LD @(R15,0x08), R4
+    MOV R10, R5
+    CALL filmsim_slot5_ptr
+    MOV R4, R2                  // R2 = &master[bank].slot5[1..9]
+    MOV R15, R4
+    LDI:8 #0x14, R12
+    ADDN R12, R4
+    ADDN R1, R4                 // dst = R15 + 0x14 + bank*9
+    MOV R2, R5
+    CALL filmsim_copy9
+    MOV R2, R4
+    LDI:8 #0xC0, R5
+    ADDN R9, R5
+    ADDN R1, R5                 // src = STATE_BASE + 0xC0 + bank*9
+    CALL filmsim_copy9
+nsh_pre_next:
+    LSL #1, R11
+    ADDN #1, R10
+    CMP #0x06, R10
+    BNE nsh_pre_lp
+
+    // Phase 2: write clean Muted sliders to NOR flash (0x10004000)
+    LD @R15, R4
+    LD @(R15,0x04), R5
+    LD @(R15,0x08), R6
+    LD @(R15,0x0C), R7
+    LDI:32 #nvram_flash_write, R12
+    CALL @R12
+    ST R4, @R15                 // preserve return value
+
+    // Phase 3: restore live film sliders from stack back into 0xC005A790
+    LD @(R15,0x10), R8
+    LDI:8 #0x00, R10
+    LDI:8 #0x01, R11
+nsh_post_lp:
+    MOV R8, R0
+    AND R11, R0
+    CMP #0x0, R0
+    BEQ nsh_post_next
+    MOV R10, R1
+    LSL #3, R1
+    ADDN R10, R1
+    LD @(R15,0x08), R4
+    MOV R10, R5
+    CALL filmsim_slot5_ptr
+    MOV R15, R5
+    LDI:8 #0x14, R12
+    ADDN R12, R5
+    ADDN R1, R5
+    CALL filmsim_copy9
+nsh_post_next:
+    LSL #1, R11
+    ADDN #1, R10
+    CMP #0x06, R10
+    BNE nsh_post_lp
+
+    LD @R15, R4
+    ADDSP #0x04C
+    LDM1 (R8,R9,R10,R11)
+    LD @R15+, RP
+    RET
+
 // Helper: sync ModeParam[5] (0xC005D464) & shared UserSettings slot 5 (uset+0x14 AND *(uset+0x0C)).
-// Uniform across all 12 slots: 00 NATIVE restores stock Muted defaults (Key+4/Cont-3/Sharp-2),
-// 01..07 apply Pentax defaults, 08..11 apply neutral middle. Only writes when (bank, active_id)
-// changes so manual slider tweaks stay preserved across Screen 0x0113 exit/re-entry.
+// Uniform across all 12 slots: 00 NATIVE restores stock Muted defaults (Key+4/Cont-3/Sharp-2)
+// and clears the bank's NVRAM-guard bit; 01..11 snapshot clean NATIVE sliders before overriding
+// so filmsim_nvram_save_hook never pollutes NOR flash on shutdown.
 filmsim_apply_profile_sliders:
     ST RP, @-R15
     STM1 (R8,R9,R10,R11)
@@ -1151,7 +1279,7 @@ filmsim_apply_profile_sliders:
     LDI:8 #0x08, R13
     LD @(R13,R9), R0            // active_id (0..11)
     CMP #0x0C, R0
-    BNC aps_done
+    BNC aps_done_jmp
     ST R0, @(R15,0x04)
     MOV R0, R4
     CALL entry_name_ptr
@@ -1175,59 +1303,102 @@ aps_mp_lp:
 
     // Sync UserSettings slot 5 only when (bank, active_id) changes
     CMP #0x0, R8
-    BEQ aps_done
+    BEQ aps_done_jmp
     LDI:8 #0x54, R13
     LD @(R13,R8), R1            // mgr = *(ci_this + 0x54)
     CMP #0x0, R1
-    BEQ aps_done
+    BEQ aps_done_jmp
     LDI:8 #0x10, R13
     LD @(R13,R1), R8            // uset = *(mgr + 0x10)
     CMP #0x0, R8
-    BEQ aps_done
+    BNE aps_have_uset
+aps_done_jmp:
+    BRA aps_done
 
+aps_have_uset:
     LDI:20 #0x019A8, R13
-    LDUB @(R13,R8), R0          // bank = *(u8*)(uset + 0x19A8)
-    ST R0, @R15                 // bank stack arg @R15 for uset_write_ci_field
+    LDUB @(R13,R8), R11         // R11 = bank = *(u8*)(uset + 0x19A8)
+    ST R11, @R15
+    MOV R11, R0
     LSL #8, R0
-    LD @(R15,0x04), R1          // active_id
-    OR R1, R0                   // new_sig = (bank << 8) | active_id
+    LD @(R15,0x04), R1          // R1 = active_id
+    OR R1, R0                   // R0 = new_sig = (bank << 8) | active_id
     LDI:8 #0x7C, R13
-    LD @(R13,R9), R12           // old_sig
+    LD @(R13,R9), R12           // R12 = old_sig
     CMP R12, R0
     BEQ aps_done
     ST R0, @(R13,R9)            // applied_sig = new_sig
 
-    LDI:8 #0x00, R11
-aps_us_lp:
+    // Maintain per-bank NATIVE snapshot (+0xC0..+0xF5) & overridden-bank bitmask (+0xF6)
+    CMP #0x06, R11
+    BNC aps_write_us
+
+    LDI:8 #0x01, R2
+    MOV R11, R4
+    CMP #0x0, R4
+    BEQ aps_bit_ok
+aps_bit_lp:
+    LSL #1, R2
+    ADDN2 #-1, R4
+    CMP #0x0, R4
+    BNE aps_bit_lp
+aps_bit_ok:
+    LDI:8 #0xF6, R13
+    LDUB @(R13,R9), R3          // R3 = native_saved_mask
+    CMP #0x0, R1                // active_id == 0 (00 NATIVE)?
+    BNE aps_chk_snap
+    LDI:32 #0xFFFFFFFF, R0
+    EOR R0, R2
+    AND R2, R3
+    STB R3, @(R13,R9)           // clear overridden bit: 00 NATIVE saves normally to NVRAM
+    BRA aps_write_us
+
+aps_chk_snap:
+    MOV R3, R0
+    AND R2, R0
+    CMP #0x0, R0
+    BNE aps_write_us
+    OR R2, R3
+    STB R3, @(R13,R9)           // mark bank as overridden & snapshot clean NATIVE sliders
+    LDI:8 #0x0C, R13
+    LD @(R13,R8), R4
+    CMP #0x0, R4
+    BNE aps_snap_ptr
+    MOV R8, R4
+    LDI:8 #0x14, R13
+    ADDN R13, R4
+aps_snap_ptr:
+    MOV R11, R5
+    CALL filmsim_slot5_ptr
+    MOV R4, R5                  // src = &master[bank].slot5[1..9]
+    MOV R11, R4
+    LSL #3, R4
+    ADDN R11, R4
+    LDI:8 #0xC0, R13
+    ADDN R13, R4
+    ADDN R9, R4                 // dst = STATE_BASE + 0xC0 + bank*9
+    CALL filmsim_copy9
+
+aps_write_us:
     // Write local snapshot (uset + 0x14)
     MOV R8, R4
     LDI:8 #0x14, R13
     ADDN R13, R4
-    LDI:8 #0x05, R5
-    MOV R11, R6
-    ADDN #1, R6
-    MOV R11, R13
-    LDUB @(R13,R10), R7
-    LDI:32 #uset_write_ci_field, R12
-    CALL @R12
+    MOV R11, R5
+    CALL filmsim_slot5_ptr
+    MOV R10, R5
+    CALL filmsim_copy9
 
-    // Write shared master SDRAM UserSettingsData (*(uset + 0x0C)) so 0x1048D0DC
-    // preserves preset sliders across Screen 0x0113 exit/re-entry, still capture & OVF preview
+    // Write shared master SDRAM (*(uset + 0x0C)) so 0x1048D0DC keeps preset sliders
+    // across Screen 0x0113 exit/re-entry, still capture & OVF preview
     LDI:8 #0x0C, R13
     LD @(R13,R8), R4
     CMP #0x0, R4
-    BEQ aps_us_next
-    LDI:8 #0x05, R5
-    MOV R11, R6
-    ADDN #1, R6
-    MOV R11, R13
-    LDUB @(R13,R10), R7
-    LDI:32 #uset_write_ci_field, R12
-    CALL @R12
-aps_us_next:
-    ADDN #1, R11
-    CMP #0x09, R11
-    BNE aps_us_lp
+    BEQ aps_done
+    MOV R11, R5
+    CALL filmsim_slot5_ptr
+    MOV R10, R5
+    CALL filmsim_copy9
 
 aps_done:
     ADDSP #0x008
@@ -1302,10 +1473,8 @@ crc_fallback:
     LD @(R13,R9), R4
     CMP #0x0, R4
     BEQ crc_done
-    LDI:32 #filmsim_clear_osd_box, R12
-    CALL @R12
-    LDI:32 #filmsim_refresh_live_osd, R12
-    CALL @R12
+    CALL filmsim_clear_osd_box
+    CALL filmsim_refresh_live_osd
 crc_done:
     LDM1 (R8,R9)
     LD @R15+, RP
@@ -1341,10 +1510,8 @@ filmsim_render_osd:
     MOV R4, R13
     LDI:32 #badge_names, R1
     LD @(R13,R1), R6
-    LDI:32 #0x6A017880, R4
     LDI:32 #fmt_badge, R5       // "[%s]"
-    LDI:32 #sprintf, R12
-    CALL @R12
+    CALL ro_sprintf
 
     // Compute strlen(0x6A017880) -> R6
     LDI:32 #0x6A017880, R1
@@ -1386,12 +1553,10 @@ ro_badge_len_done:
 
     ST R8, @-R15
     ADDN R1, R8                 // offset fb_ptr safely (osd_draw_glyph uses byte stores)
-    LDI:32 #0x6A017880, R5
-    LDI:8 #0x00, R6             // x_cell = 0 (offset already baked into fb_ptr)
     LDI:8 #0x00, R7             // y_cell = 0
     LDI:8 #0x14, R0             // yellow fg
     LDI:8 #0x7F, R1             // translucent dark pill bg
-    CALL ro_draw_str
+    CALL ro_draw_buf
     LD @R15+, R8
 ro_done_jmp:
     LDI:32 #ro_exit, R12
@@ -1441,16 +1606,12 @@ ro_draw_menu:
     LSL #2, R2
     MOV R2, R13
     LD @(R13,R1), R7
-    LDI:32 #0x6A017880, R4
     LDI:32 #fmt_title, R5
-    LDI:32 #sprintf, R12
-    CALL @R12
-    LDI:32 #0x6A017880, R5
-    LDI:8 #0x00, R6
+    CALL ro_sprintf
     LDI:8 #0x00, R7
     LDI:8 #0x14, R0
     LDI:8 #0x2E, R1
-    CALL ro_draw_str
+    CALL ro_draw_buf
 
     // Row 1: Status " %-6s > %-14.14s" (fg=0xFF, bg=0x7F)
     LDI:8 #0x18, R13
@@ -1466,20 +1627,15 @@ ro_mnt_ok:
     LD @(R13,R9), R4
     CALL entry_name_ptr
     MOV R4, R7
-    LDI:32 #0x6A017880, R4
     LDI:32 #fmt_status, R5
-    LDI:32 #sprintf, R12
-    CALL @R12
-    LDI:32 #0x6A017880, R5
-    LDI:8 #0x00, R6
+    CALL ro_sprintf
     LDI:8 #0x01, R7
     LDI:8 #0xFF, R0
     LDI:8 #0x7F, R1
-    CALL ro_draw_str
+    CALL ro_draw_buf
 
     // Row 2: Divider
     LDI:32 #str_divider, R5
-    LDI:8 #0x00, R6
     LDI:8 #0x02, R7
     LDI:8 #0xFF, R0
     LDI:8 #0x7F, R1
@@ -1515,17 +1671,13 @@ ro_fmt_item:
     MOV R6, R4
     CALL entry_name_ptr
     MOV R4, R7
-    LDI:32 #0x6A017880, R4
     LDI:32 #fmt_item, R5
     ST R7, @R15
     ST R1, @(R15,0x04)
     MOV R6, R7
     MOV R0, R6
-    LDI:32 #sprintf, R12
-    CALL @R12
+    CALL ro_sprintf
 
-    LDI:32 #0x6A017880, R5
-    LDI:8 #0x00, R6
     MOV R11, R7
     ADDN #3, R7                 // row = 3 + i
     LDI:8 #0x14, R13
@@ -1539,14 +1691,13 @@ ro_row_norm:
     LDI:8 #0xFF, R0
     LDI:8 #0x7F, R1
 ro_row_go:
-    CALL ro_draw_str
+    CALL ro_draw_buf
     ADDN #1, R11
     CMP #0x04, R11
     BNE ro_item_lp
 
     // Row 7: Hint line 1
     LDI:32 #str_hint1, R5
-    LDI:8 #0x00, R6
     LDI:8 #0x07, R7
     LDI:8 #0xFF, R0
     LDI:8 #0x7F, R1
@@ -1554,7 +1705,6 @@ ro_row_go:
 
     // Row 8: Hint line 2
     LDI:32 #str_hint2, R5
-    LDI:8 #0x00, R6
     LDI:8 #0x08, R7
     LDI:8 #0xFF, R0
     LDI:8 #0x7F, R1
@@ -1562,7 +1712,6 @@ ro_row_go:
 
     // Row 9: Footer (fg=0x14, bg=0x2E)
     LDI:32 #str_footer, R5
-    LDI:8 #0x00, R6
     LDI:8 #0x09, R7
     LDI:8 #0x14, R0
     LDI:8 #0x2E, R1
@@ -1575,6 +1724,12 @@ ro_exit:
     LD @R15+, RP
     RET
 
+ro_sprintf:
+    LDI:8 #0x80, R4
+    ADDN R9, R4
+    LDI:32 #sprintf, R12
+    JMP @R12
+
 entry_name_ptr:
     MOV R4, R12
     LSL #5, R4
@@ -1584,10 +1739,14 @@ entry_name_ptr:
     ADDN R12, R4
     RET
 
-// Calls firmware osd_draw_string(ctx=0xC004CF2C, str=R5, x=R6, y=R7) with live pitch & height
+// Calls firmware osd_draw_string(ctx=0xC004CF2C, str=R5, x=0, y=R7) with live pitch & height
+ro_draw_buf:
+    LDI:8 #0x80, R5
+    ADDN R9, R5
 ro_draw_str:
     ST RP, @-R15
     ADDSP #-0x018
+    LDI:8 #0x00, R6
     ST R8, @R15
     LDI:8 #0x30, R13
     LD @(R13,R9), R2            // live_pitch

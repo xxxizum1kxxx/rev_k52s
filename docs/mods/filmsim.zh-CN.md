@@ -15,7 +15,7 @@ python3 mods/build_fw.py write-sd --enable filmsim --sd-root "/Volumes/K-5 II s"
 
 - **ROM / SRAM 物理空间正交隔离**：汇编 [`mods/filmsim/filmsim.s`](../../mods/filmsim/filmsim.s) 写入 `0x107CD800..0x107CE7FF`，将 20 种机身语言的 `ID=619`（原「淡雅 Muted」槽位重命名为 `"Film"`/`"FILM"`）写入 `0x107CE800..0x107CEFFF`，运行期可变状态置于片上 SRAM `0x6A017800..0x6A0178FF`（与 `mods/bugfix` 的 `0x107D2000` Cave 完全无重叠）。
 - **严格限定在「自定义影像」界面（`Screen 0x0113`）**：
-  - 仅挂接 `Screen 0x0113` 专属虚表 `onShow`（`0x1070FE6C`）与 `onHide`（`0x1070FE74`）、4 个 `key_is_*` 按键函数（轮询严格限制在 UI 线程 `key_is_rising` `0x104B744E`）、`custom_image_get_ccm_desc`（`0x104F04F8`）及 `0x104AF652` 处的 4 字节 OSD DMA 提交指针。
+  - 仅挂接 `Screen 0x0113` 专属虚表 `onShow`（`0x1070FE6C`）与 `onHide`（`0x1070FE74`）、4 个 `key_is_*` 按键函数（轮询严格限制在 UI 线程 `key_is_rising` `0x104B744E`）、`custom_image_get_ccm_desc`（`0x104F04F8`）、`0x104AF652` 处的 4 字节 OSD DMA 提交指针，以及 `0x1048B4F6` 处的 4 字节 `UserSettings::saveToNvram` 写入保护指针（`filmsim_nvram_save_hook`：写入 NOR Flash `0x10004000` 期间自动将受胶片覆盖的槽位 `5` 临时还原为原 `Muted` 滑块，写完后立即恢复运行态胶片滑块，彻底杜绝任意非 `MUTED` 状态下关机污染 NVRAM）。
   - **INFO 主页 / 回放 / LiveView / 常规菜单 100% 零影响**：退出界面绝不清屏抹黑，回放模式单按 `ERASE` 正常删片，未打开胶片仓菜单时 `GREEN` 绿键 100% 保留原厂滑块归零功能。
   - **`MENU + 开机` 应急直通保护**：采用冷启动懒激活魔数（`FLM1` / `CISC`）与 `MENU` 直通开关，按住 `MENU` 开机时所有钩子自动旁路，直接进入官方升级器。
 

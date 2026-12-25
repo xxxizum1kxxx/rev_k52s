@@ -122,13 +122,13 @@ def test_fremu_filmsim_demo_integration(tmp_path: pathlib.Path) -> None:
         text=True,
         check=True,
     )
-    assert "PASS: Full native call-chain FilmSim (8 hooks, 720x480, Photo 2 scoped, T0-T6)." in proc.stdout
+    assert "PASS: Full native call-chain FilmSim (9 hooks, 720x480, Photo 2 scoped, T0-T6)." in proc.stdout
     assert "infoCold=1 greenReset=1 openEraseR=0" in proc.stdout
     assert "modal=(0,0,0,0)" in proc.stdout
     assert "kyushuDiff=0 pdcuDiff=1" in proc.stdout
     assert "inval=1 redraw=1 relOk=(0,0)" in proc.stdout
     assert "badgePx=8486/8486 lcd640Ok=1 otherSlotPx=0 lvMoviePx=8486" in proc.stdout
-    assert "infoBadPx=0 pbEraseR=1 reenterPx=8486 reexitBad=0 sliderSyncOk=1 ccmAfterExit=0x6A017840" in proc.stdout
+    assert "infoBadPx=0 pbEraseR=1 reenterPx=8486 reexitBad=0 sliderSyncOk=1 nvramSaves=3 ccmAfterExit=0x6A017840" in proc.stdout
     imgs = [
         tmp_path / "filmsim_page1_kyushu.png",
         tmp_path / "filmsim_page2_satobi.png",

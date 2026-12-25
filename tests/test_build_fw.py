@@ -127,11 +127,13 @@ def test_bugfix_plus_filmsim_build_with_live_dual_emulator_gates() -> None:
         == struct.unpack_from(">I", stock_dec, filmsim.STR_ROW_619_OFF + 9 * 4)[0]
     )
 
-    # Screen 0x0113 scoped vtable pointers redirected; shared vtable sites remain stock
+    # Screen 0x0113 scoped vtable pointers + NVRAM save guard redirected; shared vtable sites remain stock
     ci_enter_ptr = struct.unpack_from(">I", dec, filmsim.HOOK_CI_ENTER_PTR_OFF)[0]
     ci_exit_ptr = struct.unpack_from(">I", dec, filmsim.HOOK_CI_EXIT_PTR_OFF)[0]
+    nvram_save_ptr = struct.unpack_from(">I", dec, filmsim.HOOK_NVRAM_PTR_OFF)[0]
     assert common.BASE + filmsim.CAVE_START <= ci_enter_ptr < common.BASE + filmsim.I18N_CAVE_OFF
     assert common.BASE + filmsim.CAVE_START <= ci_exit_ptr < common.BASE + filmsim.I18N_CAVE_OFF
+    assert common.BASE + filmsim.CAVE_START <= nvram_save_ptr < common.BASE + filmsim.I18N_CAVE_OFF
     assert struct.unpack_from(">I", dec, 0x70FF24)[0] == 0x10234392
     for lo, hi, desc in video.VIDEO_PROTECTED_WHEN_DISABLED:
         assert not any(lo <= o < hi for o in diffs), f"unexpected diff in {desc}"

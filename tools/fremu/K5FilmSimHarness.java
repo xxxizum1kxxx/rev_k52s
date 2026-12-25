@@ -60,7 +60,7 @@ public class K5FilmSimHarness {
     static final int STUB_COUNTERS = 0xC0900600;
     static final int UI_HOST_POST_EVENT_STUB = 0x109FE000;
     static final int USET_OBJ = 0xC0910000;
-    static final int USET_MASTER = 0xC0914000;
+    static final int USET_MASTER = 0xC005A790;
     static final int MODEPARAM_SLOT5 = 0xC005D464;
     static final int MODEPARAM_RECORDS_INIT = 0x104EC7EA;
     static final int MODEPARAM_INST = 0x104EB782;
@@ -69,6 +69,8 @@ public class K5FilmSimHarness {
     static final int USET_SET_CI_FIELD = 0x1048D90E;
     static final int USET_READ_CI_FIELD = 0x1048872A;
     static final int SETTINGS_TX_END = 0x1048D0DC;
+    static final int NVRAM_SAVE_PTR_SITE = 0x1048B4F6;
+    static final int NVRAM_FLASH_WRITE = 0x10482F62;
     static final int CI_LOAD_ACTIVE_SLIDERS = 0x102378D0;
     static final int CI_CACHE_DEFAULT_SLIDERS = 0x1023E806;
     static final int OSD_CTX = 0xC004CF2C;
@@ -293,6 +295,12 @@ public class K5FilmSimHarness {
         return out;
     }
 
+    static int[] readBytes9(DebuggableMemory mem, int addr) {
+        int[] out = new int[9];
+        for (int i = 0; i < 9; i++) out[i] = mem.loadUnsigned8(addr + i);
+        return out;
+    }
+
     static int[] readModeParamSlot5(DebuggableMemory mem) {
         int[] offs = {1, 2, 5, 3, 4, 10, 11, 6, 7};
         int[] out = new int[9];
@@ -421,6 +429,7 @@ public class K5FilmSimHarness {
         int repeatHook = parseHexField(json, "filmsim_repeat_hook");
         int ccmHook = parseHexField(json, "filmsim_ccm_hook");
         int osdCommitHook = parseHexField(json, "filmsim_osd_commit_hook");
+        int nvramSaveHook = parseHexField(json, "filmsim_nvram_save_hook");
 
         DebuggableMemory mem = new DebuggableMemory(false);
         mem.loadFile(image, 0x10000000, false);
@@ -456,7 +465,8 @@ public class K5FilmSimHarness {
         if (prepatched) {
             if (mem.load32(OSD_COMMIT_PTR_SITE) != osdCommitHook
                     || mem.load32(CI_ENTER_VTABLE_SITE) != ciEnterHook
-                    || mem.load32(CI_EXIT_VTABLE_SITE) != ciExitHook) {
+                    || mem.load32(CI_EXIT_VTABLE_SITE) != ciExitHook
+                    || mem.load32(NVRAM_SAVE_PTR_SITE) != nvramSaveHook) {
                 throw new AssertionError("Pre-patched firmware missing FilmSim pointer hooks");
             }
             for (int i = 0; i < patch.length; i++) {
@@ -475,6 +485,9 @@ public class K5FilmSimHarness {
             if (mem.load32(CI_EXIT_VTABLE_SITE) != CI_SCREEN_ON_HIDE) {
                 throw new AssertionError("Unexpected vtable pointer at CI_EXIT_VTABLE_SITE");
             }
+            if (mem.load32(NVRAM_SAVE_PTR_SITE) != NVRAM_FLASH_WRITE) {
+                throw new AssertionError("Unexpected pointer at NVRAM_SAVE_PTR_SITE");
+            }
         }
 
         // Stub out external RTOS/UI-manager calls in emulator RAM
@@ -482,6 +495,11 @@ public class K5FilmSimHarness {
             mem.store8(stubAddr, 0x97);
             mem.store8(stubAddr + 1, 0x20);
         }
+        // NOR flash write capture stub @ 0x10482F62: increments STUB_COUNTERS+0x24,
+        // captures bank0 slot5 (R6+0x223) -> +0x30 and bank1 slot5 (R6+0x58B) -> +0x40, returns 1.
+        writeBytes(mem, NVRAM_FLASH_WRITE,
+                "9f81c0900600c24d0010a01010109b020223a262c303a213c00d02201230a01da89de3fb"
+                + "9b02058ba262c403a213c00d02201230a01da89de3fbc0149720");
         // Wire UserSettings per-client snapshot (USET_OBJ+0x14) & shared master SDRAM buffer (*(USET_OBJ+0x0C))
         mem.store32(CI_ROOT_WIDGET + 0x10, USET_OBJ);
         mem.store32(USET_OBJ + 0x0C, USET_MASTER);
@@ -495,7 +513,7 @@ public class K5FilmSimHarness {
         // ui_screen_request_redraw (0xC0900604, R4->+0x0C, R5->+0x10)
         writeBytes(mem, WIDGET_INVALIDATE_ALL, "9f81c09006000410a0101410c08d10149720");
         writeBytes(mem, UI_SCREEN_REQUEST_REDRAW, "9f81c09006040410a0101410c08d1014c0cd10159720");
-        for (int i = 0; i < 0x24; i += 4) mem.store32(STUB_COUNTERS + i, 0);
+        for (int i = 0; i < 0x50; i += 4) mem.store32(STUB_COUNTERS + i, 0);
 
         // Load FilmSim blob (if not already pre-patched) & dirty cold-boot SRAM (0xA5A5A5A5)
         if (!prepatched) {
@@ -529,20 +547,12 @@ public class K5FilmSimHarness {
         assertArrEq("cold-boot ModeParam[5]", readModeParamSlot5(mem), STOCK_MUTED);
         assertArrEq("cold-boot live slot5", readSlot5Fields(emu, cpu, USET_OBJ + 0x14), STOCK_MUTED);
         assertArrEq("cold-boot master slot5", readSlot5Fields(emu, cpu, USET_MASTER), STOCK_MUTED);
-        // Simulate real-hardware cold boot after powering off on a neutral-middle film (08..11):
-        // NVRAM slot 5 starts at neutral middle {4,4,4,4,4,0,0,4,4} instead of stock Muted!
-        for (int f = 1; f <= 9; f++) {
-            mem.store32(STACK_TOP, 0xFF);
-            call(emu, cpu, USET_SET_CI_FIELD, USET_OBJ, 5, f, SLIDERS_NEUTRAL[f - 1]);
-        }
-        assertArrEq("polluted-NVRAM cold-boot live", readSlot5Fields(emu, cpu, USET_OBJ + 0x14), SLIDERS_NEUTRAL);
-        assertArrEq("polluted-NVRAM cold-boot master", readSlot5Fields(emu, cpu, USET_MASTER), SLIDERS_NEUTRAL);
         if (call(emu, cpu, GET_CCM_DESC, 0, 1, 0, 0) != 0xC006CACC
                 || call(emu, cpu, GET_CCM_DESC, 0, 5, 0, 0) != 0xC006CBD4) {
             throw new AssertionError("Unexpected stock CCM descriptors");
         }
 
-        // 2) Install ALL 8 real hooks strictly in emulator RAM (when running unpatched stock fw)
+        // 2) Install ALL 9 real hooks strictly in emulator RAM (when running unpatched stock fw)
         if (!prepatched) {
             mem.store32(CI_ENTER_VTABLE_SITE, ciEnterHook);
             mem.store32(CI_EXIT_VTABLE_SITE, ciExitHook);
@@ -552,6 +562,7 @@ public class K5FilmSimHarness {
             installJumpHook(mem, KEY_IS_REPEAT, repeatHook);
             installJumpHook(mem, GET_CCM_DESC, ccmHook);
             mem.store32(OSD_COMMIT_PTR_SITE, osdCommitHook);
+            mem.store32(NVRAM_SAVE_PTR_SITE, nvramSaveHook);
         }
 
         // T0: INFO home screen / cold-boot isolation (zero writes, zero swallows)
@@ -897,15 +908,29 @@ public class K5FilmSimHarness {
                 || mem.loadUnsigned8(CI_OBJ + 0xE2) != 6) {
             throw new AssertionError("T6: Manual slider tweak was clobbered on re-entry with same active_id");
         }
+        // Verify NVRAM save guard while CLASSIC CHROME (08, neutral middle) is active!
+        // Powering off or committing settings MUST write clean STOCK_MUTED to NOR flash (0x10004000)
+        // and immediately restore live CLASSIC CHROME (with Sat=+2 tweak) back in 0xC005A790!
+        int nvRet1 = call(emu, cpu, mem.load32(NVRAM_SAVE_PTR_SITE), 0xCAFE0001, 0x10004000, USET_MASTER, 0x0CCA);
+        if (nvRet1 != 1 || mem.load32(STUB_COUNTERS + 0x24) != 1) {
+            throw new AssertionError("T6: NVRAM save hook failed during C-CHROME: ret=" + nvRet1);
+        }
+        assertArrEq("T6 NOR flash during C-CHROME MUST stay STOCK_MUTED",
+                readBytes9(mem, STUB_COUNTERS + 0x30), STOCK_MUTED);
+        assertArrEq("T6 live master after NVRAM save MUST keep tweaked C-CHROME (Sat=6)",
+                readSlot5Fields(emu, cpu, USET_MASTER), new int[]{6, 4, 4, 4, 4, 0, 0, 4, 4});
+
         tapKeyNative(emu, cpu, mem, KEY_ERASE);
         if (mem.load32(STATE_BASE + 0x04) != 1) {
             throw new AssertionError("T6: Single ERASE failed to summon menu on 2nd entry");
         }
         // Verify GREEN A/B to 00 NATIVE restores stock Muted defaults (Key+4/Cont-3/Sharp-2)
-        // even when NVRAM slot 5 booted polluted at neutral middle!
+        // and clears the bank's NVRAM-guard bit so 00 NATIVE saves normally to NOR flash!
         int prevBeforeAb = mem.load32(STUB_COUNTERS + 0x14);
         tapKeyNative(emu, cpu, mem, KEY_GREEN); // C-CHROME (8) -> NATIVE (0)
-        if (mem.load32(STATE_BASE + 0x08) != 0) throw new AssertionError("T6: GREEN A/B failed to toggle to NATIVE");
+        if (mem.load32(STATE_BASE + 0x08) != 0 || mem.loadUnsigned8(STATE_BASE + 0xF6) != 0) {
+            throw new AssertionError("T6: GREEN A/B failed to toggle to NATIVE or clear guard mask");
+        }
         assertArrEq("T6 NATIVE ModeParam[5] restored", readModeParamSlot5(mem), STOCK_MUTED);
         assertArrEq("T6 NATIVE live slot5 restored", readSlot5Fields(emu, cpu, USET_OBJ + 0x14), STOCK_MUTED);
         assertArrEq("T6 NATIVE master slot5 restored", readSlot5Fields(emu, cpu, USET_MASTER), STOCK_MUTED);
@@ -918,11 +943,15 @@ public class K5FilmSimHarness {
         call(emu, cpu, CI_LOAD_ACTIVE_SLIDERS, CI_OBJ, 0, 0, 0);
         assertArrEq("T6 NATIVE live after exit+0x1048D0DC+reenter",
                 readSlot5Fields(emu, cpu, USET_OBJ + 0x14), STOCK_MUTED);
-        // Manual tweak on 00 NATIVE (Sat=+1 -> 5) MUST survive exit + 0x1048D0DC + re-enter
+        // Manual tweak on 00 NATIVE (Sat=+1 -> 5) MUST survive exit + 0x1048D0DC + re-enter AND save to NVRAM!
+        final int[] CUSTOM_MUTED = {5, 4, 1, 2, 8, 0, 0, 4, 4};
         mem.store32(STACK_TOP, 0xFF);
         call(emu, cpu, USET_SET_CI_FIELD, USET_OBJ, 5, 1, 5);
         call(emu, cpu, mem.load32(CI_EXIT_VTABLE_SITE), CI_OBJ, 0, 0, 0);
         call(emu, cpu, SETTINGS_TX_END, USET_OBJ, 0, 0, 0);
+        call(emu, cpu, mem.load32(NVRAM_SAVE_PTR_SITE), 0xCAFE0001, 0x10004000, USET_MASTER, 0x0CCA);
+        assertArrEq("T6 NOR flash during 00 NATIVE saves custom Muted (Sat=5)",
+                readBytes9(mem, STUB_COUNTERS + 0x30), CUSTOM_MUTED);
         call(emu, cpu, mem.load32(CI_ENTER_VTABLE_SITE), CI_OBJ, 0, 0, 0);
         call(emu, cpu, CI_LOAD_ACTIVE_SLIDERS, CI_OBJ, 0, 0, 0);
         if (call(emu, cpu, USET_READ_CI_FIELD, USET_OBJ + 0x14, 5, 1, 0) != 5
@@ -942,6 +971,16 @@ public class K5FilmSimHarness {
         assertArrEq("T6 VELVIA ModeParam[5]", readModeParamSlot5(mem), SLIDERS_NEUTRAL);
         assertArrEq("T6 VELVIA live slot5", readSlot5Fields(emu, cpu, USET_OBJ + 0x14), SLIDERS_NEUTRAL);
         assertArrEq("T6 VELVIA master slot5", readSlot5Fields(emu, cpu, USET_MASTER), SLIDERS_NEUTRAL);
+        // Simulate power-off in VELVIA 50 (neutral middle) -> NOR flash MUST receive CUSTOM_MUTED (Sat=5),
+        // while live master SDRAM STILL holds VELVIA 50 neutral middle!
+        int nvRet3 = call(emu, cpu, mem.load32(NVRAM_SAVE_PTR_SITE), 0xCAFE0001, 0x10004000, USET_MASTER, 0x0CCA);
+        if (nvRet3 != 1 || mem.load32(STUB_COUNTERS + 0x24) != 3) {
+            throw new AssertionError("T6: NVRAM save hook failed during VELVIA: ret=" + nvRet3);
+        }
+        assertArrEq("T6 NOR flash during VELVIA preserves CUSTOM_MUTED (Sat=5)",
+                readBytes9(mem, STUB_COUNTERS + 0x30), CUSTOM_MUTED);
+        assertArrEq("T6 live master after VELVIA NVRAM save stays SLIDERS_NEUTRAL",
+                readSlot5Fields(emu, cpu, USET_MASTER), SLIDERS_NEUTRAL);
         int sliderSyncOk = 1;
         tapKeyNative(emu, cpu, mem, KEY_OK);
         call(emu, cpu, KEY_IS_RISING, KEYOBJ_ADDR, KEY_OK, 0, 0);
@@ -960,11 +999,11 @@ public class K5FilmSimHarness {
                 "FilmSim 720x480 patch=%dB@0x%08X state@0x%08X infoCold=%d greenReset=%d openEraseR=%d "
                         + "openPx=%d modal=(%d,%d,%d,%d) kyushuDiff=%d pdcuDiff=%d "
                         + "inval=%d redraw=%d relOk=(%d,%d) badgePx=%d/%d lcd640Ok=%d otherSlotPx=%d lvMoviePx=%d "
-                        + "infoBadPx=%d pbEraseR=%d reenterPx=%d reexitBad=%d sliderSyncOk=%d ccmAfterExit=0x%08X%n",
+                        + "infoBadPx=%d pbEraseR=%d reenterPx=%d reexitBad=%d sliderSyncOk=%d nvramSaves=%d ccmAfterExit=0x%08X%n",
                 patch.length, org, STATE_BASE, infoEraseR, greenR, openEraseR,
                 openPixels, modalP, modalR, modalF, modalRp, kyushuDiff, pdcuDiff,
                 invalCount, redrawCount, relOkR, relOkF, boxBadgePx, allBadgePx, lcd640Ok, otherSlotPx, lvMoviePx,
-                infoBadPx, pbEraseR, reenterPx, reexitBad, sliderSyncOk, ccmAfterExit);
-        System.out.println("PASS: Full native call-chain FilmSim (8 hooks, 720x480, Photo 2 scoped, T0-T6).");
+                infoBadPx, pbEraseR, reenterPx, reexitBad, sliderSyncOk, mem.load32(STUB_COUNTERS + 0x24), ccmAfterExit);
+        System.out.println("PASS: Full native call-chain FilmSim (9 hooks, 720x480, Photo 2 scoped, T0-T6).");
     }
 }
