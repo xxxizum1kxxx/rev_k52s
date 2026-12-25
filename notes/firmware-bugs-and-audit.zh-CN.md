@@ -56,4 +56,4 @@
 | **W3D-B5** | Body | LOW | `0x0009B400..0x0009B436` | 6 字节 1/3-EV 查找表（`0xEF09C/A2/A8`）缺少索引越界检查。 |
 | **W3D-B6** | Body | INFO | `0x000D6CA6..0x000D6CAA` | `uint8_t` 镜头块计数器 `0x35E0D` 静默回绕。 |
 
-全部 **10 项已核验 FR80 原地字节修复（合计 `16` 个变更字节：S1-B1、S1-B2、S1-B3、S1-B4、S1-B5、S1-B7、S2-B3、S3-B1、Row3-V、W3A-B1）** 已统一集成至 [../tools/build_filmsim_fw.py](../tools/build_filmsim_fw.py)（`--stage s3-filmsim-bugfix`）与 [../tools/build_iq_video_fw.py](../tools/build_iq_video_fw.py)，并通过 FrEmulator 动态回归校验。结构化查询：`python3 tools/inspect_imx071_modes.py bugs-summary --json`。
+全部 **10 项已核验 FR80 原地字节修复（合计 `18` 个变更字节：S1-B1、S1-B2、S1-B3、S1-B4、S1-B5、S1-B7、S2-B3、S3-B1、Row3-V、W3A-B1）** 已统一集成至 [../tools/build_filmsim_fw.py](../tools/build_filmsim_fw.py)（`--stage s3-filmsim-bugfix`）与 [../tools/build_iq_video_fw.py](../tools/build_iq_video_fw.py)，并通过 FrEmulator 动态回归校验。结构化查询：`python3 tools/inspect_imx071_modes.py bugs-summary --json`。

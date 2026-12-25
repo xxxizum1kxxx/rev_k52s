@@ -58,3 +58,11 @@ Controls on camera (8-hook build, strictly scoped to the Custom Image screen `Sc
   - `OK` / `MENU` / `ERASE`: close menu and trigger native `Screen 0x0113` full-screen redraw (`widget_invalidate_all` + `ui_screen_request_redraw`) so sliders & hexagon return immediately (2-phase `swallow_grace` blocks same-tick falling-edge leaks).
   - **Half-press shutter (`SWS`) / `LV` / `DISP` / `PRV`**: immediately closes menu and exits cleanly without wiping the next screen.
 - **Emergency rollback**: power off → hold **`MENU`** + power on with stock `FWDC218B.BIN` (`s0-stock`).
+
+### Stage S3 — Unified 12-Slot FilmSim + 10 FR80 Stock Bug Fixes (`s3-filmsim-bugfix`)
+
+Combines Stage `s2-full` with **10 instruction-verified, in-place FR80 stock bug fixes** (18 changed bytes total: `S1-B1/B2/B3/B4/B5/B7`, `S2-B3`, `S3-B1`, `Row3-V`, `W3A-B1`; see [../notes/firmware-bugs-and-audit.md](../notes/firmware-bugs-and-audit.md)), keeping `0x000000..0x0FFFFF` and `0xA00000..0xAC0000` (Body-CPU & FM3 Sub-CPU) at **0 bytes modified**. Before writing `FWDC218B.BIN`, `write-sd` automatically executes **both** all 10 live bugfix tests (`K5Imx071Harness --verify-patched`) **and** the full `T0–T6` FilmSim call chain (`K5FilmSimHarness --prepatched`) directly on the pre-patched binary in FrEmulator:
+
+```bash
+python3 tools/build_filmsim_fw.py write-sd --stage s3-filmsim-bugfix --sd-root "/Volumes/K-5 II s"
+```

@@ -113,3 +113,31 @@ def test_s2_full_whitelist_and_protected_regions() -> None:
             exit_refs += 1
     assert exit_refs == 134
     assert hashlib.sha256(bfw.STOCK_DEC.read_bytes()).hexdigest() == bfw.STOCK_DEC_SHA256
+
+
+@pytest.mark.skipif(not HAS_FW, reason="stock firmware files not present in fw/")
+def test_s3_filmsim_bugfix_whitelist_and_fremu_gate() -> None:
+    s2 = bfw.build_stage_bytes("s2-full", skip_emu=True)
+    # Run WITHOUT skip_emu so both K5Imx071Harness --verify-patched AND K5FilmSimHarness --prepatched execute!
+    s3 = bfw.build_stage_bytes("s3-filmsim-bugfix", skip_emu=False)
+    assert pfw.cmd_checksum(s3["bytes"])
+    assert len(s3["applied_bugfixes"]) == len(bfw.FR80_STOCK_BUGFIXES)
+
+    dec_s2 = pfw.transform(s2["bytes"])
+    dec_s3 = pfw.transform(s3["bytes"])
+    stock_dec = pfw.transform(bfw.STOCK_ENC.read_bytes())
+
+    # Zero diffs in protected BootROM/recovery and Body/Sub-CPU
+    diffs = [i for i, (a, b) in enumerate(zip(stock_dec, dec_s3, strict=True)) if a != b]
+    assert not any(0 <= o < 0x010000 for o in diffs)
+    assert not any(0x030000 <= o < 0x100000 for o in diffs)
+    assert not any(0xA00000 <= o < 0xAC0000 for o in diffs)
+
+    # Delta between s2-full and s3-filmsim-bugfix outside 0x9FFFEC must be EXACTLY the 18 bugfix bytes!
+    non_sum_delta = [
+        i
+        for i, (a, b) in enumerate(zip(dec_s2, dec_s3, strict=True))
+        if a != b and not (bfw.COMP_WORD_OFF <= i < bfw.COMP_WORD_OFF + bfw.COMP_WORD_LEN)
+    ]
+    assert len(non_sum_delta) == 18
+    assert hashlib.sha256(bfw.STOCK_DEC.read_bytes()).hexdigest() == bfw.STOCK_DEC_SHA256

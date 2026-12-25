@@ -363,12 +363,13 @@ public class K5FilmSimHarness {
 
     public static void main(String[] args) throws Exception {
         if (args.length < 3) {
-            System.err.println("usage: K5FilmSimHarness <fw_dec.bin> <patch.json> <out_dir>");
+            System.err.println("usage: K5FilmSimHarness <fw_dec.bin> <patch.json> <out_dir> [--prepatched]");
             System.exit(2);
         }
         File image = new File(args[0]);
         String json = Files.readString(Path.of(args[1]));
         Path outDir = Path.of(args[2]);
+        boolean prepatched = args.length >= 4 && "--prepatched".equals(args[3]);
         Files.createDirectories(outDir);
 
         int org = parseHexField(json, "org");
@@ -405,15 +406,28 @@ public class K5FilmSimHarness {
         mem.store16(CI_OBJ + 0xD8, 5); // FILM (Muted) slot
         mem.store32(CI_PREVIEW_OBJ + 0x14, 0);
 
-        // Verify stock pointer sites BEFORE patching
-        if (mem.load32(OSD_COMMIT_PTR_SITE) != LCD_DMA_SET_OSD_ADDR) {
-            throw new AssertionError("Unexpected pointer at OSD_COMMIT_PTR_SITE");
-        }
-        if (mem.load32(CI_ENTER_VTABLE_SITE) != CI_SCREEN_ON_SHOW) {
-            throw new AssertionError("Unexpected vtable pointer at CI_ENTER_VTABLE_SITE");
-        }
-        if (mem.load32(CI_EXIT_VTABLE_SITE) != CI_SCREEN_ON_HIDE) {
-            throw new AssertionError("Unexpected vtable pointer at CI_EXIT_VTABLE_SITE");
+        if (prepatched) {
+            if (mem.load32(OSD_COMMIT_PTR_SITE) != osdCommitHook
+                    || mem.load32(CI_ENTER_VTABLE_SITE) != ciEnterHook
+                    || mem.load32(CI_EXIT_VTABLE_SITE) != ciExitHook) {
+                throw new AssertionError("Pre-patched firmware missing FilmSim pointer hooks");
+            }
+            for (int i = 0; i < patch.length; i++) {
+                if (mem.loadUnsigned8(org + i) != (patch[i] & 0xFF)) {
+                    throw new AssertionError("Pre-patched firmware cave byte mismatch at +" + i);
+                }
+            }
+        } else {
+            // Verify stock pointer sites BEFORE patching
+            if (mem.load32(OSD_COMMIT_PTR_SITE) != LCD_DMA_SET_OSD_ADDR) {
+                throw new AssertionError("Unexpected pointer at OSD_COMMIT_PTR_SITE");
+            }
+            if (mem.load32(CI_ENTER_VTABLE_SITE) != CI_SCREEN_ON_SHOW) {
+                throw new AssertionError("Unexpected vtable pointer at CI_ENTER_VTABLE_SITE");
+            }
+            if (mem.load32(CI_EXIT_VTABLE_SITE) != CI_SCREEN_ON_HIDE) {
+                throw new AssertionError("Unexpected vtable pointer at CI_EXIT_VTABLE_SITE");
+            }
         }
 
         // Stub out external RTOS/UI-manager calls in emulator RAM
@@ -430,8 +444,10 @@ public class K5FilmSimHarness {
         writeBytes(mem, UI_SCREEN_REQUEST_REDRAW, "9f81c09006040410a0101410c08d1014c0cd10159720");
         for (int i = 0; i < 0x20; i += 4) mem.store32(STUB_COUNTERS + i, 0);
 
-        // Load FilmSim blob & dirty cold-boot SRAM (0xA5A5A5A5)
-        for (int i = 0; i < patch.length; i++) mem.store8(org + i, patch[i] & 0xFF);
+        // Load FilmSim blob (if not already pre-patched) & dirty cold-boot SRAM (0xA5A5A5A5)
+        if (!prepatched) {
+            for (int i = 0; i < patch.length; i++) mem.store8(org + i, patch[i] & 0xFF);
+        }
         mem.store32(OSD_CTX, 0);
         for (int i = 0; i < 0x100; i++) mem.store8(STATE_BASE + i, 0xA5);
         clearKeys(mem);
@@ -447,22 +463,24 @@ public class K5FilmSimHarness {
         emu.setOutputOptions(OutputOption.defaultFormatOptions);
         emu.setContext(mem, cpu, ic);
 
-        // 1) Stock CCM init
+        // 1) Stock CCM init (works identically when ccm_hook is active with dirty cold-boot SRAM!)
         call(emu, cpu, CCM_INIT, 0, 0, 0, 0);
         if (call(emu, cpu, GET_CCM_DESC, 0, 1, 0, 0) != 0xC006CACC
                 || call(emu, cpu, GET_CCM_DESC, 0, 5, 0, 0) != 0xC006CBD4) {
             throw new AssertionError("Unexpected stock CCM descriptors");
         }
 
-        // 2) Install ALL 8 real hooks strictly in emulator RAM
-        mem.store32(CI_ENTER_VTABLE_SITE, ciEnterHook);
-        mem.store32(CI_EXIT_VTABLE_SITE, ciExitHook);
-        installJumpHook(mem, KEY_IS_PRESSED, keyHook);
-        installJumpHook(mem, KEY_IS_RISING, risingHook);
-        installJumpHook(mem, KEY_IS_FALLING, fallingHook);
-        installJumpHook(mem, KEY_IS_REPEAT, repeatHook);
-        installJumpHook(mem, GET_CCM_DESC, ccmHook);
-        mem.store32(OSD_COMMIT_PTR_SITE, osdCommitHook);
+        // 2) Install ALL 8 real hooks strictly in emulator RAM (when running unpatched stock fw)
+        if (!prepatched) {
+            mem.store32(CI_ENTER_VTABLE_SITE, ciEnterHook);
+            mem.store32(CI_EXIT_VTABLE_SITE, ciExitHook);
+            installJumpHook(mem, KEY_IS_PRESSED, keyHook);
+            installJumpHook(mem, KEY_IS_RISING, risingHook);
+            installJumpHook(mem, KEY_IS_FALLING, fallingHook);
+            installJumpHook(mem, KEY_IS_REPEAT, repeatHook);
+            installJumpHook(mem, GET_CCM_DESC, ccmHook);
+            mem.store32(OSD_COMMIT_PTR_SITE, osdCommitHook);
+        }
 
         // T0: INFO home screen / cold-boot isolation (zero writes, zero swallows)
         fillFb(mem, 0x55);

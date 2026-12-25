@@ -58,3 +58,11 @@ python3 tools/build_filmsim_fw.py write-sd --stage s2-full --sd-root "/Volumes/K
   - `OK` / `MENU` / `ERASE`：关闭菜单并调用原厂全屏重绘（`widget_invalidate_all` + `ui_screen_request_redraw`），立即恢复滑块与六边形画面（`swallow_grace` 双相位锁存彻底拦截松手同帧下降沿泄漏）。
   - **半按快门（`SWS`）/ `LV` / 回放 `DISP` / 检查 `PRV`**：瞬时关闭菜单并安全放行，不擦除下一界面画面。
 - **紧急回退**：关机 → 用原厂 `FWDC218B.BIN`（`s0-stock`）按住 **`MENU`** 开机刷回即可。
+
+### Stage S3 — 12 槽虚拟胶片仓 + 10 项 FR80 原厂 Bug 修复合一版（`s3-filmsim-bugfix`）
+
+在 `s2-full` 基础上叠加 **10 项已逐指令核验的 FR80 原地字节修复**（仅增加 18 个变更字节：`S1-B1/B2/B3/B4/B5/B7`、`S2-B3`、`S3-B1`、`Row3-V`、`W3A-B1`，详见 [../notes/firmware-bugs-and-audit.zh-CN.md](../notes/firmware-bugs-and-audit.zh-CN.md)），依然严守 `0x000000..0x0FFFFF` 与 `0xA00000..0xAC0000`（机身 CPU / FM3 副核）**0 字节改动**。写卡前自动在 FrEmulator 中直接加载**修补后的完整二进制镜像**，同时执行全部 10 项 Bug 动态回归测试（`K5Imx071Harness --verify-patched`）与 `T0–T6` 胶片仓全调用链验证（`K5FilmSimHarness --prepatched`）：
+
+```bash
+python3 tools/build_filmsim_fw.py write-sd --stage s3-filmsim-bugfix --sd-root "/Volumes/K-5 II s"
+```

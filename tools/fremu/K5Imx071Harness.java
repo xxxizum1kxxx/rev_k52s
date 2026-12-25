@@ -23,16 +23,33 @@ import java.util.List;
  */
 public class K5Imx071Harness {
     static final int CIS_SPI_WRITE_REG = 0x106AEAC0;
+    static final int CIS_SPI_WRITE_RANGE = 0x106AEB46;
+    static final int CIS_SET_STAGED_REG = 0x106ADB82;
+    static final int CIS_GET_COMMITTED_REG = 0x106ADB96;
+    static final int CIS_REG24_SETTER_A = 0x106AE416;
+    static final int CIS_REG25_SETTER_B = 0x106AE460;
+    static final int CIS_REG44_MODE_SET = 0x106AE684;
+    static final int CIS_APPLY_MODE14_SLICE = 0x10698724;
+    static final int CIS_APPLY_MODE14_END = 0x10698778;
     static final int CIS_SPI_TXRX_3B = 0x106988E2;
+    static final int CIS_SPI_BURST_CS = 0x106989C0;
+    static final int CIS_SPI_BURST_TX = 0x106989EA;
     static final int CIS_CALC_4CH_PGA = 0x10697890;
+    static final int CIS_TIMING_GET_VLINES = 0x106AF49C;
     static final int ISP_BAYER_PREFILTER_EVAL = 0x106A112E;
+    static final int ISP_CLAMP_SLICE_START = 0x1050FB6C;
+    static final int ISP_CLAMP_SLICE_END = 0x1050FB86;
+    static final int DPC_INTERP_MONO1X = 0x104C6EB6;
+    static final int DPC_INTERP_MONO1X_ABORT = 0x104C71D6;
     static final int HDMI_ALPHA_ENABLE = 0x1069F1D4;
+    static final int HDMI_CTRL_GET_B6 = 0x1069E2FE;
     static final int HDMI_CTRL_GET_B6_BUG = 0x1069E314;
     static final int MOVIE_CHECK_4GB = 0x10629B06;
 
     static final int CIS_OBJ = 0xC0900000;
     static final int PGA_IN = 0xC0901000;
     static final int MOVIE_OBJ = 0xC0902000;
+    static final int DPC_OBJ = 0xC0903000;
     static final int STK = 0xC0F80000;
     static final int RET_SENTINEL = 0x10ABFFF0;
 
@@ -69,7 +86,7 @@ public class K5Imx071Harness {
         cpu.setReg(FrCPUState.RP, RET_SENTINEL);
         long steps = 0;
         while (cpu.pc != RET_SENTINEL && steps < 200_000) {
-            if (cpu.pc == CIS_SPI_TXRX_3B) {
+            if (cpu.pc == CIS_SPI_TXRX_3B || cpu.pc == CIS_SPI_BURST_TX) {
                 int buf = cpu.getReg(5);
                 int len = cpu.getReg(6);
                 StringBuilder sb = new StringBuilder();
@@ -82,6 +99,17 @@ public class K5Imx071Harness {
                 cpu.pc = cpu.getReg(FrCPUState.RP);
                 continue;
             }
+            if (cpu.pc == CIS_SPI_BURST_CS) {
+                cpu.setReg(4, 0);
+                cpu.pc = cpu.getReg(FrCPUState.RP);
+                continue;
+            }
+            if (cpu.pc == DPC_INTERP_MONO1X_ABORT) {
+                spiLog.add("DPC_OOB_ABORT");
+                cpu.setReg(4, -1);
+                cpu.pc = RET_SENTINEL;
+                continue;
+            }
             emu.onClockTick();
             steps++;
         }
@@ -91,16 +119,167 @@ public class K5Imx071Harness {
         return steps;
     }
 
+    static void runVerifyPatched(FrEmulator emu, FrCPUState cpu, DebuggableMemory mem, List<String> spiLog)
+            throws Exception {
+        // 1. S1-B1: cis_spi_write_reg blocks reg=0x100 AND reg=-1 without corrupting hw_ptr; reg=0xFF works
+        mem.store32(CIS_OBJ + 0x410, 0xC0910000);
+        mem.store32(CIS_OBJ + 0x414, 0x00000001);
+        mem.store8(CIS_OBJ + 0x428, 0);
+        mem.store8(CIS_OBJ + 0x429, 0);
+        mem.store16(CIS_OBJ + 0x210, 0x0042);
+        spiLog.clear();
+        callFunc(emu, cpu, CIS_SPI_WRITE_REG, new int[] { CIS_OBJ, 0x100 }, spiLog, mem);
+        callFunc(emu, cpu, CIS_SPI_WRITE_REG, new int[] { CIS_OBJ, -1 }, spiLog, mem);
+        if (!spiLog.isEmpty() || mem.load32(CIS_OBJ + 0x410) != 0xC0910000) {
+            throw new AssertionError("S1-B1 not fixed: spi=" + spiLog + " hw=" + Integer.toHexString(mem.load32(CIS_OBJ + 0x410)));
+        }
+        mem.store16(CIS_OBJ + 0x010 + 0xFF * 2, 0x0077);
+        mem.store16(CIS_OBJ + 0x210 + 0xFF * 2, 0x0000);
+        callFunc(emu, cpu, CIS_SPI_WRITE_REG, new int[] { CIS_OBJ, 0xFF }, spiLog, mem);
+        if (spiLog.size() != 1 || !"02:FF:77".equals(spiLog.get(0))) {
+            throw new AssertionError("S1-B1 valid reg=0xFF failed: " + spiLog);
+        }
+
+        // 2. S1-B2: cis_spi_write_range blocks start/end >= 0x100 and < 0
+        spiLog.clear();
+        callFunc(emu, cpu, CIS_SPI_WRITE_RANGE, new int[] { CIS_OBJ, 0x00, 0x100 }, spiLog, mem);
+        callFunc(emu, cpu, CIS_SPI_WRITE_RANGE, new int[] { CIS_OBJ, 0x100, 0x100 }, spiLog, mem);
+        callFunc(emu, cpu, CIS_SPI_WRITE_RANGE, new int[] { CIS_OBJ, -1, 0x10 }, spiLog, mem);
+        if (!spiLog.isEmpty()) {
+            throw new AssertionError("S1-B2 not fixed: " + spiLog);
+        }
+
+        // 3. S1-B3: cis_set_staged_reg & cis_get_committed_reg block >= 0x100 and < 0
+        mem.store16(CIS_OBJ + 0x210, 0x1234);
+        callFunc(emu, cpu, CIS_SET_STAGED_REG, new int[] { CIS_OBJ, 0x100, 0x9999 }, spiLog, mem);
+        callFunc(emu, cpu, CIS_SET_STAGED_REG, new int[] { CIS_OBJ, -1, 0x9999 }, spiLog, mem);
+        if (mem.loadUnsigned16(CIS_OBJ + 0x210) != 0x1234) {
+            throw new AssertionError("S1-B3a corrupted committed[0]");
+        }
+        callFunc(emu, cpu, CIS_GET_COMMITTED_REG, new int[] { CIS_OBJ, 0x100 }, spiLog, mem);
+        int c100 = cpu.getReg(4);
+        callFunc(emu, cpu, CIS_GET_COMMITTED_REG, new int[] { CIS_OBJ, -1 }, spiLog, mem);
+        int cNeg = cpu.getReg(4);
+        if (c100 != 0 || cNeg != 0) {
+            throw new AssertionError("S1-B3b OOB read not zero: " + c100 + "/" + cNeg);
+        }
+
+        // 4. S1-B4: reg 0x24/0x25 bitfield setters preserve bit 3 (0x08) and low bits [2:0] (0x07)
+        mem.store16(CIS_OBJ + 0x010 + 0x24 * 2, 0x0007);
+        mem.store16(CIS_OBJ + 0x010 + 0x25 * 2, 0x0000);
+        callFunc(emu, cpu, CIS_REG24_SETTER_A, new int[] { CIS_OBJ, 0x01 }, spiLog, mem);
+        int r24 = mem.loadUnsigned16(CIS_OBJ + 0x010 + 0x24 * 2);
+        mem.store16(CIS_OBJ + 0x010 + 0x25 * 2, 0x0007);
+        callFunc(emu, cpu, CIS_REG25_SETTER_B, new int[] { CIS_OBJ, 0x01 }, spiLog, mem);
+        int r25 = mem.loadUnsigned16(CIS_OBJ + 0x010 + 0x25 * 2);
+        if (r24 != 0x000F || r25 != 0x000F) {
+            throw new AssertionError(String.format("S1-B4 mask failed: r24=%04X r25=%04X", r24, r25));
+        }
+
+        // 5. S1-B5: Mode 0x14 HFul loads SVR (+0x4E0) into +0x08 and SHR (+0x4E2) into +0x0C
+        mem.store16(CIS_OBJ + 0x4E0, 0x0003);
+        mem.store16(CIS_OBJ + 0x4E2, 0x0456);
+        cpu.clear();
+        cpu.pc = CIS_APPLY_MODE14_SLICE;
+        cpu.setReg(8, CIS_OBJ + 0x4A4);
+        cpu.setReg(9, 0x14);
+        cpu.setReg(10, CIS_OBJ);
+        long s5 = 0;
+        while (cpu.pc != CIS_APPLY_MODE14_END && s5 < 200) {
+            emu.onClockTick();
+            s5++;
+        }
+        int mSvr = mem.loadUnsigned16(CIS_OBJ + 0x4A4 + 0x08);
+        int mShr = mem.loadUnsigned16(CIS_OBJ + 0x4A4 + 0x0C);
+        if (mSvr != 0x0003 || mShr != 0x0456) {
+            throw new AssertionError(String.format("S1-B5 failed: svr=%04X shr=%04X", mSvr, mShr));
+        }
+
+        // 6. S1-B7: reg 0x44 == 0x4E writes DF=0xE8, E4=0x02 and returns cleanly (no else fallthrough!)
+        mem.store8(CIS_OBJ + 0x428, 1); // force_write = 1
+        spiLog.clear();
+        callFunc(emu, cpu, CIS_REG44_MODE_SET, new int[] { CIS_OBJ, 0x4E }, spiLog, mem);
+        if (!List.of("02:44:4E", "02:DF:E8", "02:E4:02").equals(spiLog)) {
+            throw new AssertionError("S1-B7 0x4E failed: " + spiLog);
+        }
+        spiLog.clear();
+        callFunc(emu, cpu, CIS_REG44_MODE_SET, new int[] { CIS_OBJ, 0xEE }, spiLog, mem);
+        if (!List.of("02:44:EE", "02:DF:E0", "02:E4:42").equals(spiLog)) {
+            throw new AssertionError("S1-B7 0xEE failed: " + spiLog);
+        }
+
+        // 7. S2-B3: SET_STILL_CLAMP_LEVEL unsigned BLS against 1000 (0x3E8)
+        mem.store16(CIS_OBJ + 0x168, 0x9000);
+        mem.store8(MOVIE_OBJ + 0x61, 0);
+        cpu.clear();
+        cpu.pc = ISP_CLAMP_SLICE_START;
+        cpu.setReg(4, CIS_OBJ);
+        cpu.setReg(10, MOVIE_OBJ);
+        long s7 = 0;
+        while (cpu.pc != ISP_CLAMP_SLICE_END && s7 < 50) {
+            emu.onClockTick();
+            s7++;
+        }
+        if (mem.loadUnsigned8(MOVIE_OBJ + 0x61) != 1) {
+            throw new AssertionError("S2-B3 unsigned >1000 failed for 0x9000");
+        }
+
+        // 8. S3-B1: HDMI 0x40040800 bit-7 getter (0x1069E314) vs bit-6 getter (0x1069E2FE)
+        mem.store16(0x40040800, 0x0080);
+        callFunc(emu, cpu, HDMI_CTRL_GET_B6_BUG, new int[] {}, spiLog, mem);
+        int b7On80 = cpu.getReg(4);
+        callFunc(emu, cpu, HDMI_CTRL_GET_B6, new int[] {}, spiLog, mem);
+        int b6On80 = cpu.getReg(4);
+        mem.store16(0x40040800, 0x0040);
+        callFunc(emu, cpu, HDMI_CTRL_GET_B6_BUG, new int[] {}, spiLog, mem);
+        int b7On40 = cpu.getReg(4);
+        callFunc(emu, cpu, HDMI_CTRL_GET_B6, new int[] {}, spiLog, mem);
+        int b6On40 = cpu.getReg(4);
+        if (b7On80 != 1 || b6On80 != 0 || b7On40 != 0 || b6On40 != 1) {
+            throw new AssertionError(String.format("S3-B1 failed: 80->(%d,%d) 40->(%d,%d)",
+                    b7On80, b6On80, b7On40, b6On40));
+        }
+
+        // 9. Row3-V: cis_timing_get_vlines(mgr, 3) returns 1088 (0x0440)
+        callFunc(emu, cpu, CIS_TIMING_GET_VLINES, new int[] { 0, 3 }, spiLog, mem);
+        int row3V = cpu.getReg(4);
+        callFunc(emu, cpu, CIS_TIMING_GET_VLINES, new int[] { 0, 1 }, spiLog, mem);
+        int row1V = cpu.getReg(4);
+        if (row3V != 1088 || row1V != 2176) {
+            throw new AssertionError("Row3-V failed: row3=" + row3V + " row1=" + row1V);
+        }
+
+        // 10. W3A-B1: dpc_interp_pixel_mono1x aborts cleanly at x == width and y == height
+        mem.store32(DPC_OBJ + 0x04, 100);
+        mem.store32(DPC_OBJ + 0x08, 80);
+        spiLog.clear();
+        callFunc(emu, cpu, DPC_INTERP_MONO1X, new int[] { DPC_OBJ, 100, 10, 0 }, spiLog, mem);
+        callFunc(emu, cpu, DPC_INTERP_MONO1X, new int[] { DPC_OBJ, 10, 80, 0 }, spiLog, mem);
+        if (!List.of("DPC_OOB_ABORT", "DPC_OOB_ABORT").equals(spiLog)) {
+            throw new AssertionError("W3A-B1 OOB guard failed: " + spiLog);
+        }
+
+        System.out.printf(
+                "PASS: Verified all 10 patched FR80 stock bugs live in FrEmulator "
+                + "(S1-B1/B2/B3/B4/B5/B7, S2-B3, S3-B1, Row3=%d, W3A-B1).%n",
+                row3V);
+    }
+
     public static void main(String[] args) throws Exception {
         if (args.length < 1) {
-            System.err.println("usage: K5Imx071Harness <fw_dec.bin>");
+            System.err.println("usage: K5Imx071Harness <fw_dec.bin> [--verify-patched]");
             System.exit(2);
         }
         File image = new File(args[0]);
+        boolean verifyPatched = args.length >= 2 && "--verify-patched".equals(args[1]);
         DebuggableMemory mem = loadFw(image);
         FrCPUState cpu = new FrCPUState();
         FrEmulator emu = newEmu(mem, cpu);
         List<String> spiLog = new ArrayList<>();
+        if (verifyPatched) {
+            runVerifyPatched(emu, cpu, mem, spiLog);
+            return;
+        }
 
         // 1. Verify normal IMX071 3-byte SPI write [0x02, reg, val] and shadow-cache dedup
         mem.store32(CIS_OBJ + 0x410, 0xC0910000); // spi_dev.hw_ptr

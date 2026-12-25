@@ -13,9 +13,9 @@ Strictly read-only against fw/fwdc218b.bin and fw/fwdc218b_dec.bin:
 
 Subcommands:
   build_filmsim_fw.py presets
-  build_filmsim_fw.py build --stage s0-stock|s1-data-only|s2-full --out PATH \
+  build_filmsim_fw.py build --stage s0-stock|s1-data-only|s2-full|s3-filmsim-bugfix --out PATH \
     [--preset KYUSHU] [--skip-emu]
-  build_filmsim_fw.py write-sd --stage s0-stock|s1-data-only|s2-full --sd-root DIR \
+  build_filmsim_fw.py write-sd --stage s0-stock|s1-data-only|s2-full|s3-filmsim-bugfix --sd-root DIR \
     [--preset KYUSHU] [--skip-emu]
 """
 from __future__ import annotations
@@ -26,6 +26,7 @@ import pathlib
 import struct
 import subprocess
 import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -88,6 +89,60 @@ PROTECTED_RANGES = (
     (0x030000, 0x100000, "ADJ-calibration/Bootloader-recovery"),
     (0xA00000, 0xAC0000, "Body-CPU/Sub-CPU"),
 )
+
+# 10 instruction-verified, in-place FR80 stock firmware bug fixes (18 changed bytes across 16 sites).
+# Zero bytes in BootROM/recovery (0x000000..0x0FFFFF), FilmSim cave (0x7CD800..0x7CEFFF), or Body/Sub-CPU.
+FR80_STOCK_BUGFIXES: tuple[tuple[int, bytes, bytes, str], ...] = (
+    (0x6AEAEA, b"\xED", b"\xE5", "S1-B1: cis_spi_write_reg unsigned reg < 0x100 (BGT->BNC)"),
+    (0x6AEB80, b"\xEC", b"\xE4", "S1-B2a: cis_spi_write_range unsigned start_reg < 0x100 (BLE->BC)"),
+    (0x6AEB8C, b"\xEC", b"\xE4", "S1-B2b: cis_spi_write_range unsigned end_reg < 0x100 (BLE->BC)"),
+    (0x6ADB88, b"\xED", b"\xE5", "S1-B3a: cis_set_staged_reg unsigned reg < 0x100 (BGT->BNC)"),
+    (0x6ADB9C, b"\xED", b"\xE5", "S1-B3b: cis_get_committed_reg unsigned reg < 0x100 (BGT->BNC)"),
+    (0x6AE420, b"\xCF\x1C", b"\xCF\x8C", "S1-B4a: IMX071 reg 0x24/25 setter A mask 0xF1->0xF8"),
+    (0x6AE437, b"\x0E", b"\x07", "S1-B4b: IMX071 reg 0x24/25 setter A clear ~0xF8 (0xFFFFFF07)"),
+    (0x6AE46A, b"\xCF\x1C", b"\xCF\x8C", "S1-B4c: IMX071 reg 0x24/25 setter B mask 0xF1->0xF8"),
+    (0x6AE481, b"\x0E", b"\x07", "S1-B4d: IMX071 reg 0x24/25 setter B clear ~0xF8 (0xFFFFFF07)"),
+    (0x698747, b"\xE0", b"\xE2", "S1-B5: mode 0x14 HFul load SHR (+0x4E2) instead of SVR (+0x4E0)"),
+    (0x6AE6B4, b"\x8B\x94", b"\xE0\x19", "S1-B7: reg 0x44==0x4E BRA shared write(0xE4)+RET tail"),
+    (0x50FB78, b"\xEC", b"\xEE", "S2-B3: SET_STILL_CLAMP_LEVEL unsigned <= 1000 (BLE->BLS)"),
+    (0x69E31C, b"\xC4", b"\xC8", "S3-B1: HDMI 0x40040800 bit-7 getter AND #0x80 (was #0x40)"),
+    (0x7C5552, b"\x08\x80", b"\x04\x40", "Row3-V: TimingMgr Row 3 (48fps) V_lines 2176->1088"),
+    (0x4C6EE2, b"\xEE", b"\xE4", "W3A-B1a: dpc_interp_pixel_mono1x unsigned x < width (BLS->BC)"),
+    (0x4C6EF2, b"\xEE", b"\xE4", "W3A-B1b: dpc_interp_pixel_mono1x unsigned y < height (BLS->BC)"),
+)
+
+OPTIONAL_FEATURE_PATCHES: dict[str, tuple[tuple[int, bytes, bytes, str], ...]] = {
+    "true_raw": (
+        (
+            0x6A112E,
+            b"\x0F\x01\xC2\x80",
+            b"\x9F\x20\xC0\x04",
+            "True-RAW: isp_bayer_prefilter_eval -> RET:D; LDI:8 #0, R4",
+        ),
+    ),
+    "clean_hdmi": (
+        (
+            0x69F1D6,
+            b"\xF3\x03",
+            b"\x9F\xA0",
+            "Clean-HDMI: nop BNE:D in hdmi_alpha_enable -> 0x400408C0=0x8000 (OFF)",
+        ),
+    ),
+    "no_25min": (
+        (0x62C028, b"\x00\x16\xE3\x60", b"\x05\x26\x5C\x00", "Raise 25min cap -> 24h site A"),
+        (0x62C328, b"\x00\x16\xE3\x60", b"\x05\x26\x5C\x00", "Raise 25min cap -> 24h site B"),
+    ),
+    "unlock_1080p30": (
+        (0x40AC34, b"\xA8\x1C", b"\xA8\x2C", "1080p30 UI gate #1: CMP #1,R12 -> CMP #2,R12"),
+        (0x40AD0E, b"\xC0\x10", b"\xC0\x20", "1080p30 UI gate #2: LDI:8 #1,R0 -> LDI:8 #2,R0"),
+    ),
+    "enable_422": (
+        (0x54AE58, b"\xC0\x2C", b"\xC0\x1C", "4:2:2 resize out fmt: LDI:8 #2,R12 -> #1"),
+        (0x54DFA4, b"\xB0\x2C", b"\xB0\x1C", "4:2:2 resize out Cr: LSR #2,R12 -> #1"),
+        (0x54F8E2, b"\xC0\x21", b"\xC0\x11", "4:2:2 enc job/in fmt: LDI:8 #2,R1 -> #1"),
+        (0x54F9C6, b"\xB0\x2C", b"\xB0\x1C", "4:2:2 enc in Cr: LSR #2,R12 -> #1"),
+    ),
+}
 
 SD_FW_NAME = "FWDC218B.BIN"
 
@@ -204,10 +259,28 @@ def _verify_whitelist_and_protected(
     return diffs
 
 
+def _apply_checked_patch(
+    dec: bytearray, off: int, expected: bytes, replacement: bytes, desc: str
+) -> None:
+    cur = bytes(dec[off : off + len(expected)])
+    if cur != expected:
+        raise SystemExit(
+            f"Patch stock-byte mismatch for {desc} @ {off:#x}: "
+            f"got {cur.hex()}, expected {expected.hex()}"
+        )
+    dec[off : off + len(replacement)] = replacement
+
+
 def build_stage_bytes(
     stage: str,
     preset: str = "KYUSHU",
     skip_emu: bool = False,
+    *,
+    true_raw: bool = False,
+    clean_hdmi: bool = False,
+    no_25min: bool = False,
+    unlock_1080p30: bool = False,
+    enable_422: bool = False,
 ) -> dict:
     stock_enc, stock_dec = _verify_stock_files()
     whitelist: list[tuple[int, int]] = []
@@ -241,7 +314,7 @@ def build_stage_bytes(
         ]
         meta["preset"] = prof["name"]
         meta["r_style"] = list(r_style)
-    elif stage == "s2-full":
+    elif stage in ("s2-full", "s3-filmsim-bugfix"):
         syms = fasm.load_symbols_from_stubs(STUBS_H)
         bundle = fasm.assemble(FILMSIM_ASM.read_text(encoding="utf-8"), syms)
         org = int(bundle["org"], 16)
@@ -302,7 +375,7 @@ def build_stage_bytes(
         ccm_hook = int(labels["filmsim_ccm_hook"], 16)
         osd_hook = int(labels["filmsim_osd_commit_hook"], 16)
 
-        if not skip_emu:
+        if stage == "s2-full" and not skip_emu:
             r = subprocess.run(["bash", str(BUILD_SH), "--filmsim-demo"], cwd=str(ROOT), check=False)
             if r.returncode != 0:
                 raise SystemExit("FrEmulator full native-call-chain gate FAILED")
@@ -330,8 +403,6 @@ def build_stage_bytes(
         struct.pack_into(">I", dec, HOOK_OSD_PTR_OFF, osd_hook)
         struct.pack_into(">I", dec, HOOK_CI_ENTER_PTR_OFF, ci_enter_hook)
         struct.pack_into(">I", dec, HOOK_CI_EXIT_PTR_OFF, ci_exit_hook)
-        _fix_main_sum_in_memory(dec)
-        out_enc = pfw.transform(bytes(dec))
         whitelist = [
             (STR_ROW_619_OFF, STR_ROW_619_OFF + STR_ROW_619_LEN),
             (HOOK_KEY_OFF, HOOK_KEY_OFF + 8),
@@ -346,8 +417,45 @@ def build_stage_bytes(
             (I18N_CAVE_OFF, i18n_cur),
             (COMP_WORD_OFF, COMP_WORD_OFF + COMP_WORD_LEN),
         ]
+
+        applied_bugfixes: list[str] = []
+        if stage == "s3-filmsim-bugfix":
+            for off, exp, rep, desc in FR80_STOCK_BUGFIXES:
+                _apply_checked_patch(dec, off, exp, rep, desc)
+                whitelist.append((off, off + len(rep)))
+                applied_bugfixes.append(desc)
+            opt_flags = {
+                "true_raw": true_raw,
+                "clean_hdmi": clean_hdmi,
+                "no_25min": no_25min,
+                "unlock_1080p30": unlock_1080p30,
+                "enable_422": enable_422,
+            }
+            for opt_name, enabled in opt_flags.items():
+                if not enabled:
+                    continue
+                for off, exp, rep, desc in OPTIONAL_FEATURE_PATCHES[opt_name]:
+                    _apply_checked_patch(dec, off, exp, rep, desc)
+                    whitelist.append((off, off + len(rep)))
+                    applied_bugfixes.append(desc)
+
+        _fix_main_sum_in_memory(dec)
+        if stage == "s3-filmsim-bugfix" and not skip_emu:
+            with tempfile.TemporaryDirectory(prefix="k5iis_s3_verify_") as td:
+                patched_fr80 = pathlib.Path(td) / "s3_fr80_dec.bin"
+                patched_fr80.write_bytes(bytes(dec[:0xA00000]))
+                r = subprocess.run(
+                    ["bash", str(BUILD_SH), "--verify-s3", str(patched_fr80)],
+                    cwd=str(ROOT),
+                    check=False,
+                )
+                if r.returncode != 0:
+                    raise SystemExit("FrEmulator unified s3-filmsim-bugfix gate FAILED")
+
+        out_enc = pfw.transform(bytes(dec))
         meta["blob_size"] = len(blob)
         meta["i18n_patched_cols"] = len(i18n_ptrs)
+        meta["applied_bugfixes"] = applied_bugfixes
         meta["hooks"] = {
             "ci_enter": hex(ci_enter_hook),
             "ci_exit": hex(ci_exit_hook),
@@ -380,9 +488,21 @@ def cmd_presets(_args: argparse.Namespace) -> None:
         print(f"{p['id']:02d}  {p['name']:<16}  {p['group']:<11}  r_style={p['r_style']}")
 
 
+def _stage_opts(args: argparse.Namespace) -> dict:
+    return {
+        "preset": args.preset,
+        "skip_emu": args.skip_emu,
+        "true_raw": args.true_raw,
+        "clean_hdmi": args.clean_hdmi,
+        "no_25min": args.no_25min,
+        "unlock_1080p30": args.unlock_1080p30,
+        "enable_422": args.enable_422,
+    }
+
+
 def cmd_build(args: argparse.Namespace) -> None:
     out_path = _check_safe_output_path(pathlib.Path(args.out))
-    res = build_stage_bytes(args.stage, preset=args.preset, skip_emu=args.skip_emu)
+    res = build_stage_bytes(args.stage, **_stage_opts(args))
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(res["bytes"])
     print(
@@ -396,7 +516,7 @@ def cmd_write_sd(args: argparse.Namespace) -> None:
     if not sd_root.is_dir():
         raise SystemExit(f"SD card root not found: {sd_root}")
     target = _check_safe_output_path(sd_root / SD_FW_NAME)
-    res = build_stage_bytes(args.stage, preset=args.preset, skip_emu=args.skip_emu)
+    res = build_stage_bytes(args.stage, **_stage_opts(args))
     target.write_bytes(res["bytes"])
     # Clean macOS AppleDouble sidecar if created
     sidecar = sd_root / f"._{SD_FW_NAME}"
@@ -427,11 +547,18 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name)
         p.add_argument(
             "--stage",
-            choices=("s0-stock", "s1-data-only", "s2-full"),
+            choices=("s0-stock", "s1-data-only", "s2-full", "s3-filmsim-bugfix"),
             required=True,
         )
         p.add_argument("--preset", default="KYUSHU")
         p.add_argument("--skip-emu", action="store_true")
+        p.add_argument(
+            "--true-raw", action="store_true", help="Opt-in: disable forced ISO>1600 BayerPreFilter"
+        )
+        p.add_argument("--clean-hdmi", action="store_true", help="Opt-in: force HDMI OSD alpha OFF (0x8000)")
+        p.add_argument("--no-25min", action="store_true", help="Opt-in: raise 25-min movie cap to 24h")
+        p.add_argument("--unlock-1080p30", action="store_true", help="Opt-in: unlock 1080p30 in Movie menu")
+        p.add_argument("--enable-422", action="store_true", help="Opt-in: enable zero-alloc 4:2:2 movie YUV")
         if name == "build":
             p.add_argument("--out", required=True)
         else:
