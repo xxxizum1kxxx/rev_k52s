@@ -63,7 +63,7 @@ ROM `0x107AE890` 起始即为 K-5 IIs 机身基准阵：
 
 - **12 槽虚拟胶卷仓**置于 ROM 洞穴 `0x107CD800..0x107CEFFF`（204.1 KiB `0xFF` 填充区 `0x107CCF7E..0x107FFFF7`）：`00 NATIVE` + 四季 + `SATOBI`/`FLAT`/`GOLD` + 4 款经典胶片模拟（`CLASSIC CHROME`、`VELVIA 50`、`KODACHROME 64`、`PORTRA 400`）。
 - **状态机与动态描述符**置于全固件零引用的片上 SRAM `0x6A017800..0x6A0178FF`（复位栈从 `0x6A017000` 向下增长，RTOS 栈位于 `0x6A010800`，10 MB 固件内无任何 `> 0x6A017000` 的 `LDI:32` 引用）。
-- **宿主槽位复用（默认 `MOUNT: MUTED` / 可切 `MOUNT: GLOBAL`）**：`MUTED` 模式下完整保留其余 8 个原厂风格，仅让 `Muted (5)` 承载所选胶卷；按 `INFO (0x09)` 切换全局强挂，按 `GREEN (0x16)` 一键 A/B 对比 `NATIVE`。
+- **宿主槽位复用（默认 `MOUNT: MUTED` / 可切 `MOUNT: GLOBAL`）**：`MUTED` 模式下完整保留其余 8 个原厂风格，仅让 `Muted (5)` 承载所选胶卷；按 `INFO (0x09)` 切换全局强挂，按 `GREEN (0x16)` 一键 A/B 对比 `NATIVE`。切换胶卷时（`00 NATIVE` 至 `11 PORTRA 400` 统一处理）将 `film_table + 0x26..0x2F` 默认值同步写入 `ModeParam[5]`（`0xC005D464`）、客户端快照 `uset + 0x14` 与全系统共享主设置区 `*(uset + 0x0C)`（`0x104886D6`，确保退出重进 `Screen 0x0113`、实拍 `0x1054B586`、Live View `0x1054EA6C` 及 OVF 预览 `0x10502B84` 调用 `0x1048D0DC` 时完整保持各预设默认滑块与用户手动微调；切回 `00 NATIVE` 则直接恢复原厂 `Muted` 默认的 `Key +4 / Contrast -3 / Sharpness -2`，即使前次在中性胶片下关机重启也不会卡在中间态），同时刷新六轴色盘多边形（`0x1023D4F8`）并通过 `0x10237818`（`0x01120052` `cmd=0x1C`）实时重冲印非 LV 下的上一张照片预览。
 - **零冲突唤出与模态按键吞噬（`key_is_pressed` @ `0x104B73A2`）**：使用拍摄待机态闲置的 **`ERASE (0x26)`** 键开合菜单；菜单打开期间，导航与控制键（`4WU/4WD/4WL/4WR/OK/MENU/INFO/GREEN/ERASE/FDL/RDL`）对原厂 UI 强制返回 `0`（绝不误触闪光灯/白平衡），`SWS (0x00)`/`SWR (0x01)` 半按/全按快门永不吞噬并瞬时自动关菜单抓拍。
 - **配套工具与 PoC**：
   - `tools/inspect_custom_image.py`（`summary`、`matrices`、`curves`、`profiles`、`fit-sliders`、`preview`）。

@@ -21,22 +21,22 @@ python3 mods/build_fw.py write-sd --enable filmsim --sd-root "/Volumes/K-5 II s"
 
 ## 2. Included 12 Slots (3 Pages)
 
- every simulated profile preserves exact D65 white-point neutrality (`row_sums == (8192, 8192, 8192)` in Q13) and multiplies cleanly with stock Pentax Saturation / Hue / Contrast / Sharpness sliders via `0x104EAE70`:
+Every simulated profile preserves exact D65 white-point neutrality (`row_sums == (8192, 8192, 8192)` in Q13) and multiplies cleanly with stock Pentax Saturation / Hue / Contrast / Sharpness sliders via `0x104EAE70`. Switching rolls (including returning to `00 NATIVE` / `Muted`) synchronizes slot `5` sliders in both per-client `uset + 0x14` and shared master SDRAM `*(uset + 0x0C)` (so `0x1048D0DC` preserves preset defaults and subsequent manual tweaks across `Screen 0x0113` exit/re-entry, still capture, and previews), updates `ModeParam[5]` default tick markers (`0xC005D464`) & `GREEN` reset targets, and requests real-time OVF last-photo preview re-development (`0x10237818` → `0x01120052` `cmd=0x1C` → `0x10502B84`):
 
-| Page | Slot | Name | Badge | Character |
-| --- | --- | --- | --- | --- |
-| — | `00` | `NATIVE` | *(hidden)* | Unmodified stock Pentax Custom Image matrix |
-| **1/3 `4-SEASONS`** | `01` | `HARUBENI` (春紅) | `[HARUBENI]` | Pentax Four-Seasons spring cherry-blossom warmth & soft cyan skies |
-| **1/3 `4-SEASONS`** | `02` | `KATEN` (夏茜) | `[KATEN]` | Deep summer crimson/amber sunset separation |
-| **1/3 `4-SEASONS`** | `03` | `KYUSHU` (九秋) | `[KYUSHU]` | Golden autumn foliage & rich cobalt blues (`PDCU-MOD` verified) |
-| **1/3 `4-SEASONS`** | `04` | `FUYUNO` (冬野) | `[FUYUNO]` | Crisp winter air, subdued warm casts & clean shadow separation |
-| **2/3 `PENTAX EXT`** | `05` | `SATOBI` (里び) | `[SATOBI]` | Nostalgic muted earth tones, olive greens & warm cyan-shifted skies |
-| **2/3 `PENTAX EXT`** | `06` | `FLAT` | `[FLAT]` | Low-saturation grading baseline preserving skin & shadow detail |
-| **2/3 `PENTAX EXT`** | `07` | `GOLD` | `[GOLD]` | Warm golden-hour amber/skin response |
-| **3/3 `FILM SIM`** | `08` | `CLASSIC CHROME` | `[C-CHROME]` | Documentary desaturated reds/yellows with deep teal-cyan skies |
-| **3/3 `FILM SIM`** | `09` | `VELVIA 50` | `[VELVIA50]` | High-chroma slide transparency punch across greens, blues & reds |
-| **3/3 `FILM SIM`** | `10` | `KODACHROME 64` | `[KODACH64]` | Archival Kodachrome warm reds, restrained greens & classic blue |
-| **3/3 `FILM SIM`** | `11` | `PORTRA 400` | `[PORTRA]` | Smooth portrait skin transitions & pastel highlight roll-off |
+| Page | Slot | Name | Badge | Default Sliders (Con / Shrp / Key / Hi / Sh) | Character |
+| --- | --- | --- | --- | --- | --- |
+| — | `00` | `NATIVE` | *(hidden)* | `-3 / -2 / +4 / 0 / 0` (stock `Muted` defaults) | Unmodified stock Pentax Custom Image matrix |
+| **1/3 `4-SEASONS`** | `01` | `HARUBENI` (春紅) | `[HARUBENI]` | `+2 / -1 / 0 / 0 / -2` (Hi/Sh on) | Pentax Four-Seasons spring cherry-blossom warmth & soft cyan skies |
+| **1/3 `4-SEASONS`** | `02` | `KATEN` (夏茜) | `[KATEN]` | `+4 / +1 / 0 / +3 / -3` (Hi/Sh on) | Deep summer crimson/amber sunset separation |
+| **1/3 `4-SEASONS`** | `03` | `KYUSHU` (九秋) | `[KYUSHU]` | `+1 / 0 / -1 / 0 / -1` (Hi/Sh on) | Golden autumn foliage & rich cobalt blues (`PDCU-MOD` verified) |
+| **1/3 `4-SEASONS`** | `04` | `FUYUNO` (冬野) | `[FUYUNO]` | `+4 / +1 / +3 / -4 / +4` (Hi/Sh on) | Crisp winter air, subdued warm casts & clean shadow separation |
+| **2/3 `PENTAX EXT`** | `05` | `SATOBI` (里び) | `[SATOBI]` | `+2 / 0 / 0 / 0 / 0` | Nostalgic muted earth tones, olive greens & warm cyan-shifted skies |
+| **2/3 `PENTAX EXT`** | `06` | `FLAT` | `[FLAT]` | `-4 / 0 / 0 / 0 / 0` | Low-saturation grading baseline preserving skin & shadow detail |
+| **2/3 `PENTAX EXT`** | `07` | `GOLD` | `[GOLD]` | `0 / -3 / 0 / 0 / 0` | Warm golden-hour amber/skin response |
+| **3/3 `FILM SIM`** | `08` | `CLASSIC CHROME` | `[C-CHROME]` | `0 / 0 / 0 / 0 / 0` (neutral) | Documentary desaturated reds/yellows with deep teal-cyan skies |
+| **3/3 `FILM SIM`** | `09` | `VELVIA 50` | `[VELVIA50]` | `0 / 0 / 0 / 0 / 0` (neutral) | High-chroma slide transparency punch across greens, blues & reds |
+| **3/3 `FILM SIM`** | `10` | `KODACHROME 64` | `[KODACH64]` | `0 / 0 / 0 / 0 / 0` (neutral) | Archival Kodachrome warm reds, restrained greens & classic blue |
+| **3/3 `FILM SIM`** | `11` | `PORTRA 400` | `[PORTRA]` | `0 / 0 / 0 / 0 / 0` (neutral) | Smooth portrait skin transitions & pastel highlight roll-off |
 
 ## 3. On-Camera Controls
 
@@ -48,5 +48,5 @@ python3 mods/build_fw.py write-sd --enable filmsim --sd-root "/Volumes/K-5 II s"
    - `◄` / `►` (`4WL` / `4WR`): Switch pages (`1/3 4-SEASONS`, `2/3 PENTAX EXT`, `3/3 FILM SIM`).
    - `INFO`: Toggle carrier mount mode between **`MUTED`** (applies only to the `Film`/Muted slot) and **`GLOBAL`** (overrides all color Custom Image slots while leaving Monochrome untouched).
    - `GREEN`: Instant A/B comparison toggle (`selected roll ↔ NATIVE`).
-   - `OK` / `MENU` / `ERASE`: Close modal menu and trigger native `Screen 0x0113` redraw (`widget_invalidate_all` + `ui_screen_request_redraw`) so Pentax sliders and the color hexagon return immediately.
+   - `OK` / `MENU` / `ERASE`: Close modal menu and trigger native `Screen 0x0113` redraw (`widget_invalidate_all`, `ci_update_radar_polygon` `0x1023D4F8`, `ci_request_still_preview` `0x10237818`, and `ui_screen_request_redraw`) so Pentax sliders, the 6-axis color hexagon, and OVF last-photo preview update immediately.
    - **Half-press shutter (`SWS`) / `LV` / `DISP` / Optical/Digital Preview (`PRV`)**: Immediately closes the modal menu and forwards the action cleanly without wiping the next screen.

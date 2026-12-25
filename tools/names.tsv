@@ -802,3 +802,12 @@
 1077c5ea	body_rx_hdr_len_tbl
 1077eb74	body_rx_handler_tbl
 1077f6dc	body_flag_bitfield_tbl
+104886d6	uset_write_ci_field
+1048872a	uset_read_ci_field
+102378d0	ci_load_active_sliders
+10230ea0	ci_cache_subwidget_sliders
+1023e806	ci_cache_default_sliders
+10237d98	ci_refresh_slider_widgets
+10237e46	ci_refresh_radar_chart
+10237818	ci_request_still_preview
+1023d4f8	ci_update_radar_polygon

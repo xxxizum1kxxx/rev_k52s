@@ -37,6 +37,24 @@ def test_all_film_profiles_preserve_white_point() -> None:
     for prof in ici.FILM_PROFILES:
         r_style = tuple(prof["r_style"])
         assert ici.row_sums(r_style) == (8192, 8192, 8192), prof["name"]
+        ds = prof["default_sliders"]
+        assert set(ds) == {
+            "sat", "hue", "contrast", "sharp", "key",
+            "sharp_mode", "hi_sh_en", "hi_cont", "sh_cont",
+        }, prof["name"]
+        if prof["id"] >= 8:
+            assert ds == {
+                "sat": 0, "hue": 0, "contrast": 0, "sharp": 0, "key": 0,
+                "sharp_mode": 0, "hi_sh_en": 0, "hi_cont": 0, "sh_cont": 0,
+            }, f"{prof['name']} must stay neutral"
+    by_id = {p["id"]: p["default_sliders"] for p in ici.FILM_PROFILES}
+    assert by_id[1] == {"sat": 0, "hue": 0, "contrast": 2, "sharp": -1, "key": 0, "sharp_mode": 0, "hi_sh_en": 1, "hi_cont": 0, "sh_cont": -2}
+    assert by_id[2] == {"sat": 0, "hue": 0, "contrast": 4, "sharp": 1, "key": 0, "sharp_mode": 0, "hi_sh_en": 1, "hi_cont": 3, "sh_cont": -3}
+    assert by_id[3] == {"sat": 0, "hue": 0, "contrast": 1, "sharp": 0, "key": -1, "sharp_mode": 0, "hi_sh_en": 1, "hi_cont": 0, "sh_cont": -1}
+    assert by_id[4] == {"sat": 0, "hue": 0, "contrast": 4, "sharp": 1, "key": 3, "sharp_mode": 0, "hi_sh_en": 1, "hi_cont": -4, "sh_cont": 4}
+    assert by_id[5]["contrast"] == 2 and by_id[5]["hi_sh_en"] == 0
+    assert by_id[6]["contrast"] == -4 and by_id[6]["hi_sh_en"] == 0
+    assert by_id[7]["sharp"] == -3 and by_id[7]["hi_sh_en"] == 0
 
 
 def test_synthetic_summary_profiles_fit_and_preview(tmp_path: pathlib.Path) -> None:
@@ -51,6 +69,7 @@ def test_synthetic_summary_profiles_fit_and_preview(tmp_path: pathlib.Path) -> N
     for p in profs["profiles"]:
         assert p["row_sums"] == [8192, 8192, 8192]
         assert len(p["abs_021b_q13"]) == 9
+        assert "default_sliders" in p
 
     fits = ici.build_fit_sliders(fw)
     assert len(fits["fits"]) == 11
@@ -109,7 +128,7 @@ def test_fremu_filmsim_demo_integration(tmp_path: pathlib.Path) -> None:
     assert "kyushuDiff=0 pdcuDiff=1" in proc.stdout
     assert "inval=1 redraw=1 relOk=(0,0)" in proc.stdout
     assert "badgePx=8486/8486 lcd640Ok=1 otherSlotPx=0 lvMoviePx=8486" in proc.stdout
-    assert "infoBadPx=0 pbEraseR=1 reenterPx=8486 reexitBad=0 ccmAfterExit=0x6A017840" in proc.stdout
+    assert "infoBadPx=0 pbEraseR=1 reenterPx=8486 reexitBad=0 sliderSyncOk=1 ccmAfterExit=0x6A017840" in proc.stdout
     imgs = [
         tmp_path / "filmsim_page1_kyushu.png",
         tmp_path / "filmsim_page2_satobi.png",

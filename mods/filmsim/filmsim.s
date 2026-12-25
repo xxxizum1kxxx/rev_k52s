@@ -41,7 +41,8 @@
 //   +0x70 in_ci_screen (0x43495343 "CISC" while inside Screen 0x0113)
 //   +0x74 ci_this      (Screen 0x0113 CustomImageScreen instance pointer)
 //   +0x78 swallow_grace (previous-tick swallow_mask so same-tick key_is_falling is swallowed)
-//   +0x80 line_buf     (64 bytes scratch buffer for firmware sprintf)
+//   +0x7C applied_sig  ((bank << 8) | active_id last written to UserSettings slot 5)
+//   +0x80 line_buf     (64 bytes scratch buffer for firmware sprintf, <=26 B used)
 
 .org 0x107CD800
 
@@ -62,7 +63,19 @@ orig_key_is_pressed:
 filmsim_ci_enter_hook:
     ST RP, @-R15
     ST R8, @-R15
+    ST R5, @-R15
     MOV R4, R8
+    LDI:32 #0x6A017800, R1
+    LD @R1, R0
+    LDI:32 #0x464C4D31, R12
+    CMP R12, R0
+    BNE cie_call_show
+    MOV R8, R4
+    LDI:32 #filmsim_apply_profile_sliders, R12
+    CALL @R12
+cie_call_show:
+    LD @R15+, R5
+    MOV R8, R4
     LDI:32 #ci_screen_on_show, R12
     CALL @R12                   // 0x1023382A(ci_this, ctx) -> sets +0x49=1, +0xD8=slot, queues #0x02
     LDI:32 #0x6A017800, R1
@@ -334,6 +347,9 @@ filmsim_poll_check:
     ST R0, @(R13,R9)            // swallow_mask = 0
     LDI:8 #0x78, R13
     ST R0, @(R13,R9)            // swallow_grace = 0
+    LDI:32 #0xFFFFFFFF, R0
+    LDI:8 #0x7C, R13
+    ST R0, @(R13,R9)            // applied_sig = 0xFFFFFFFF (force initial sync)
 
     LDI:32 #filmsim_refresh_live_osd, R12
     CALL @R12
@@ -938,8 +954,7 @@ pi_chk_close:
     ST R0, @(R13,R9)            // swallow_mask = curr & 0xC1
     LDI:8 #0x78, R13
     ST R0, @(R13,R9)            // swallow_grace = curr & 0xC1
-    LDI:32 #filmsim_close_and_redraw_ci, R12
-    CALL @R12
+    CALL filmsim_close_and_redraw_ci
     LDI:32 #pi_exit, R12
     JMP @R12
 
@@ -954,7 +969,7 @@ pi_chk_info:
     LDI:8 #0x01, R1
     EOR R1, R0
     ST R0, @(R13,R9)
-    LDI:32 #pi_redraw_exit, R12
+    LDI:32 #pi_preview_and_redraw, R12
     JMP @R12
 
 pi_chk_green:
@@ -972,7 +987,7 @@ pi_chk_green:
     LDI:8 #0x00, R0
     LDI:8 #0x08, R13
     ST R0, @(R13,R9)
-    LDI:32 #pi_redraw_exit, R12
+    LDI:32 #pi_apply_and_redraw, R12
     JMP @R12
 pi_ab_restore:
     LDI:8 #0x0C, R13
@@ -1050,7 +1065,7 @@ pi_set_page:
     LSL #2, R0
     LDI:8 #0x08, R13
     ST R0, @(R13,R9)
-    BRA pi_redraw_exit
+    BRA pi_apply_and_redraw
 
 pi_store_id:
     LDI:8 #0x08, R13
@@ -1066,6 +1081,14 @@ pi_sync_pos:
     AND R2, R1
     LDI:8 #0x14, R13
     ST R1, @(R13,R9)
+
+pi_apply_and_redraw:
+    LDI:8 #0x74, R13
+    LD @(R13,R9), R4
+    CALL filmsim_apply_profile_sliders
+
+pi_preview_and_redraw:
+    CALL filmsim_request_ci_preview
 
 pi_redraw_exit:
     LDI:32 #filmsim_refresh_live_osd, R12
@@ -1097,6 +1120,121 @@ pi_bit_ret:
     LD @R15+, RP
     RET
 
+// Helper: request OVF last-photo preview re-development (0x10237818; NO-OP in LV/Movie/headless)
+filmsim_request_ci_preview:
+    ST RP, @-R15
+    LDI:32 #0x6A017800, R1
+    LDI:8 #0x74, R13
+    LD @(R13,R1), R4            // ci_this
+    CMP #0x0, R4
+    BEQ rcp_done
+    LDI:8 #0x64, R13
+    LD @(R13,R4), R0            // UiHost *(ci_this + 0x64)
+    CMP #0x0, R0
+    BEQ rcp_done
+    LDI:32 #ci_request_still_preview, R12
+    CALL @R12                   // 0x10237818(ci_this) -> posts 0x01120052 (cmd=0x1C)
+rcp_done:
+    LD @R15+, RP
+    RET
+
+// Helper: sync ModeParam[5] (0xC005D464) & shared UserSettings slot 5 (uset+0x14 AND *(uset+0x0C)).
+// Uniform across all 12 slots: 00 NATIVE restores stock Muted defaults (Key+4/Cont-3/Sharp-2),
+// 01..07 apply Pentax defaults, 08..11 apply neutral middle. Only writes when (bank, active_id)
+// changes so manual slider tweaks stay preserved across Screen 0x0113 exit/re-entry.
+filmsim_apply_profile_sliders:
+    ST RP, @-R15
+    STM1 (R8,R9,R10,R11)
+    ADDSP #-0x008               // @R15=bank, +0x04=active_id
+    MOV R4, R8                  // R8 = ci_this
+    LDI:32 #0x6A017800, R9      // R9 = STATE_BASE
+    LDI:8 #0x08, R13
+    LD @(R13,R9), R0            // active_id (0..11)
+    CMP #0x0C, R0
+    BNC aps_done
+    ST R0, @(R15,0x04)
+    MOV R0, R4
+    CALL entry_name_ptr
+    LDI:8 #0x27, R13
+    ADDN R13, R4
+    MOV R4, R10                 // R10 = film_table + active_id*48 + 0x27
+
+    // Always update ModeParam[5] (0xC005D464) factory defaults for ticks & GREEN reset
+    LDI:32 #0xC005D464, R2
+    LDI:32 #mp_slot5_offs, R3
+    LDI:8 #0x00, R11
+aps_mp_lp:
+    MOV R11, R13
+    LDUB @(R13,R10), R0
+    LDUB @(R13,R3), R1
+    MOV R1, R13
+    STB R0, @(R13,R2)
+    ADDN #1, R11
+    CMP #0x09, R11
+    BNE aps_mp_lp
+
+    // Sync UserSettings slot 5 only when (bank, active_id) changes
+    CMP #0x0, R8
+    BEQ aps_done
+    LDI:8 #0x54, R13
+    LD @(R13,R8), R1            // mgr = *(ci_this + 0x54)
+    CMP #0x0, R1
+    BEQ aps_done
+    LDI:8 #0x10, R13
+    LD @(R13,R1), R8            // uset = *(mgr + 0x10)
+    CMP #0x0, R8
+    BEQ aps_done
+
+    LDI:20 #0x019A8, R13
+    LDUB @(R13,R8), R0          // bank = *(u8*)(uset + 0x19A8)
+    ST R0, @R15                 // bank stack arg @R15 for uset_write_ci_field
+    LSL #8, R0
+    LD @(R15,0x04), R1          // active_id
+    OR R1, R0                   // new_sig = (bank << 8) | active_id
+    LDI:8 #0x7C, R13
+    LD @(R13,R9), R12           // old_sig
+    CMP R12, R0
+    BEQ aps_done
+    ST R0, @(R13,R9)            // applied_sig = new_sig
+
+    LDI:8 #0x00, R11
+aps_us_lp:
+    // Write local snapshot (uset + 0x14)
+    MOV R8, R4
+    LDI:8 #0x14, R13
+    ADDN R13, R4
+    LDI:8 #0x05, R5
+    MOV R11, R6
+    ADDN #1, R6
+    MOV R11, R13
+    LDUB @(R13,R10), R7
+    LDI:32 #uset_write_ci_field, R12
+    CALL @R12
+
+    // Write shared master SDRAM UserSettingsData (*(uset + 0x0C)) so 0x1048D0DC
+    // preserves preset sliders across Screen 0x0113 exit/re-entry, still capture & OVF preview
+    LDI:8 #0x0C, R13
+    LD @(R13,R8), R4
+    CMP #0x0, R4
+    BEQ aps_us_next
+    LDI:8 #0x05, R5
+    MOV R11, R6
+    ADDN #1, R6
+    MOV R11, R13
+    LDUB @(R13,R10), R7
+    LDI:32 #uset_write_ci_field, R12
+    CALL @R12
+aps_us_next:
+    ADDN #1, R11
+    CMP #0x09, R11
+    BNE aps_us_lp
+
+aps_done:
+    ADDSP #0x008
+    LDM1 (R8,R9,R10,R11)
+    LD @R15+, RP
+    RET
+
 // Helper: trigger stock full-screen redraw of Screen 0x0113 when closing modal menu
 filmsim_close_and_redraw_ci:
     ST RP, @-R15
@@ -1110,8 +1248,45 @@ filmsim_close_and_redraw_ci:
     LD @(R13,R8), R4            // R4 = root widget *(ci_this + 0x54)
     CMP #0x0, R4
     BEQ crc_fallback
+    LDI:8 #0x10, R13
+    LD @(R13,R4), R0            // uset = *(mgr + 0x10)
+    CMP #0x0, R0
+    BEQ crc_chk_subw
+    MOV R8, R4
+    CALL filmsim_apply_profile_sliders
+    MOV R8, R4
+    LDI:32 #ci_load_active_sliders, R12
+    CALL @R12                   // 0x102378D0(ci_this)
+    MOV R8, R4
+    LDI:32 #ci_cache_default_sliders, R12
+    CALL @R12                   // 0x1023E806(ci_this)
+crc_chk_subw:
+    LDI:8 #0x88, R13
+    LD @(R13,R8), R4            // preview sub-widget *(ci_this + 0x88)
+    CMP #0x0, R4
+    BEQ crc_chk_ui
+    LDI:32 #ci_cache_subwidget_sliders, R12
+    CALL @R12                   // 0x10230EA0(subwidget)
+crc_chk_ui:
+    LDI:8 #0x30, R13
+    LD @(R13,R8), R0            // UiContainer *(ci_this + 0x30)
+    CMP #0x0, R0
+    BEQ crc_inval
+    MOV R8, R4
+    LDI:32 #ci_refresh_slider_widgets, R12
+    CALL @R12                   // 0x10237D98(ci_this)
+    MOV R8, R4
+    LDI:32 #ci_refresh_radar_chart, R12
+    CALL @R12                   // 0x10237E46(ci_this)
+    MOV R8, R4
+    LDI:32 #ci_update_radar_polygon, R12
+    CALL @R12                   // 0x1023D4F8(ci_this)
+crc_inval:
+    LDI:8 #0x54, R13
+    LD @(R13,R8), R4
     LDI:32 #widget_invalidate_all, R12
     CALL @R12                   // 0x104FB81E(root)
+    CALL filmsim_request_ci_preview
     MOV R8, R4
     LDI:8 #0x01, R5
     LDI:32 #ui_screen_request_redraw, R12
@@ -1475,75 +1650,81 @@ badge_names:
     .word bn_6, bn_7, bn_8, bn_9, bn_10, bn_11
 
 .align 4
+mp_slot5_offs:
+    .byte 1, 2, 5, 3, 4, 10, 11, 6, 7
+
+.align 4
 film_table:
-    // 00: NATIVE
+    // +0x26..+0x2F: mode_id, f1_sat, f2_hue, f3_cont, f4_sharp, f5_key, f6_smode, f7_hs_en, f8_hi, f9_sh
+    // Raw slider values: 0=-4 .. 4=0 .. 8=+4; f6_smode=0 Normal; f7_hs_en=0 Off / 1 On.
+    // 00: NATIVE (stock Muted defaults)
     .asciz "NATIVE"
     .byte 0,0,0,0,0,0,0,0,0,0,0,0,0
     .half 8192, 0, 0, 0, 8192, 0, 0, 0, 8192
-    .half 0, 0, 0, 0, 0
+    .byte 0, 4, 4, 1, 2, 8, 0, 0, 4, 4
 
-    // 01: HARUBENI (mode 29)
+    // 01: HARUBENI (KF 0x021A mode 29)
     .asciz "HARUBENI"
     .byte 0,0,0,0,0,0,0,0,0,0,0
     .half 8969, 1010, -1787, -735, 10060, -1133, -1238, 2711, 6719
-    .half 29, 0, 0, 0, 0
+    .byte 29, 4, 4, 6, 3, 4, 0, 1, 4, 2
 
-    // 02: KATEN (mode 30)
+    // 02: KATEN (KF 0x021A mode 30)
     .asciz "KATEN"
     .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0
     .half 9436, -894, -350, 154, 9509, -1471, 442, -821, 8571
-    .half 30, 0, 0, 0, 0
+    .byte 30, 4, 4, 8, 5, 4, 0, 1, 7, 1
 
-    // 03: KYUSHU (mode 31)
+    // 03: KYUSHU (KF 0x021A mode 31)
     .asciz "KYUSHU"
     .byte 0,0,0,0,0,0,0,0,0,0,0,0,0
     .half 8939, -1642, 895, 1247, 5915, 1030, 57, 2165, 5970
-    .half 31, 0, 0, 0, 0
+    .byte 31, 4, 4, 5, 4, 3, 0, 1, 4, 3
 
-    // 04: FUYUNO (mode 32)
+    // 04: FUYUNO (KF 0x021A mode 32)
     .asciz "FUYUNO"
     .byte 0,0,0,0,0,0,0,0,0,0,0,0,0
     .half 5924, 2000, 268, 325, 7046, 821, 401, 2237, 5554
-    .half 32, 0, 0, 0, 0
+    .byte 32, 4, 4, 8, 5, 7, 0, 1, 0, 8
 
-    // 05: SATOBI (mode 28)
+    // 05: SATOBI (Pentax mode 28)
     .asciz "SATOBI"
     .byte 0,0,0,0,0,0,0,0,0,0,0,0,0
     .half 7198, 1159, -165, 1119, 6130, 943, 810, 1588, 5794
-    .half 28, 1, 0, 0, 0
+    .byte 28, 4, 4, 6, 4, 4, 0, 0, 4, 4
 
-    // 06: FLAT (mode 27)
+    // 06: FLAT (Pentax mode 27)
     .asciz "FLAT"
     .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
     .half 8224, 67, -99, 620, 7664, -92, 268, 194, 7730
-    .half 27, 1, 0, 0, 0
+    .byte 27, 4, 4, 0, 4, 4, 0, 0, 4, 4
 
-    // 07: GOLD (mode 33)
+    // 07: GOLD (Pentax mode 33)
     .asciz "GOLD"
     .byte 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
     .half 7736, 385, 71, -118, 8011, 299, -186, 175, 8203
-    .half 33, 1, 0, 0, 0
+    .byte 33, 4, 4, 4, 1, 4, 0, 0, 4, 4
 
-    // 08: CLASSIC CHROME
+    // 08: CLASSIC CHROME (non-Pentax: neutral middle)
     .asciz "CLASSIC CHROME"
     .byte 0,0,0,0,0
     .half 7600, 900, -308, 420, 6950, 822, 320, 1750, 6122
-    .half 100, 2, 0, 0, 0
+    .byte 100, 4, 4, 4, 4, 4, 0, 0, 4, 4
 
-    // 09: VELVIA 50
+    // 09: VELVIA 50 (non-Pentax: neutral middle)
     .asciz "VELVIA 50"
     .byte 0,0,0,0,0,0,0,0,0,0
     .half 10650, -1420, -1038, -680, 10820, -1948, -900, -820, 9912
-    .half 101, 2, 0, 0, 0
+    .byte 101, 4, 4, 4, 4, 4, 0, 0, 4, 4
 
-    // 10: KODACHROME 64
+    // 10: KODACHROME 64 (non-Pentax: neutral middle)
     .asciz "KODACHROME 64"
     .byte 0,0,0,0,0,0
     .half 9350, -250, -908, 520, 8250, -578, 350, 1450, 6392
-    .half 102, 2, 0, 0, 0
+    .byte 102, 4, 4, 4, 4, 4, 0, 0, 4, 4
 
-    // 11: PORTRA 400
+    // 11: PORTRA 400 (non-Pentax: neutral middle)
     .asciz "PORTRA 400"
     .byte 0,0,0,0,0,0,0,0,0
     .half 8680, 320, -808, -120, 8620, -308, -180, 920, 7452
-    .half 103, 2, 0, 0, 0
+    .byte 103, 4, 4, 4, 4, 4, 0, 0, 4, 4

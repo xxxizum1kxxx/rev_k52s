@@ -55,7 +55,22 @@ public class K5FilmSimHarness {
     static final int CI_OBJ = 0xC0900200;
     static final int CI_ROOT_WIDGET = 0xC0900400;
     static final int CI_PREVIEW_OBJ = 0xC0900500;
+    static final int CI_UI_HOST = 0xC0900540;
+    static final int CI_UI_HOST_VTABLE = 0xC0900580;
     static final int STUB_COUNTERS = 0xC0900600;
+    static final int UI_HOST_POST_EVENT_STUB = 0x109FE000;
+    static final int USET_OBJ = 0xC0910000;
+    static final int USET_MASTER = 0xC0914000;
+    static final int MODEPARAM_SLOT5 = 0xC005D464;
+    static final int MODEPARAM_RECORDS_INIT = 0x104EC7EA;
+    static final int MODEPARAM_INST = 0x104EB782;
+    static final int USET_RESET_CI_DEFAULTS = 0x1048DABA;
+    static final int USET_RESET_TAIL_STUB = 0x1048DDC2;
+    static final int USET_SET_CI_FIELD = 0x1048D90E;
+    static final int USET_READ_CI_FIELD = 0x1048872A;
+    static final int SETTINGS_TX_END = 0x1048D0DC;
+    static final int CI_LOAD_ACTIVE_SLIDERS = 0x102378D0;
+    static final int CI_CACHE_DEFAULT_SLIDERS = 0x1023E806;
     static final int OSD_CTX = 0xC004CF2C;
     static final int STACK_TOP = 0xC0F80000;
     static final int RET_SENTINEL = 0x10ABFFF0;
@@ -270,6 +285,30 @@ public class K5FilmSimHarness {
         return nz;
     }
 
+    static int[] readSlot5Fields(FrEmulator emu, FrCPUState cpu, int usetBufAddr) throws Exception {
+        int[] out = new int[9];
+        for (int i = 0; i < 9; i++) {
+            out[i] = call(emu, cpu, USET_READ_CI_FIELD, usetBufAddr, 5, i + 1, 0);
+        }
+        return out;
+    }
+
+    static int[] readModeParamSlot5(DebuggableMemory mem) {
+        int[] offs = {1, 2, 5, 3, 4, 10, 11, 6, 7};
+        int[] out = new int[9];
+        for (int i = 0; i < 9; i++) {
+            out[i] = mem.loadUnsigned8(MODEPARAM_SLOT5 + offs[i]);
+        }
+        return out;
+    }
+
+    static void assertArrEq(String label, int[] got, int[] want) {
+        if (!java.util.Arrays.equals(got, want)) {
+            throw new AssertionError(label + ": got=" + java.util.Arrays.toString(got)
+                    + " want=" + java.util.Arrays.toString(want));
+        }
+    }
+
     static int countNotEqual(DebuggableMemory mem, int val) {
         int bad = 0;
         for (int i = 0; i < FB_SIZE; i++) {
@@ -400,11 +439,19 @@ public class K5FilmSimHarness {
         mem.store32(CI_OBJ + 0x00, CI_PRIMARY_VTABLE);
         mem.store8(CI_OBJ + 0x49, 0);
         mem.store32(CI_OBJ + 0x54, CI_ROOT_WIDGET);
+        mem.store32(CI_OBJ + 0x64, CI_UI_HOST);
         mem.store8(CI_OBJ + 0x8C, 0);
         mem.store32(CI_OBJ + 0x9C, CI_PREVIEW_OBJ);
         mem.store8(CI_OBJ + 0xD6, 0);
         mem.store16(CI_OBJ + 0xD8, 5); // FILM (Muted) slot
         mem.store32(CI_PREVIEW_OBJ + 0x14, 0);
+        mem.store32(CI_UI_HOST + 0x00, CI_UI_HOST_VTABLE);
+        mem.store32(CI_UI_HOST_VTABLE + 0x28, 0);
+        mem.store32(CI_UI_HOST_VTABLE + 0x2C, UI_HOST_POST_EVENT_STUB);
+        // Counter stub for UiHost->vtable[+0x28](host, evt_id=R5, evt_ptr=R6):
+        //   STUB_COUNTERS+0x14 = call count, +0x18 = R5 (0x01120052), +0x1C = (evt[0]<<16)|evt[8] (0x001C0001)
+        writeBytes(mem, UI_HOST_POST_EVENT_STUB,
+                "9f81c0900600c14d0010a0101010c18d10150460b500c08d00629220c1cd1010c0049720");
 
         if (prepatched) {
             if (mem.load32(OSD_COMMIT_PTR_SITE) != osdCommitHook
@@ -431,18 +478,24 @@ public class K5FilmSimHarness {
         }
 
         // Stub out external RTOS/UI-manager calls in emulator RAM
-        for (int stubAddr : new int[]{CPP_ATEXIT, OSD_COMMIT_STUB_A, OSD_COMMIT_STUB_B}) {
+        for (int stubAddr : new int[]{CPP_ATEXIT, OSD_COMMIT_STUB_A, OSD_COMMIT_STUB_B, USET_RESET_TAIL_STUB}) {
             mem.store8(stubAddr, 0x97);
             mem.store8(stubAddr + 1, 0x20);
         }
+        // Wire UserSettings per-client snapshot (USET_OBJ+0x14) & shared master SDRAM buffer (*(USET_OBJ+0x0C))
+        mem.store32(CI_ROOT_WIDGET + 0x10, USET_OBJ);
+        mem.store32(USET_OBJ + 0x0C, USET_MASTER);
+        mem.store8(USET_OBJ + 0x19A8, 0); // USER bank 0
+        mem.store16(USET_OBJ + 0x14 + 0x1B8 + 0x30, 5); // active slot = 5 (Film/Muted)
+        mem.store16(USET_MASTER + 0x1B8 + 0x30, 5);
         // Realistic onShow (sets +0x49=1, +0x8C=1) and onHide (sets +0x49=0) stubs
         writeBytes(mem, CI_SCREEN_ON_SHOW, "c010c49d1240c8cd12409720");
         writeBytes(mem, CI_SCREEN_ON_HIDE, "c000c49d12409720");
         // Counter stubs: widget_invalidate_all (0xC0900600, R4->+0x08),
-        // ui_screen_request_redraw (0xC0900604, R4->+0x08, R5->+0x0C)
+        // ui_screen_request_redraw (0xC0900604, R4->+0x0C, R5->+0x10)
         writeBytes(mem, WIDGET_INVALIDATE_ALL, "9f81c09006000410a0101410c08d10149720");
         writeBytes(mem, UI_SCREEN_REQUEST_REDRAW, "9f81c09006040410a0101410c08d1014c0cd10159720");
-        for (int i = 0; i < 0x20; i += 4) mem.store32(STUB_COUNTERS + i, 0);
+        for (int i = 0; i < 0x24; i += 4) mem.store32(STUB_COUNTERS + i, 0);
 
         // Load FilmSim blob (if not already pre-patched) & dirty cold-boot SRAM (0xA5A5A5A5)
         if (!prepatched) {
@@ -463,8 +516,27 @@ public class K5FilmSimHarness {
         emu.setOutputOptions(OutputOption.defaultFormatOptions);
         emu.setContext(mem, cpu, ic);
 
-        // 1) Stock CCM init (works identically when ccm_hook is active with dirty cold-boot SRAM!)
+        // 1) Stock CCM init + real ModeParam & UserSettings factory-default init
         call(emu, cpu, CCM_INIT, 0, 0, 0, 0);
+        call(emu, cpu, MODEPARAM_RECORDS_INIT, 0, 0, 0, 0);
+        call(emu, cpu, MODEPARAM_INST, 0, 0, 0, 0);
+        call(emu, cpu, USET_RESET_CI_DEFAULTS, USET_OBJ, 0, 0, 0);
+        final int[] STOCK_MUTED = {4, 4, 1, 2, 8, 0, 0, 4, 4};
+        final int[] SLIDERS_HARUBENI = {4, 4, 6, 3, 4, 0, 1, 4, 2};
+        final int[] SLIDERS_KYUSHU = {4, 4, 5, 4, 3, 0, 1, 4, 3};
+        final int[] SLIDERS_SATOBI = {4, 4, 6, 4, 4, 0, 0, 4, 4};
+        final int[] SLIDERS_NEUTRAL = {4, 4, 4, 4, 4, 0, 0, 4, 4};
+        assertArrEq("cold-boot ModeParam[5]", readModeParamSlot5(mem), STOCK_MUTED);
+        assertArrEq("cold-boot live slot5", readSlot5Fields(emu, cpu, USET_OBJ + 0x14), STOCK_MUTED);
+        assertArrEq("cold-boot master slot5", readSlot5Fields(emu, cpu, USET_MASTER), STOCK_MUTED);
+        // Simulate real-hardware cold boot after powering off on a neutral-middle film (08..11):
+        // NVRAM slot 5 starts at neutral middle {4,4,4,4,4,0,0,4,4} instead of stock Muted!
+        for (int f = 1; f <= 9; f++) {
+            mem.store32(STACK_TOP, 0xFF);
+            call(emu, cpu, USET_SET_CI_FIELD, USET_OBJ, 5, f, SLIDERS_NEUTRAL[f - 1]);
+        }
+        assertArrEq("polluted-NVRAM cold-boot live", readSlot5Fields(emu, cpu, USET_OBJ + 0x14), SLIDERS_NEUTRAL);
+        assertArrEq("polluted-NVRAM cold-boot master", readSlot5Fields(emu, cpu, USET_MASTER), SLIDERS_NEUTRAL);
         if (call(emu, cpu, GET_CCM_DESC, 0, 1, 0, 0) != 0xC006CACC
                 || call(emu, cpu, GET_CCM_DESC, 0, 5, 0, 0) != 0xC006CBD4) {
             throw new AssertionError("Unexpected stock CCM descriptors");
@@ -560,9 +632,24 @@ public class K5FilmSimHarness {
 
         // T3: modalR above already stepped 4WD once (0 -> 1); two more taps reach KYUSHU (3)
         if (mem.load32(STATE_BASE + 0x08) != 1) throw new AssertionError("T3: Expected HARUBENI (1) after modal 4WD");
+        assertArrEq("HARUBENI ModeParam[5]", readModeParamSlot5(mem), SLIDERS_HARUBENI);
+        assertArrEq("HARUBENI live slot5", readSlot5Fields(emu, cpu, USET_OBJ + 0x14), SLIDERS_HARUBENI);
+        assertArrEq("HARUBENI shared master slot5", readSlot5Fields(emu, cpu, USET_MASTER), SLIDERS_HARUBENI);
+        if (mem.load32(STUB_COUNTERS + 0x14) != 1
+                || mem.load32(STUB_COUNTERS + 0x18) != 0x01120052
+                || mem.load32(STUB_COUNTERS + 0x1C) != 0x001C0001) {
+            throw new AssertionError(String.format(
+                    "T3: OVF still-preview event missing on modal 4WD: cnt=%d id=0x%08X cmd=0x%08X",
+                    mem.load32(STUB_COUNTERS + 0x14),
+                    mem.load32(STUB_COUNTERS + 0x18),
+                    mem.load32(STUB_COUNTERS + 0x1C)));
+        }
         tapKeyNative(emu, cpu, mem, KEY_4WD);
         tapKeyNative(emu, cpu, mem, KEY_4WD);
         if (mem.load32(STATE_BASE + 0x08) != 3) throw new AssertionError("T3: Expected KYUSHU (3)");
+        assertArrEq("KYUSHU ModeParam[5]", readModeParamSlot5(mem), SLIDERS_KYUSHU);
+        assertArrEq("KYUSHU live slot5", readSlot5Fields(emu, cpu, USET_OBJ + 0x14), SLIDERS_KYUSHU);
+        assertArrEq("KYUSHU shared master slot5", readSlot5Fields(emu, cpu, USET_MASTER), SLIDERS_KYUSHU);
         int brightDuringMuted = callCcmWithSentinels(emu, cpu, 1, "passthrough-Bright");
         int mutedDuringKyushu = callCcmWithSentinels(emu, cpu, 5, "override-Muted-KYUSHU");
         if (brightDuringMuted != 0xC006CACC || mutedDuringKyushu != VIRT_DESC) {
@@ -588,17 +675,31 @@ public class K5FilmSimHarness {
         tapKeyNative(emu, cpu, mem, KEY_4WR);
         tapKeyNative(emu, cpu, mem, KEY_4WD);
         if (mem.load32(STATE_BASE + 0x08) != 5) throw new AssertionError("T3: Expected SATOBI (5)");
+        assertArrEq("SATOBI ModeParam[5]", readModeParamSlot5(mem), SLIDERS_SATOBI);
+        assertArrEq("SATOBI live slot5", readSlot5Fields(emu, cpu, USET_OBJ + 0x14), SLIDERS_SATOBI);
+        assertArrEq("SATOBI shared master slot5", readSlot5Fields(emu, cpu, USET_MASTER), SLIDERS_SATOBI);
         callCcmWithSentinels(emu, cpu, 5, "override-Muted-SATOBI");
         short[] satobiR = readMat9(mem, mem.load32(VIRT_DESC + 0x04));
         captureLiveFbPng(mem, satobiR, outDir.resolve("filmsim_page2_satobi.png"));
 
         tapKeyNative(emu, cpu, mem, KEY_4WR);
         if (mem.load32(STATE_BASE + 0x08) != 8) throw new AssertionError("T3: Expected CLASSIC CHROME (8)");
+        assertArrEq("C-CHROME ModeParam[5]", readModeParamSlot5(mem), SLIDERS_NEUTRAL);
+        assertArrEq("C-CHROME live slot5", readSlot5Fields(emu, cpu, USET_OBJ + 0x14), SLIDERS_NEUTRAL);
+        assertArrEq("C-CHROME shared master slot5", readSlot5Fields(emu, cpu, USET_MASTER), SLIDERS_NEUTRAL);
+        // Verify INFO mount-mode toggle (MUTED -> GLOBAL -> MUTED) also requests OVF still-preview update!
+        int prevBeforeInfo = mem.load32(STUB_COUNTERS + 0x14);
+        tapKeyNative(emu, cpu, mem, KEY_INFO);
+        tapKeyNative(emu, cpu, mem, KEY_INFO);
+        if (mem.load32(STATE_BASE + 0x18) != 0 || mem.load32(STUB_COUNTERS + 0x14) != prevBeforeInfo + 2) {
+            throw new AssertionError("T3: INFO mount toggle did not trigger OVF still-preview update");
+        }
         callCcmWithSentinels(emu, cpu, 5, "override-Muted-CCHROME");
         short[] chromeR = readMat9(mem, mem.load32(VIRT_DESC + 0x04));
         captureLiveFbPng(mem, chromeR, outDir.resolve("filmsim_page3_chrome.png"));
 
-        // T4: Close menu via OK -> native redraw + same-tick falling-edge swallow + badge@(col=10, row=7)
+        // T4: Close menu via OK -> native redraw + OVF preview request + same-tick falling-edge swallow
+        int prevBeforeClose = mem.load32(STUB_COUNTERS + 0x14);
         pressKey(mem, KEY_OK, true);
         int closeOkR = call(emu, cpu, KEY_IS_RISING, KEYOBJ_ADDR, KEY_OK, 0, 0);
         int invalCount = mem.load32(STUB_COUNTERS + 0x00);
@@ -608,12 +709,25 @@ public class K5FilmSimHarness {
         int redrawR5 = mem.load32(STUB_COUNTERS + 0x10);
         if (closeOkR != 0 || mem.load32(STATE_BASE + 0x04) != 0 || mem.load32(STATE_BASE + 0x2C) != 0
                 || invalCount != 1 || invalR4 != CI_ROOT_WIDGET
-                || redrawCount != 1 || redrawR4 != CI_OBJ || redrawR5 != 1) {
+                || redrawCount != 1 || redrawR4 != CI_OBJ || redrawR5 != 1
+                || mem.load32(STUB_COUNTERS + 0x14) != prevBeforeClose + 1) {
             throw new AssertionError(String.format(
                     "T4: Close/redraw failed: okR=%d open=%d nc=%d inval=%d(0x%08X) redraw=%d(0x%08X,%d)",
                     closeOkR, mem.load32(STATE_BASE + 0x04), mem.load32(STATE_BASE + 0x2C),
                     invalCount, invalR4, redrawCount, redrawR4, redrawR5));
         }
+        // Verify Screen 0x0113 cached live sliders (+0xE2..+0xE8, +0xEE, +0xEF) & default ticks (+0x108 + 5*9)
+        int[] ciLive = {
+            mem.loadUnsigned8(CI_OBJ + 0xE2), mem.loadUnsigned8(CI_OBJ + 0xE3),
+            mem.loadUnsigned8(CI_OBJ + 0xE4), mem.loadUnsigned8(CI_OBJ + 0xE5),
+            mem.loadUnsigned8(CI_OBJ + 0xE6), mem.loadUnsigned8(CI_OBJ + 0xE7),
+            mem.loadUnsigned8(CI_OBJ + 0xE8), mem.loadUnsigned8(CI_OBJ + 0xEE),
+            mem.loadUnsigned8(CI_OBJ + 0xEF),
+        };
+        int[] ciDef = new int[9];
+        for (int i = 0; i < 9; i++) ciDef[i] = mem.loadUnsigned8(CI_OBJ + 0x108 + 5 * 9 + i);
+        assertArrEq("T4 CI live sliders (C-CHROME)", ciLive, new int[]{4, 4, 4, 4, 4, 4, 4, 0, 0});
+        assertArrEq("T4 CI default ticks (C-CHROME)", ciDef, new int[]{4, 4, 4, 4, 4, 4, 4, 0, 0});
 
         // Release OK: same-tick rising THEN falling MUST BOTH be swallowed via swallow_grace!
         clearKeys(mem);
@@ -692,10 +806,19 @@ public class K5FilmSimHarness {
             throw new AssertionError("T4: LiveView/Movie badge failed: px=" + lvMoviePx + " box=" + lvMovieBoxPx);
         }
 
-        // T5: Re-open menu inside LiveView + Movie mode, then abruptly exit Photo 2 via vtable 0x1070FF2C
+        // T5: Re-open menu inside LiveView + Movie mode, verify 0x10237818 is NO-OP in LV/Movie,
+        // then abruptly exit Photo 2 AND run real 0x1048D0DC(USET_OBJ) (reproducing real hardware exit!)
+        int prevInLv = mem.load32(STUB_COUNTERS + 0x14);
         tapKeyNative(emu, cpu, mem, KEY_ERASE);
         if (mem.load32(STATE_BASE + 0x04) != 1) throw new AssertionError("T5: Expected menu re-open in LV/Movie");
+        tapKeyNative(emu, cpu, mem, KEY_INFO);
+        tapKeyNative(emu, cpu, mem, KEY_INFO);
+        if (mem.load32(STUB_COUNTERS + 0x14) != prevInLv) {
+            throw new AssertionError("T5: OVF still-preview event fired while in LiveView/Movie!");
+        }
         call(emu, cpu, mem.load32(CI_EXIT_VTABLE_SITE), CI_OBJ, 0, 0, 0);
+        // Simulate real firmware screen transition: 0x1048D0DC copies *(USET_OBJ+0x0C) -> USET_OBJ+0x14!
+        call(emu, cpu, SETTINGS_TX_END, USET_OBJ, 0, 0, 0);
         if (mem.load32(STATE_BASE + 0x70) != 0 || mem.load32(STATE_BASE + 0x74) != 0
                 || mem.load32(STATE_BASE + 0x04) != 0 || mem.load32(STATE_BASE + 0x2C) != 0
                 || mem.load32(STATE_BASE + 0x38) != 0 || mem.load32(STATE_BASE + 0x78) != 0
@@ -727,11 +850,28 @@ public class K5FilmSimHarness {
         if (countNonZeroPixels(mem, 0, FB_H, 0, FB_W) != 0) {
             throw new AssertionError("T6: Preempted paint drew badge before onShow published CISC");
         }
+        mem.store32(CI_PREVIEW_OBJ + 0x14, 0);
+        mem.store8(CI_OBJ + 0xD6, 0);
         call(emu, cpu, mem.load32(CI_ENTER_VTABLE_SITE), CI_OBJ, 0, 0, 0);
+        call(emu, cpu, CI_LOAD_ACTIVE_SLIDERS, CI_OBJ, 0, 0, 0);
+        call(emu, cpu, CI_CACHE_DEFAULT_SLIDERS, CI_OBJ, 0, 0, 0);
         if (mem.load32(STATE_BASE + 0x70) != CISC_SENTINEL
                 || mem.loadUnsigned8(CI_OBJ + 0x49) != 1) {
             throw new AssertionError("T6: 2nd onShow failed to re-publish CISC / +0x49");
         }
+        // Regression check for Issue #1: after exit + 0x1048D0DC + re-entry, sliders MUST still be
+        // C-CHROME neutral defaults (NOT reverted to Muted {4,4,1,2,8,0,0,4,4})!
+        assertArrEq("T6 re-entry live slot5 after 0x1048D0DC",
+                readSlot5Fields(emu, cpu, USET_OBJ + 0x14), SLIDERS_NEUTRAL);
+        int[] ciLiveReenter = {
+            mem.loadUnsigned8(CI_OBJ + 0xE2), mem.loadUnsigned8(CI_OBJ + 0xE3),
+            mem.loadUnsigned8(CI_OBJ + 0xE4), mem.loadUnsigned8(CI_OBJ + 0xE5),
+            mem.loadUnsigned8(CI_OBJ + 0xE6), mem.loadUnsigned8(CI_OBJ + 0xE7),
+            mem.loadUnsigned8(CI_OBJ + 0xE8), mem.loadUnsigned8(CI_OBJ + 0xEE),
+            mem.loadUnsigned8(CI_OBJ + 0xEF),
+        };
+        assertArrEq("T6 re-entry CI_OBJ sliders (C-CHROME)", ciLiveReenter,
+                new int[]{4, 4, 4, 4, 4, 4, 4, 0, 0});
         // Assert badge is ALREADY stamped by filmsim_ci_enter_hook with NO extra OSD_DMA_COMMIT!
         int reenterPx = countNonZeroPixels(mem, 0, FB_H, 0, FB_W);
         int reenterBoxPx = countNonZeroPixels(mem, 352, 400, 244, 484);
@@ -746,16 +886,69 @@ public class K5FilmSimHarness {
             throw new AssertionError("T6: +0x49 m_isShown=0 belt-and-suspenders failed");
         }
         mem.store8(CI_OBJ + 0x49, 1);
-        // Summon menu on 2nd entry, pick VELVIA 50 (id=9), close via OK, then exit Photo 2
+        // Simulate user manual Sat=+2 (6) tweak via real 0x1048D90E, exit + 0x1048D0DC + re-enter
+        mem.store32(STACK_TOP, 0xFF);
+        call(emu, cpu, USET_SET_CI_FIELD, USET_OBJ, 5, 1, 6);
+        call(emu, cpu, mem.load32(CI_EXIT_VTABLE_SITE), CI_OBJ, 0, 0, 0);
+        call(emu, cpu, SETTINGS_TX_END, USET_OBJ, 0, 0, 0);
+        call(emu, cpu, mem.load32(CI_ENTER_VTABLE_SITE), CI_OBJ, 0, 0, 0);
+        call(emu, cpu, CI_LOAD_ACTIVE_SLIDERS, CI_OBJ, 0, 0, 0);
+        if (call(emu, cpu, USET_READ_CI_FIELD, USET_OBJ + 0x14, 5, 1, 0) != 6
+                || mem.loadUnsigned8(CI_OBJ + 0xE2) != 6) {
+            throw new AssertionError("T6: Manual slider tweak was clobbered on re-entry with same active_id");
+        }
         tapKeyNative(emu, cpu, mem, KEY_ERASE);
         if (mem.load32(STATE_BASE + 0x04) != 1) {
             throw new AssertionError("T6: Single ERASE failed to summon menu on 2nd entry");
         }
-        tapKeyNative(emu, cpu, mem, KEY_4WD);
-        if (mem.load32(STATE_BASE + 0x08) != 9) throw new AssertionError("T6: Expected VELVIA 50 (9)");
+        // Verify GREEN A/B to 00 NATIVE restores stock Muted defaults (Key+4/Cont-3/Sharp-2)
+        // even when NVRAM slot 5 booted polluted at neutral middle!
+        int prevBeforeAb = mem.load32(STUB_COUNTERS + 0x14);
+        tapKeyNative(emu, cpu, mem, KEY_GREEN); // C-CHROME (8) -> NATIVE (0)
+        if (mem.load32(STATE_BASE + 0x08) != 0) throw new AssertionError("T6: GREEN A/B failed to toggle to NATIVE");
+        assertArrEq("T6 NATIVE ModeParam[5] restored", readModeParamSlot5(mem), STOCK_MUTED);
+        assertArrEq("T6 NATIVE live slot5 restored", readSlot5Fields(emu, cpu, USET_OBJ + 0x14), STOCK_MUTED);
+        assertArrEq("T6 NATIVE master slot5 restored", readSlot5Fields(emu, cpu, USET_MASTER), STOCK_MUTED);
+        // Close on 00 NATIVE, exit + 0x1048D0DC + re-enter -> Muted defaults MUST persist!
         tapKeyNative(emu, cpu, mem, KEY_OK);
         call(emu, cpu, KEY_IS_RISING, KEYOBJ_ADDR, KEY_OK, 0, 0);
         call(emu, cpu, mem.load32(CI_EXIT_VTABLE_SITE), CI_OBJ, 0, 0, 0);
+        call(emu, cpu, SETTINGS_TX_END, USET_OBJ, 0, 0, 0);
+        call(emu, cpu, mem.load32(CI_ENTER_VTABLE_SITE), CI_OBJ, 0, 0, 0);
+        call(emu, cpu, CI_LOAD_ACTIVE_SLIDERS, CI_OBJ, 0, 0, 0);
+        assertArrEq("T6 NATIVE live after exit+0x1048D0DC+reenter",
+                readSlot5Fields(emu, cpu, USET_OBJ + 0x14), STOCK_MUTED);
+        // Manual tweak on 00 NATIVE (Sat=+1 -> 5) MUST survive exit + 0x1048D0DC + re-enter
+        mem.store32(STACK_TOP, 0xFF);
+        call(emu, cpu, USET_SET_CI_FIELD, USET_OBJ, 5, 1, 5);
+        call(emu, cpu, mem.load32(CI_EXIT_VTABLE_SITE), CI_OBJ, 0, 0, 0);
+        call(emu, cpu, SETTINGS_TX_END, USET_OBJ, 0, 0, 0);
+        call(emu, cpu, mem.load32(CI_ENTER_VTABLE_SITE), CI_OBJ, 0, 0, 0);
+        call(emu, cpu, CI_LOAD_ACTIVE_SLIDERS, CI_OBJ, 0, 0, 0);
+        if (call(emu, cpu, USET_READ_CI_FIELD, USET_OBJ + 0x14, 5, 1, 0) != 5
+                || mem.loadUnsigned8(CI_OBJ + 0xE2) != 5) {
+            throw new AssertionError("T6: Manual tweak on 00 NATIVE was clobbered on re-entry");
+        }
+        tapKeyNative(emu, cpu, mem, KEY_ERASE);
+        int prevBeforeRestore = mem.load32(STUB_COUNTERS + 0x14);
+        tapKeyNative(emu, cpu, mem, KEY_GREEN); // NATIVE (0) -> C-CHROME (8)
+        assertArrEq("T6 C-CHROME live restored after A/B", readSlot5Fields(emu, cpu, USET_OBJ + 0x14), SLIDERS_NEUTRAL);
+        assertArrEq("T6 C-CHROME master restored after A/B", readSlot5Fields(emu, cpu, USET_MASTER), SLIDERS_NEUTRAL);
+        if (mem.load32(STUB_COUNTERS + 0x14) != prevBeforeRestore + 1 || prevBeforeRestore <= prevBeforeAb) {
+            throw new AssertionError("T6: GREEN A/B did not trigger OVF still-preview updates");
+        }
+        tapKeyNative(emu, cpu, mem, KEY_4WD);
+        if (mem.load32(STATE_BASE + 0x08) != 9) throw new AssertionError("T6: Expected VELVIA 50 (9)");
+        assertArrEq("T6 VELVIA ModeParam[5]", readModeParamSlot5(mem), SLIDERS_NEUTRAL);
+        assertArrEq("T6 VELVIA live slot5", readSlot5Fields(emu, cpu, USET_OBJ + 0x14), SLIDERS_NEUTRAL);
+        assertArrEq("T6 VELVIA master slot5", readSlot5Fields(emu, cpu, USET_MASTER), SLIDERS_NEUTRAL);
+        int sliderSyncOk = 1;
+        tapKeyNative(emu, cpu, mem, KEY_OK);
+        call(emu, cpu, KEY_IS_RISING, KEYOBJ_ADDR, KEY_OK, 0, 0);
+        call(emu, cpu, mem.load32(CI_EXIT_VTABLE_SITE), CI_OBJ, 0, 0, 0);
+        call(emu, cpu, SETTINGS_TX_END, USET_OBJ, 0, 0, 0);
+        assertArrEq("T6 post-exit VELVIA after 0x1048D0DC",
+                readSlot5Fields(emu, cpu, USET_OBJ + 0x14), SLIDERS_NEUTRAL);
         fillFb(mem, 0x55);
         call(emu, cpu, OSD_DMA_COMMIT, DISP_OBJ, FB_ADDR, 0, 0);
         int reexitBad = countNotEqual(mem, 0x55);
@@ -767,11 +960,11 @@ public class K5FilmSimHarness {
                 "FilmSim 720x480 patch=%dB@0x%08X state@0x%08X infoCold=%d greenReset=%d openEraseR=%d "
                         + "openPx=%d modal=(%d,%d,%d,%d) kyushuDiff=%d pdcuDiff=%d "
                         + "inval=%d redraw=%d relOk=(%d,%d) badgePx=%d/%d lcd640Ok=%d otherSlotPx=%d lvMoviePx=%d "
-                        + "infoBadPx=%d pbEraseR=%d reenterPx=%d reexitBad=%d ccmAfterExit=0x%08X%n",
+                        + "infoBadPx=%d pbEraseR=%d reenterPx=%d reexitBad=%d sliderSyncOk=%d ccmAfterExit=0x%08X%n",
                 patch.length, org, STATE_BASE, infoEraseR, greenR, openEraseR,
                 openPixels, modalP, modalR, modalF, modalRp, kyushuDiff, pdcuDiff,
                 invalCount, redrawCount, relOkR, relOkF, boxBadgePx, allBadgePx, lcd640Ok, otherSlotPx, lvMoviePx,
-                infoBadPx, pbEraseR, reenterPx, reexitBad, ccmAfterExit);
+                infoBadPx, pbEraseR, reenterPx, reexitBad, sliderSyncOk, ccmAfterExit);
         System.out.println("PASS: Full native call-chain FilmSim (8 hooks, 720x480, Photo 2 scoped, T0-T6).");
     }
 }
