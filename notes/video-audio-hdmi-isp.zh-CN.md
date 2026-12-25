@@ -71,7 +71,7 @@ PASS: FR80 Video Assist HUD rendered cropmarks, zebra, peaking, VU bars, and tex
 
 - **外置音频编解码芯片已破译（`0x106A7E32`，虚表 `0x107C4CE0`）**：58 个影子寄存器（`0x00..0x39`），16 位串行帧 `(reg << 9) | (val & 0x1FF)`（`0x106AA9F8`），与 **Wolfson `WM8978` 系列**逐位吻合：
   - **AGC/ALC（`R0x20`）**：`b[8:7]` = `ALCSEL`（`0x038` = **关闭 / 手动**、`0x138` = 仅左声道、`0x1B8` = L+R）。
-  - **手动麦克风 PGA（`R0x2D`/`R0x2E`）**：`-12..+35.25 dB`（`0.75 dB/LSB`；原厂录影 `0x198` = `+6 dB`，测试 `0x1B3` = `+26.25 dB`）。`R0x2F`/`R0x30` 控制固定 `+20 dB` 增益（`0x100` 开 / `0x000` 关）。
+  - **手动麦克风 PGA（`R0x2D`/`R0x2E`）**：`-12..+35.25 dB`（`0.75 dB/LSB`；原厂录影 `0x198` = `+6 dB`，测试 `0x1B3` = `+26.25 dB`）。**实机验证 Boost 混音通路要求（`R0x2F`/`R0x30`）**：全手动档必须与原厂初始化（`0x106A9CA6`）一致保持 `PGABOOSTL/R = 0x100` 常通；若写 `0x000` 会物理断开麦克风 PGA 到 ADC Boost Mixer 的通路（实测跌至 `-91.2..-60.9 dBFS`）。保持 `R0x20 = 0x038`（ALC OFF）+ `R0x2F/30 = 0x100` + 手动 `R0x2D/2E`（`0x190..0x1B8`）实拍 32 kHz PCM 测得 **`-17.99 dBFS RMS`（峰值 `-3.11 dBFS`）** 与 **`-28.32 dBFS RMS`（底噪 `-51.84 dBFS`）**，`0.0 ms` 音画零漂移且无 AGC 呼吸感。
   - **HPF / 防风切低切（`R0x0E`）**：原厂录影 RMW `|= 0x1D0`（`HPFEN=1, HPFAPP=1, HPFCUT=101`）。
   - **编解码器原生支持 48 kHz（`0x106A812A`，跳转表 `0x107C4DC0`）**：`idx 0 = 48 kHz (R0x07=0x001)`、`idx 1 = 32 kHz (0x003，原厂默认)`。芯片工作在从机模式（`R0x06=0x000`），启用完整 48 kHz 录影音轨仍需同步匹配 SoC I2S MCLK/BCLK（`12.288 MHz`）。
 - **Clean HDMI 极性勘误（FrEmulator 实测验证）**：`lcd_dma_enable_osd`（`0x1069CA0E` → `0x400400C0`）与 `hdmi_alpha_enable`（`0x1069F1D4` → `0x400408C0`）均为**低有效（active-low）**（`R5=1` 写 **`0x0000` = 开启**；`R5=0` 写 **`0x8000` = 关闭 / Clean HDMI**）。4 处精确调用点：`0x104A9620`、`0x104ABC72`、`0x104AEE12`、`0x104AF078`。详见 `tools/inspect_video_tables.py hdmi-regs` / `wm8978-audio`。

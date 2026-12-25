@@ -60,4 +60,10 @@
   - `720p30`（Row 4，`V_fw=1500, T_H=22.22 µs`）：`1/60 s` = **`(SVR=0, SHR=750)`**（`16,667 µs`）；`1/30 s` = `(1, 1500)`。
   - `24p`（Row 1，`V_fw=2175, T_H=19.15 µs`）：`1/48 s` = **`(SVR=0, SHR=1088)`**（`20,814 µs`）。
 - **Row 3（`48 fps`）表项错配**：`0x107C554C[3]` = `2176`（从 Row 1 `24 fps` 误抄），而实算 `V_fw` = **`1087`**（`2176 / 2 = 1088`）。
+- **实机硅片边界实测（K-5 IIs 1.07 静态 LV `0x03` 下 `LV_SVR_SHR_SETTING`）**：
+  - `LV_FIXED_GAIN=1,32768` + `LV_SVR_SHR_SETTING=1,0,750`（未开 `KILL_LV_AE`）：传感器快门与增益被锁死，高光下仍在运行的 `LiveViewAeSolver` 被迫驱动镜头机械光圈收缩压亮度；
+  - `KILL_LV_AE=1,10000,32768` + `LV_SVR_SHR_SETTING=1,0,0`：彻底冻结光圈与 ISO，且 **`SHR = 0` 直接导致 LiveView 100% 全黑**（证实固件无下限钳位，IMX071 在 `SHR = 0` 处复位脉冲撞车）；
+  - `KILL_LV_AE=1,10000,32768` + `LV_SVR_SHR_SETTING=1,0,10`：立刻恢复明亮且锁定的实时取景（严格控制变量实锤全黑源于 `SHR = 0`）；
+  - `KILL_LV_AE=1,10000,32768` + `LV_SVR_SHR_SETTING=1,0,4095`（`0x0FFF > V_fw`）：**明亮流畅且零崩溃/不黑屏**——行比较器在 VSYNC 复位前永不匹配 `4095`，不触发电子快门复位脉冲，安全退化为 360° 全帧积分；
+  - `KILL_LV_AE=1,10000,32768` + `LV_SVR_SHR_SETTING=1,1,750`：保持正常刷新率无 15 fps 降半，常规静态 LV 模式 `0x03` 忽略跨帧 `SVR`（双帧慢门分支在 `0x10556E80` 受 `LV == 0x0A` 门控）。
 - 完整 256 寄存器映射、18 种 LV 读出描述与已证实 SPI/驱动 Bug（**S1-B1..B9**）：[imx071-sensor-modes.zh-CN.md](imx071-sensor-modes.zh-CN.md)、[firmware-bugs-and-audit.zh-CN.md](firmware-bugs-and-audit.zh-CN.md)。

@@ -52,17 +52,17 @@ FLAT_LUT_END = FLAT_LUT_START + FLAT_LUT_LEN
 
 HOOK_S117_SHOW_PTR_OFF = 0x7592F4
 EXPECTED_S117_SHOW_PTR = 0x104084A6
-HOOK_S117_HIDE_PTR_OFF = 0x7592DC
-EXPECTED_S117_HIDE_PTR = 0x1023017E
+HOOK_S117_HIDE_PTR_OFF = 0x7592FC
+EXPECTED_S117_HIDE_PTR = 0x1022FF60
 
 VIDEO_MODES: tuple[dict[str, Any], ...] = (
     {
         "id": 0,
-        "name": "Stock Menu (4:2:2 + 1080p30)",
-        "short": "422",
-        "sensor_readout": "Stock menu selection (1620x912 / 1560x624)",
-        "output": "1920x1080 / 1280x720 / 640x480 @ 24/25/30p",
-        "target_mbps": 82.5,
+        "name": "Stock 30p/422",
+        "short": "30p422",
+        "sensor_readout": "Stock menu selection (1080p auto-upgraded to 30.00 fps Row 4)",
+        "output": "1920x1080@30p / 1280x720 / 640x480 (YUV 4:2:2)",
+        "target_mbps": 99.0,
     },
     {
         "id": 1,
@@ -190,6 +190,12 @@ VIDEO_INPLACE_PATCHES: tuple[tuple[int, bytes, bytes, str], ...] = (
 # Instruction-aligned jump hooks into 0x107CF000 cave (8B, 10B, or 12B padded cleanly with NOPs).
 VIDEO_CAVE_HOOKS: tuple[tuple[int, bytes, str, str], ...] = (
     (
+        0x40EF9E,
+        bytes.fromhex("c14caac4f302c011"),
+        "video_lv_grid_3_2_hook",
+        "Video: Screen 0x1D Rear LCD full 3:2 composition grid in 3x3 Open-Gate mode",
+    ),
+    (
         0x4B73AA,
         bytes.fromhex("c36caac9fb20c004"),
         "video_key_pressed_body",
@@ -214,16 +220,40 @@ VIDEO_CAVE_HOOKS: tuple[tuple[int, bytes, str, str], ...] = (
         "Video: key_is_repeat+8 swallow hook",
     ),
     (
+        0x4B74D8,
+        bytes.fromhex("17818fc08b488b59"),
+        "video_key_get_value_hook",
+        "Video: key_get_value Front Dial swallow hook (Rear Dial left for Aperture)",
+    ),
+    (
+        0x4EE238,
+        bytes.fromhex("c6fd02b29f8dfffffc7010e2"),
+        "video_isp_neutral_gamma_hook",
+        "Video: neutralize Custom Image sliders/S-curves when Shadow-Lift / Flat-Log active",
+    ),
+    (
         0x4EFBF2,
         bytes.fromhex("9f8dfffffc7000e2"),
         "video_gamma_lut_hook",
         "Video: ISP 12b->8b Gamma LUT selector (Standard / Shadow-Lift / Flat-Log)",
     ),
     (
+        0x4F0402,
+        bytes.fromhex("c20d1084c7bd0290"),
+        "video_isp_ccm_neutral_hook",
+        "Video: bypass FilmSim CCM/HSV to Natural when Shadow-Lift / Flat-Log active",
+    ),
+    (
+        0x4FAC3E,
+        bytes.fromhex("17819b05010c9f8c104fbe8a"),
+        "video_movie_res_ui_hook",
+        "Video: Screen 0x1D full 3:2 LiveView framing in 3x3 Open-Gate mode",
+    ),
+    (
         0x4FBE8A,
         bytes.fromhex("1781c10d00449f8c1048e68a"),
         "video_cam_param_get_hook",
-        "Video: cam_param_get auto-lock Movie Aperture Control (0x010F=Fixed)",
+        "Video: cam_param_get (1080p30 + Av lock 0x010F + DF 0x0113 lockout on Log gamma)",
     ),
     (
         0x4FF9EA,
@@ -250,6 +280,12 @@ VIDEO_CAVE_HOOKS: tuple[tuple[int, bytes, str, str], ...] = (
         "Video: 4 GiB segment close callback -> arm seamless auto-continue",
     ),
     (
+        0x54755E,
+        bytes.fromhex("018da280b42d0000"),
+        "video_vsync_gain_hook",
+        "Video: per-VSYNC WYSIWYG LiveView / Histogram & Movie gain commit lock",
+    ),
+    (
         0x54AF8A,
         bytes.fromhex("8b10b430a050b350"),
         "video_lv10_16_9_af8a",
@@ -260,6 +296,12 @@ VIDEO_CAVE_HOOKS: tuple[tuple[int, bytes, str, str], ...] = (
         bytes.fromhex("004ca8dce203004c"),
         "video_lv10_16_9_affa",
         "Video: LV 0x10 (2:1 HBin) 16:9 vertical height=0x195",
+    ),
+    (
+        0x54DC80,
+        bytes.fromhex("61f7c006a807e229"),
+        "video_lv_letterbox_shift_hook",
+        "Video: Mode 3 Open-Gate zero-letterbox YUV DMA top offset (matches Still 3:2 LV)",
     ),
     (
         0x54DF62,
@@ -274,10 +316,22 @@ VIDEO_CAVE_HOOKS: tuple[tuple[int, bytes, str, str], ...] = (
         "Video: HW M-JPEG SOF0 1088->1080 crop gate",
     ),
     (
+        0x551A62,
+        bytes.fromhex("a800e3049f8c10551b8e970c"),
+        "video_standby_ae_gate_hook",
+        "Video: Standby -MV LiveView WYSIWYG gain & unity 0x400 display scale gate",
+    ),
+    (
         0x551A6E,
         bytes.fromhex("9b0d355000809b0d42ac"),
         "video_gain_commit_hook",
         "Video: -MV ISO lock, AE-L gain freeze & Cinema TAv Auto-ISO compensation",
+    ),
+    (
+        0x5524A2,
+        bytes.fromhex("0f012010c001a800"),
+        "video_lv_disp_height_hook",
+        "Video: lv_get_disp_height Mode 3 Open-Gate full 3:2 height (424 px on Rear LCD)",
     ),
     (
         0x5525C0,
@@ -355,7 +409,7 @@ VIDEO_CAVE_HOOKS: tuple[tuple[int, bytes, str, str], ...] = (
         0x6AA9F8,
         bytes.fromhex("17818fc09b0c01ff"),
         "video_wm8978_reg_hook",
-        "Video: WM8978 ALC OFF (R0x20=0x038) & manual -6..+20 dB mic PGA",
+        "Video: WM8978 ALC OFF (R0x20=0x038), manual 0..+30 dB PGA & R0x2F/30=0x100 boost",
     ),
 )
 

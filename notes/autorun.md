@@ -107,6 +107,11 @@ On cleanup, `0x1060B0CE` sends `(0x00, 0x09)` with `(1, 0)`.
 
 Only `boot_class == 2` simultaneously satisfies both gates (`field 0 == 1`, `field 2 == 3`) without patching firmware.
 
+- **Hardware Bench Verification (K-5 IIs 1.07, `DEBUG_MODE + SW_DEBUG_MENU + SCRIPT_EN_MODE` enabled, read-only `AUTORUN.541`)**:
+  - Closed-door normal power-on, as well as holding `PLAY (▶)`, `OK`, or `INFO` at power-on, all reproduced **`0x82 Command is Rejected` / `Script is Finished`** (`boot_class == 0`, zero `CHKDAT.541` written).
+  - Card-door-open power-on hit the card-door interlock shutdown without running `AUTORUN.541`.
+  - Confirms `boot_class == 2` is **not** triggered by standard camera buttons or the card-door switch, requiring external USB/factory-jig boot or an in-firmware handshake bypass at `0x105E1590`.
+
 ## 6. Tooling
 
 ```bash

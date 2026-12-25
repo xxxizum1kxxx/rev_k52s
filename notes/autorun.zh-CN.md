@@ -107,6 +107,11 @@
 
 可见只有 **`boot_class == 2`** 能同时通过双层门禁（`field 0 == 1` 且 `field 2 == 3`）。
 
+- **实机台架验证（K-5 IIs 1.07，开启 `DEBUG_MODE + SW_DEBUG_MENU + SCRIPT_EN_MODE`，部署只读 `AUTORUN.541`）**：
+  - 关紧卡仓门常规开机，以及按住 `▶ (PLAY)`、`OK` 或 `INFO` 键开机，全部实机复现 **`0x82 Command is Rejected` / `Script is Finished`**（`boot_class == 0`，未生成 `CHKDAT.541`）；
+  - 打开卡仓门开机触发仓门保护待机/关机，不执行 `AUTORUN.541`；
+  - 证实 **`boot_class == 2` 不由常规机身按键或卡仓门开关触发**，需外部 USB/工厂夹具引导或在固件 `0x105E1590` 内联绕过门禁。
+
 ## 6. 工具用法
 
 ```bash

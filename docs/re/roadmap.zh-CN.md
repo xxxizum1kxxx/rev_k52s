@@ -53,6 +53,6 @@
 ## 5. 剩余开放逆向方向
 
 1. **K-5 1.16 跨代移植（P2-6）**：本地导入 `k5_v116m.zip` 后执行 `tools/port_names.py`。
-2. **实机台架测量项**：`WM8978` 从机 48 kHz 对应的 `0x5C009000/04` 分频位、可选 `--unlock-1080p30` 与 `--enable-422` 实拍 `SOF0`/SDHC 吞吐、`LV_SVR_SHR_SETTING` 边界行为及 `AUTORUN.541` 的 `boot_class == 2` 触发路径。
+2. **实机台架测量项**：`WM8978` 从机 48 kHz 对应的 `0x5C009000/04` 分频位（需示波器/逻辑分析仪；`1080p30` + 真 `YUV 4:2:2` SDHC 吞吐、`WM8978` 手动 PGA + `R0x2F/30=0x100` ALC-OFF、`LV_SVR_SHR_SETTING` IMX071 硅片边界与 `AUTORUN.541` 无数据线 `boot_class` 路径均已**完成实机验证**，详见 [video-mjpeg-and-limits.zh-CN.md](../../notes/video-mjpeg-and-limits.zh-CN.md)、[video-audio-hdmi-isp.zh-CN.md](../../notes/video-audio-hdmi-isp.zh-CN.md)、[video-sensor-and-raw.zh-CN.md](../../notes/video-sensor-and-raw.zh-CN.md) 与 [autorun.zh-CN.md](../../notes/autorun.zh-CN.md)）。
 3. **机身 CPU 底层线圈驱动**：物理螺杆/SDM/光圈拨杆/EFCS 线圈例程及间隔拍摄/多重曝光（`2..9`）运行时钳位。
 4. **低优先级静态余项**：`*(lens_obj)->vtable+0x18`（参数 `0x09`）具体镜头 ID 畸变/色差表实现与 `store` 级 `14b` DNG/PEF 打包循环。

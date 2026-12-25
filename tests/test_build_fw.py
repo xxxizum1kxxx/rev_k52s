@@ -152,6 +152,9 @@ def _assert_video_payload(dec: bytes, diffs: list[int]) -> None:
     assert dec[0x54AE58:0x54AE5A] == b"\xC0\x1C"
     assert dec[0x62C028:0x62C02E] == b"\x9F\x80\x05\x26\x5C\x00"
     assert dec[0x40AC34:0x40AC36] == b"\xA8\x2C"
+    assert video.HOOK_S117_SHOW_PTR_OFF == 0x7592F4
+    assert video.HOOK_S117_HIDE_PTR_OFF == 0x7592FC
+    assert struct.unpack_from(">I", dec, 0x7592DC)[0] == 0x1023017E
     for off in (video.HOOK_S117_SHOW_PTR_OFF, video.HOOK_S117_HIDE_PTR_OFF):
         ptr = struct.unpack_from(">I", dec, off)[0]
         assert common.BASE + video.CAVE_START <= ptr < common.BASE + video.CAVE_END

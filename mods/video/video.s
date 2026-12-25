@@ -15,7 +15,7 @@
 //   +0x18 frozen_exp_us       (locked shutter integration time in microseconds)
 //   +0x1C frozen_g_q13        (locked total gain in Q13: 0x2000=ISO100 .. 0x100000=ISO12800)
 //   +0x20 gamma_mode          (0=Standard, 1=Shadow-Lift 0x107B4EF2, 2=Flat-Log 0x107D2800)
-//   +0x24 mic_mode            (0=Auto AGC, 1=-6dB, 2=0dB, 3=+6dB, 4=+12dB, 5=+20dB manual PGA)
+//   +0x24 mic_mode            (0=Auto AGC, 1=0dB, 2=+6dB, 3=+12dB, 4=+20dB, 5=+30dB manual PGA + boost)
 //   +0x28 auto_4gb            (1=seamless 4 GiB auto-continue ON, 0=OFF)
 //   +0x2C clean_hdmi          (0=HDMI OSD ON, 1=Clean HDMI 0x400408C0=0x8000)
 //   +0x30 s117_magic          (0x53313137 "S117" strictly while Screen 0x0117 is active)
@@ -64,7 +64,10 @@ udiv_zero:
     RET
 
 // ============================================================================
-// Screen 0x0117 Vtable Hooks: onShow (0x107592F4) & onHide (0x107592DC)
+// Screen 0x0117 Vtable Hooks: onShow (0x107592F4) & onHide (0x107592FC)
+// Real Screen 0x0117 primary vtable is 0x10759280 (ctor @ 0x104083FA):
+//   +0x74 (0x107592F4) -> 0x104084A6 (onShow)
+//   +0x7C (0x107592FC) -> 0x1022FF60 (UiHostClient::onHide)
 // ============================================================================
 
 video_s117_enter_hook:
@@ -73,7 +76,8 @@ video_s117_enter_hook:
     MOV R4, R8
     LDI:32 #0x104084A6, R12     // stock Screen 0x0117::onShow(this, ctx)
     CALL @R12
-    CALL video_get_state
+    LDI:32 #video_get_state, R12
+    CALL @R12
     LDI:8 #0x34, R13
     ST R8, @(R13,R4)            // s117_this = R8
     LDI:32 #0x53313137, R0      // "S117"
@@ -90,6 +94,10 @@ video_s117_enter_hook:
     ST R0, @(R13,R4)            // clear swallow_mask
     LDI:8 #0x78, R13
     ST R0, @(R13,R4)            // clear swallow_grace
+    // Initial onShow draw preempts before "S117" is stamped; refresh OSD immediately so
+    // the top-right "[2/2:...]" hint badge appears on the very first frame of Movie 1/2.
+    LDI:32 #video_refresh_live_osd, R12
+    CALL @R12
     LD @R15+, R8
     LD @R15+, RP
     RET
@@ -114,7 +122,7 @@ video_s117_exit_hook:
     LDI:8 #0x78, R13
     ST R0, @(R13,R1)            // swallow_grace = 0
 s117x_tail:
-    LDI:32 #0x1023017E, R12     // stock UiHostClient::onHide
+    LDI:32 #0x1022FF60, R12     // stock UiHostClient::onHide (vtable +0x7C)
     JMP @R12
 
 // ============================================================================
@@ -320,6 +328,59 @@ voh_bnc:
     LDI:32 #0x10552604, R12
     JMP @R12
 
+// Hook @ 0x105524A2 (lv_get_disp_height(lv_obj=R4, disp_type=R5, is_zoom=R6, is_movie=R7,
+// movie_res_idx=*(SP+0))): replaces 8B (0f01 2010 c001 a800).
+// In Mode 3 (3x3 Open-Gate), forces R7 = 0 (exact Still LiveView 3:2 display height:
+// 424 px = 0x01A8 on 640x480 Rear LCD & NTSC, 508 px on PAL, 480 px zoomed) so the 3:2
+// LiveView fills 640x424 full width with zero left/right pillarbox and zero 16:9 crop!
+video_lv_disp_height_hook:
+    ENTER #0x004
+    CMP #0x0, R7
+    BEQ vldh_stock
+    ST RP, @-R15
+    ST R4, @-R15
+    CALL get_active_vid_mode
+    MOV R4, R0
+    LD @R15+, R4
+    LD @R15+, RP
+    CMP #0x3, R0
+    BNE vldh_stock
+    LDI:8 #0x00, R7             // Mode 3 Open-Gate -> Still 3:2 height (424 px on Rear LCD)
+vldh_stock:
+    LD @(R14,0x004), R0
+    LDI:8 #0x00, R1
+    CMP #0x0, R0
+    BEQ vldh_is0
+    LDI:32 #0x105524AC, R12
+    JMP @R12
+vldh_is0:
+    LDI:32 #0x105524B0, R12
+    JMP @R12
+
+// Hook @ 0x1054DC80 (Movie LV 64-row 16:9 top-letterbox YUV DMA shift): replaces 8B (61f7 c006 a807 e229).
+// Preserves live R0 (CbCr x-off), R3, R4 (x-off), R5 (Y x-off), R8, R9, R14.
+// In Mode 3 (3x3 Open-Gate), skips the 64-row (0x1E000) top letterbox shift -> exact Still 3:2 framing!
+video_lv_letterbox_shift_hook:
+    LDUB @(R14,0x1F), R7
+    LDI:8 #0x00, R6
+    CMP #0x0, R7
+    BEQ vlls_no_shift
+    ST RP, @-R15
+    ST R0, @-R15
+    ST R4, @-R15
+    CALL get_active_vid_mode
+    MOV R4, R1
+    LD @R15+, R4
+    LD @R15+, R0
+    LD @R15+, RP
+    CMP #0x3, R1
+    BEQ vlls_no_shift
+    LDI:32 #0x1054DC88, R12
+    JMP @R12
+vlls_no_shift:
+    LDI:32 #0x1054DCDA, R12
+    JMP @R12
+
 // Hook @ 0x1054DF62 (lv_setup_movie_resize active height: 1088 -> 1080, else exact R4)
 video_resize_active_h_hook:
     LDI:20 #0x00440, R0
@@ -358,6 +419,52 @@ vjch_set1:
     LDI:8 #0x01, R1
 vjch_done:
     LDI:32 #0x1054F94E, R12
+    JMP @R12
+
+// Hook @ 0x104FAC3E (cam_param_get_movie_res(mgr=R4)): replaces 12B (1781 9b05 010c 9f8c 104f be8a)
+// Controls Screen 0x1D (-MV LiveViewScreen) aspect mask bars, AF bounds & framing:
+//   - Mode 3 (3x3 Open-Gate): returns 0x01 -> full 3:2 480px LCD LiveView (zero 16:9 black bars!)
+//   - Modes 1, 2, 4: returns 0x38 -> 16:9 base framing (never 4:3 pillarbox even if NVRAM was VGA)
+//   - Mode 0 (Stock): passes through to cam_param_get(mgr, 0x010C)
+video_movie_res_ui_hook:
+    ST RP, @-R15
+    ST R4, @-R15
+    CALL get_active_vid_mode
+    MOV R4, R0
+    LD @R15+, R4
+    CMP #0x0, R0
+    BEQ vmru_stock
+    CMP #0x3, R0
+    BEQ vmru_3_2
+    LDI:8 #0x38, R4
+    LD @R15+, RP
+    RET
+vmru_3_2:
+    LDI:8 #0x01, R4
+    LD @R15+, RP
+    RET
+vmru_stock:
+    LDI:20 #0x0010C, R5
+    LDI:32 #0x104FBE8A, R12
+    CALL @R12
+    LD @R15+, RP
+    RET
+
+// Hook @ 0x1040EF9E (Screen 0x1D Rear LCD LiveView composition grid aspect):
+// Replaces 8B (c14c aac4 f302 c011) right after cam_param_get_movie_res() -> R4.
+// Selects R1 = 0 (full 480px 3:2 grid) for Mode 3 (0x01) & VGA (0x14), else R1 = 1 (16:9 grid).
+video_lv_grid_3_2_hook:
+    CMP #0x1, R4
+    BEQ vlg32_full
+    LDI:8 #0x14, R12
+    CMP R12, R4
+    BEQ vlg32_full
+    LDI:8 #0x01, R1
+    LDI:32 #0x1040EFA8, R12
+    JMP @R12
+vlg32_full:
+    LDI:8 #0x00, R1
+    LDI:32 #0x1040EFA8, R12
     JMP @R12
 
 // Hook @ 0x104FF9EA (res_enum_to_wh(flag_ptr=R4, res_enum=R5, w_ptr=R6, h_ptr=R7)):
@@ -526,7 +633,8 @@ vah_off_done:
     JMP @R12
 
 // Hook @ 0x10629B6C (avi_get_fps_enum): replaces 1781 c04d 0040 c10d
-// Returns 0 (41666 us = 24.00 fps) for Modes 1/3/4, or 3 (20833 us = 48.00 fps) for Mode 2.
+// Returns 0 (41666 us = 24.00 fps) for Modes 1/3/4, 3 (20833 us = 48.00 fps) for Mode 2,
+// and auto-upgrades Mode 0 FullHD (0x38) 25p (1) -> 30.00 fps (2, 33333 us).
 video_avi_fps_enum_hook:
     ST RP, @-R15
     ST R4, @-R15
@@ -542,22 +650,89 @@ video_avi_fps_enum_hook:
     LD @R15+, RP
     RET
 vafe_stock:
+    // Stock body: base = *(*(avi_obj + 0x04) + 0x10) + 0x3B4; fps = 0x1048CD8C(base, 0x0111)
     LDI:8 #0x04, R13
     LD @(R13,R4), R0
     LDI:8 #0x10, R13
-    LDI:32 #0x10629B74, R12
-    JMP @R12
+    LD @(R13,R0), R4
+    LDI:20 #0x003B4, R12
+    ADDN R12, R4
+    ST R4, @-R15                // save base ptr for 0x010C resolution check
+    LDI:20 #0x00111, R5
+    LDI:32 #0x1048CD8C, R12
+    CALL @R12
+    CMP #0x1, R4                // 1 == 25fps; leave 0 (24p) and 2 (30p) untouched
+    BNE vafe_pop_ret
+    LD @R15, R4                 // reload base ptr
+    LDI:20 #0x0010C, R5         // Movie Resolution (0x38 == FullHD 1920x1080)
+    LDI:32 #0x1048CD8C, R12
+    CALL @R12
+    LDI:8 #0x38, R12
+    CMP R12, R4
+    BNE vafe_ret_25
+    LDI:8 #0x02, R4             // FullHD 1080p -> 30.00 fps (enum 2 -> 33,333 us)
+    BRA vafe_pop_ret
+vafe_ret_25:
+    LDI:8 #0x01, R4
+vafe_pop_ret:
+    LD @R15+, R12               // discard saved base ptr
+    LD @R15+, RP
+    RET
 
 // ============================================================================
 // 3-Axis Exposure Lock & Live TAv Auto-ISO Engine (Av / Tv / ISO / AE-L)
 // ============================================================================
 
 // Hook @ 0x104FBE8A (cam_param_get(mgr=R4, param_id=R5)):
-// Forces cam_param 0x010F (Movie Aperture Control) = 1 (Fixed) whenever exp_mode >= 1 (read-only).
+// 1) Param 0x010F (Movie Aperture Control): returns 1 (Fixed) when exp_mode >= 1.
+// 2) Param 0x0111 (Movie Framerate): in Mode 0 (Stock 30p/422), upgrades stale NVRAM
+//    FullHD (0x010C==0x38) 25p (1) -> 30p (2) automatically so 1080p30 works out-of-the-box.
+// 3) Param 0x0113 (Movie Digital Filter): forced to 0 (OFF) in -MV / S117 when non-Standard
+//    gamma (Shadow-Lift / Flat-Log) is active so Digital Filters never corrupt grading log curves.
 video_cam_param_get_hook:
     LDI:20 #0x0010F, R12
     CMP R12, R5
-    BNE vcpg_stock
+    BEQ vcpg_010f
+    LDI:20 #0x00111, R12
+    CMP R12, R5
+    BEQ vcpg_0111
+    LDI:20 #0x00113, R12
+    CMP R12, R5
+    BEQ vcpg_0113
+    BRA vcpg_stock
+
+vcpg_0113:
+    ST RP, @-R15
+    ST R4, @-R15
+    ST R5, @-R15
+    CALL video_peek_state
+    CMP #0x0, R4
+    BEQ vcpg_113_pass
+    LDI:8 #0x20, R13
+    LD @(R13,R4), R0            // gamma_mode (0=Standard, 1=Shadow-Lift, 2=Flat-Log)
+    CMP #0x0, R0
+    BEQ vcpg_113_pass
+    LDI:32 #video_is_s117_ready, R12
+    CALL @R12
+    CMP #0x0, R4
+    BNE vcpg_113_off
+    LDI:32 #video_is_movie_mode, R12
+    CALL @R12
+    CMP #0x1, R4
+    BNE vcpg_113_pass
+vcpg_113_off:
+    LD @R15+, R5
+    LD @R15+, R4
+    LD @R15+, RP
+    LDI:8 #0x00, R4             // Movie Digital Filter OFF while Shadow-Lift / Flat-Log active
+    RET
+vcpg_113_pass:
+    LD @R15+, R5
+    LD @R15+, R4
+    LD @R15+, RP
+    BRA vcpg_stock
+
+vcpg_010f:
     ST RP, @-R15
     ST R4, @-R15
     CALL video_peek_state
@@ -574,6 +749,40 @@ video_cam_param_get_hook:
 vcpg_uninit:
     LD @R15+, R4
     LD @R15+, RP
+    BRA vcpg_stock
+
+vcpg_0111:
+    ST RP, @-R15
+    ST R4, @-R15                // save mgr
+    LDI:8 #0x10, R13
+    LD @(R13,R4), R4
+    LDI:8 #0xFF, R6
+    LDI:32 #0x1048E68A, R12
+    CALL @R12                   // R4 = raw stored fps (0=24p, 1=25p, 2=30p)
+    CMP #0x1, R4
+    BNE vcpg_111_pop            // already 24p (0) or 30p (2) -> untouched
+    CALL get_active_vid_mode
+    CMP #0x0, R4
+    BNE vcpg_111_ret1           // custom modes 1..4 manage their own fps
+    LD @R15, R4                 // reload mgr
+    LDI:8 #0x10, R13
+    LD @(R13,R4), R4
+    LDI:20 #0x0010C, R5         // raw Movie Resolution
+    LDI:8 #0xFF, R6
+    LDI:32 #0x1048E68A, R12
+    CALL @R12
+    LDI:8 #0x38, R12            // 0x38 == FullHD 1920x1080
+    CMP R12, R4
+    BNE vcpg_111_ret1
+    LDI:8 #0x02, R4             // FullHD 1080p -> 30.00 fps (2)
+    BRA vcpg_111_pop
+vcpg_111_ret1:
+    LDI:8 #0x01, R4
+vcpg_111_pop:
+    LD @R15+, R12               // discard saved mgr
+    LD @R15+, RP
+    RET
+
 vcpg_stock:
     ST RP, @-R15
     LDI:8 #0x10, R13
@@ -597,7 +806,7 @@ video_shutter_calc_hook:
     MOV R5, R9                  // R9 = ae_svr
     MOV R6, R10                 // R10 = ae_shr
 
-    LDI:32 #0x104F7936, R12     // is_movie_mode()
+    LDI:32 #video_is_movie_mode, R12
     CALL @R12
     CMP #0x1, R4
     BNE vsc_stock_tail          // Still LiveView -> 100% stock!
@@ -746,62 +955,64 @@ vsc_stock_tail:
     LDI:32 #0x10556CC0, R12
     JMP @R12
 
-// Hook @ 0x10551A6E (LiveViewService gain commit): replaces 10B (9b0d 3550 0080 9b0d 42ac)
-// Entry: R8 = lv_obj; *(lv_obj + 0x3550) = ae_g_q13.
-// Applies AE-L freeze, manual ISO lock, or Cinema TAv Auto-ISO compensation!
-video_gain_commit_hook:
-    STM1 (R9,R10,R11)
+// Shared helper: video_override_gain_q13(R8 = lv_obj, R9 = ae_g_q13)
+// Returns: R9 = final_g_q13, R0 = 1 if overridden (AE-L / manual ISO / TAv), 0 if stock AE.
+// Strictly read-only & no-op in Still LiveView! Preserves R1..R8, R10, R11.
+video_override_gain_q13:
+    ST RP, @-R15
+    STM1 (R10,R11)
+    ST R1, @-R15
+    ST R2, @-R15
+    ST R3, @-R15
     ST R4, @-R15
     ST R5, @-R15
     ST R6, @-R15
     ST R7, @-R15
 
-    LDI:32 #0x104F7936, R12     // is_movie_mode()
+    LDI:32 #video_is_movie_mode, R12
     CALL @R12
     CMP #0x1, R4
-    BNE vgc_done                // Still LiveView -> untouched
+    BNE vog_stock               // Still LiveView -> 100% untouched!
 
     CALL video_get_state
     MOV R4, R10                 // R10 = VID_STATE
-    LDI:20 #0x03550, R13
-    LD @(R13,R8), R9            // R9 = ae_g_q13
 
     // 1) Check AE-L freeze (+0x14)
     LDI:8 #0x14, R13
     LD @(R13,R10), R0
     CMP #0x0, R0
-    BEQ vgc_chk_iso
+    BEQ vog_chk_iso
     LDI:8 #0x1C, R13
     LD @(R13,R10), R9           // R9 = frozen_g_q13
-    BRA vgc_store_g
+    BRA vog_overridden
 
-vgc_chk_iso:
-    // 2) Check manual ISO (+0x10)
+vog_chk_iso:
+    // 2) Check manual ISO (+0x10): strictly immune to LiveViewAeSolver & camera +-EV!
     LDI:8 #0x10, R13
     LD @(R13,R10), R1           // R1 = iso_idx (0=AUTO, 1..15=ISO 100..12800)
     CMP #0x0, R1
-    BEQ vgc_chk_tav
+    BEQ vog_chk_tav
     LDI:8 #0x0F, R12
     CMP R12, R1
-    BLS vgc_iso_ok
+    BLS vog_iso_ok
     MOV R12, R1
-vgc_iso_ok:
+vog_iso_ok:
     LSL #2, R1
     MOV R1, R13
     LDI:32 #tbl_iso_q13, R12
     LD @(R13,R12), R9
-    BRA vgc_store_g
+    BRA vog_overridden
 
-vgc_chk_tav:
+vog_chk_tav:
     // 3) Auto ISO: if Tv is locked (exp_mode >= 2 and tv_idx != 0), compensate ISO for locked Tv!
     LDI:8 #0x08, R13
     LD @(R13,R10), R0           // exp_mode
     CMP #0x2, R0
-    BLT vgc_record_only
+    BLT vog_record_stock
     LDI:8 #0x0C, R13
     LD @(R13,R10), R0           // tv_idx
     CMP #0x0, R0
-    BEQ vgc_record_only
+    BEQ vog_record_stock
 
     // comp_g_q13 = ((ae_g_q13 >> 4) * (last_ae_exp_us >> 2)) / max(1, last_applied_exp_us >> 6)
     LDI:8 #0x4C, R13
@@ -815,55 +1026,260 @@ vgc_chk_tav:
     LD @(R13,R10), R5           // last_applied_exp_us
     LSR #6, R5
     CMP #0x0, R5
-    BNE vgc_div_tav
+    BNE vog_div_tav
     LDI:8 #0x01, R5
-vgc_div_tav:
+vog_div_tav:
     CALL udiv32                 // R4 = compensated g_q13
     LDI:20 #0x02000, R12        // floor ISO 100 (0x2000)
     CMP R12, R4
-    BHI vgc_hi_clamp
+    BHI vog_hi_clamp
     MOV R12, R4
-vgc_hi_clamp:
+vog_hi_clamp:
     LDI:32 #0x00100000, R12     // ceiling ISO 12800 (0x100000)
     CMP R12, R4
-    BLS vgc_tav_ok
+    BLS vog_tav_ok
     MOV R12, R4
-vgc_tav_ok:
+vog_tav_ok:
     MOV R4, R9
 
-vgc_store_g:
-    LDI:20 #0x03550, R13
-    ST R9, @(R13,R8)            // commit g_q13 into LiveViewService
-
-vgc_record_only:
+vog_overridden:
     LDI:8 #0x54, R13
     ST R9, @(R13,R10)           // last_applied_g_q13 = R9
+    LDI:8 #0x01, R0
+    BRA vog_pop
 
-vgc_done:
+vog_record_stock:
+    LDI:8 #0x54, R13
+    ST R9, @(R13,R10)           // track live AE gain for zero-jump AE-L snapshot
+vog_stock:
+    LDI:8 #0x00, R0
+
+vog_pop:
     LD @R15+, R7
     LD @R15+, R6
     LD @R15+, R5
     LD @R15+, R4
-    LDM1 (R9,R10,R11)
+    LD @R15+, R3
+    LD @R15+, R2
+    LD @R15+, R1
+    LDM1 (R10,R11)
+    LD @R15+, RP
+    RET
+
+// Hook @ 0x10551A62 (LiveViewService::update_ae standby gate): replaces 12B (a800 e304 9f8c 1055 1b8e 970c)
+// When R0 == 0 (Standby LV START) in -MV with active ISO/TAv/AE-L override, forces unity 0x400 CIS
+// scale and enters video_gain_commit_hook (0x10551A6E) so Standby LV & Histogram are 100% WYSIWYG!
+video_standby_ae_gate_hook:
+    CMP #0x0, R0
+    BNE vsag_commit
+    ST RP, @-R15
+    ST R4, @-R15
+    ST R5, @-R15
+    ST R6, @-R15
+    ST R7, @-R15
+    LDI:32 #video_is_movie_mode, R12
+    CALL @R12
+    CMP #0x1, R4
+    BNE vsag_skip
+    CALL video_peek_state
+    CMP #0x0, R4
+    BEQ vsag_skip
+    LDI:8 #0x14, R13
+    LD @(R13,R4), R0            // ael_frozen
+    CMP #0x0, R0
+    BNE vsag_force_wysiwyg
+    LDI:8 #0x10, R13
+    LD @(R13,R4), R0            // iso_idx
+    CMP #0x0, R0
+    BNE vsag_force_wysiwyg
+    LDI:8 #0x08, R13
+    LD @(R13,R4), R0            // exp_mode
+    CMP #0x2, R0
+    BLT vsag_skip
+    LDI:8 #0x0C, R13
+    LD @(R13,R4), R0            // tv_idx
+    CMP #0x0, R0
+    BEQ vsag_skip
+vsag_force_wysiwyg:
+    // Apply unity 0x0400 timing/display gain scale (matching MOVIE START @ 0x10551C50)
+    LDI:8 #0x84, R13
+    LD @(R13,R8), R4            // CCisDriver*
+    CMP #0x0, R4
+    BEQ vsag_go_commit
+    LDI:20 #0x00400, R5
+    LDI:32 #0x10697B30, R12
+    CALL @R12
+vsag_go_commit:
+    LD @R15+, R7
+    LD @R15+, R6
+    LD @R15+, R5
+    LD @R15+, R4
+    LD @R15+, RP
+vsag_commit:
+    LDI:32 #0x10551A6E, R12
+    JMP @R12
+vsag_skip:
+    LD @R15+, R7
+    LD @R15+, R6
+    LD @R15+, R5
+    LD @R15+, R4
+    LD @R15+, RP
+    LDI:32 #0x10551B8E, R12
+    JMP @R12
+
+// Hook @ 0x10551A6E (LiveViewService::update_ae gain commit): replaces 10B (9b0d 3550 0080 9b0d 42ac)
+// Entry: R8 = lv_obj; *(lv_obj + 0x3550) = ae_g_q13.
+video_gain_commit_hook:
+    ST RP, @-R15
+    ST R9, @-R15
+    LDI:20 #0x03550, R13
+    LD @(R13,R8), R9            // R9 = ae_g_q13
+    CALL video_override_gain_q13
+    CMP #0x0, R0
+    BEQ vgc_done
+    LDI:20 #0x03550, R13
+    ST R9, @(R13,R8)            // commit overridden g_q13 into LiveViewService
+vgc_done:
+    LD @R15+, R9
+    LD @R15+, RP
     LDI:20 #0x03550, R13
     LD @(R13,R8), R0
     LDI:20 #0x042AC, R13
     LDI:32 #0x10551A78, R12
     JMP @R12
 
+// Hook @ 0x1054755E (per-VSYNC live gain commit loop in 0x105474B8): replaces 8B (018d a280 b42d 0000)
+// Runs on EVERY VSYNC in both Standby -MV LiveView (feeding LV display & Histogram!) and Movie
+// Recording frames 1..N, locking sensor 4-ch PGA + ISP digital gain to the exact WYSIWYG target!
+video_vsync_gain_hook:
+    LDUH @(R13,R8), R13
+    ADDN R8, R0
+    LSL #2, R13
+    LD @(R13,R0), R0            // R0 = stock ae_g_q13 from VSYNC ring buffer
+    ST RP, @-R15
+    ST R9, @-R15
+    MOV R0, R9
+    CALL video_override_gain_q13
+    MOV R9, R0                  // R0 = overridden g_q13 (or untouched ae_g_q13)
+    LD @R15+, R9
+    LD @R15+, RP
+    LDI:32 #0x10547566, R12
+    JMP @R12
+
 // ============================================================================
 // Companion Enhancements: Flat-Lift Gamma, WM8978 Manual Mic, Clean HDMI, 4GB Rollover
 // ============================================================================
 
+// Helper: is_nonstd_movie_gamma() -> R4 = 1 iff in -MV mode (0x1E) AND gamma_mode != 0.
+// Preserves R2, R3, R5..R11.
+is_nonstd_movie_gamma:
+    ST RP, @-R15
+    LDI:32 #video_peek_state, R12
+    CALL @R12
+    CMP #0x0, R4
+    BEQ inmg_no
+    LDI:8 #0x20, R13
+    LD @(R13,R4), R0            // gamma_mode (0=Standard, 1=Shadow-Lift, 2=Flat-Log)
+    CMP #0x0, R0
+    BEQ inmg_no
+    LDI:32 #video_is_movie_mode, R12
+    CALL @R12
+    CMP #0x1, R4
+    BNE inmg_no
+    LDI:8 #0x01, R4
+    LD @R15+, RP
+    RET
+inmg_no:
+    LDI:8 #0x00, R4
+    LD @R15+, RP
+    RET
+
+// Hook @ 0x104EE238 (lv_isp_setup_fn Custom Image / ToneCurve param unpack):
+// Replaces 12B (c6fd 02b2 9f8d ffff fc70 10e2). Entry: R11 = temporary per-frame isp_param struct.
+// When Shadow-Lift or Flat-Log is active in -MV, neutralizes Custom Image slot->Natural(1),
+// Contrast/Key/Sat/Hue/Filter sliders->0 (4), Monochrome/CrossProcess->OFF, and ShadowCorr->OFF
+// so Custom Image S-curves / Key shifts (e.g. Key +4) never contaminate the grading log curve!
+video_isp_neutral_gamma_hook:
+    ST RP, @-R15
+    ST R2, @-R15
+    ST R4, @-R15
+    CALL is_nonstd_movie_gamma
+    CMP #0x1, R4
+    BNE ving_done
+    LDI:8 #0x01, R0             // slot 1 = Natural
+    LDI:8 #0x40, R13
+    ST R0, @(R13,R11)
+    LDI:8 #0x04, R0             // neutral slider center = 4 (0 offset)
+    LDI:8 #0x04, R13
+    ST R0, @(R13,R11)           // Contrast = 0
+    LDI:8 #0x08, R13
+    ST R0, @(R13,R11)           // High/Low Key = 0
+    LDI:8 #0x0C, R13
+    ST R0, @(R13,R11)           // Saturation = 0
+    LDI:8 #0x10, R13
+    ST R0, @(R13,R11)           // Hue = 0
+    LDI:8 #0x18, R13
+    ST R0, @(R13,R11)           // Toning/Filter = 0
+    LDI:8 #0x00, R0
+    LDI:8 #0x67, R13
+    STB R0, @(R13,R11)          // Shadow Correction enable = OFF
+    LDI:8 #0x68, R13
+    ST R0, @(R13,R11)           // Shadow Correction level = 0
+    LDI:8 #0x6E, R13
+    STB R0, @(R13,R11)          // Monochrome override = OFF
+    LDI:20 #0x000C9, R13
+    STB R0, @(R13,R11)          // Cross-Processing override = OFF
+ving_done:
+    LD @R15+, R4
+    LD @R15+, R2
+    LD @R15+, RP
+    LDI:8 #0x6F, R13
+    LDUB @(R13,R11), R2
+    LDI:32 #0xFFFFFC70, R13
+    ST R2, @(R13,R14)
+    LDI:32 #0x104EE244, R12
+    JMP @R12
+
+// Hook @ 0x104F0402 (custom_image_setup_isp_stage right after custom_image_get_ccm_desc):
+// Replaces 8B (c20d 1084 c7bd 0290). Bypasses FilmSim 3x3 CCM / HSV (even in GLOBAL mount mode!)
+// back to stock Natural (0xC006CAF8) whenever Shadow-Lift / Flat-Log is active in -MV.
+video_isp_ccm_neutral_hook:
+    ST RP, @-R15
+    ST R4, @-R15
+    CALL is_nonstd_movie_gamma
+    MOV R4, R0
+    LD @R15+, R4
+    LD @R15+, RP
+    CMP #0x1, R0
+    BNE vicn_store
+    LDI:32 #0xC006CAF8, R4      // stock Natural CCM/HSV descriptor
+vicn_store:
+    LDI:8 #0x20, R13
+    ST R4, @(R13,R8)
+    LDI:8 #0x7B, R13
+    LDUB @(R13,R9), R0
+    LDI:32 #0x104F040A, R12
+    JMP @R12
+
 // Hook @ 0x104EFBF2 (Gamma LUT selector): replaces 8B (9f8d ffff fc70 00e2)
+// Scoped to -MV mode (Still LiveView always uses stock Standard gamma!).
 video_gamma_lut_hook:
     ST RP, @-R15
     ST R4, @-R15
-    CALL video_peek_state
+    LDI:32 #video_peek_state, R12
+    CALL @R12
     CMP #0x0, R4
     BEQ vgl_uninit
     LDI:8 #0x20, R13
     LD @(R13,R4), R0            // gamma_mode (0=Std, 1=Shadow-Lift, 2=Flat-Log)
+    CMP #0x0, R0
+    BEQ vgl_uninit
+    ST R0, @-R15
+    LDI:32 #video_is_movie_mode, R12
+    CALL @R12
+    LD @R15+, R0
+    CMP #0x1, R4
+    BNE vgl_uninit
     LD @R15+, R4
     LD @R15+, RP
     CMP #0x1, R0
@@ -895,11 +1311,12 @@ video_wm8978_reg_hook:
     ST RP, @-R15
     STM1 (R8,R9)
     ST R4, @-R15
-    CALL video_peek_state
+    LDI:32 #video_peek_state, R12
+    CALL @R12
     CMP #0x0, R4
     BEQ vwm_uninit
     LDI:8 #0x24, R13
-    LD @(R13,R4), R0            // mic_mode (0=Auto AGC, 1..5=Manual -6..+20 dB)
+    LD @(R13,R4), R0            // mic_mode (0=Auto AGC, 1..5=Manual 0..+30 dB + 20 dB boost)
     LD @R15+, R4
     CMP #0x0, R0
     BEQ vwm_pass
@@ -936,7 +1353,8 @@ vwm_pga_ok:
     BRA vwm_pass
 
 vwm_chk_boost:
-    // R0x2F / R0x30 (L/R +20 dB ADC Boost): 0x000 for modes 1..4, 0x100 for mode 5 (+20 dB)
+    // R0x2F / R0x30 (L/R Input PGA -> ADC Boost Mixer): MUST remain 0x0100 (PGABOOSTL/R=1)
+    // across ALL manual modes 1..5 (matching stock 0x106A9CA6); writing 0x000 disconnects PGA!
     LDI:8 #0x2F, R12
     CMP R12, R5
     BEQ vwm_set_boost
@@ -944,9 +1362,6 @@ vwm_chk_boost:
     CMP R12, R5
     BNE vwm_pass
 vwm_set_boost:
-    LDI:8 #0x00, R6
-    CMP #0x5, R0
-    BNE vwm_pass
     LDI:20 #0x00100, R6
 
 vwm_pass:
@@ -959,7 +1374,8 @@ vwm_pass:
 video_hdmi_alpha_hook:
     ST RP, @-R15
     ST R4, @-R15
-    CALL video_peek_state
+    LDI:32 #video_peek_state, R12
+    CALL @R12
     CMP #0x0, R4
     BEQ vha_uninit
     LDI:8 #0x2C, R13
@@ -1116,7 +1532,47 @@ rkp_zero:
     LD @R15+, RP
     RET
 
-// video_is_s117_ready() -> R4 = 1 iff inside live shown Screen 0x0117 (vptr == 0x10759260, +0x49 != 0).
+// video_is_movie_mode() -> R4 = 1 iff camera mode == 0x1E (-MV Movie), else 0.
+// Uses canonical firmware mode query 0x104F5C2C(0xC005D9A0) (same as Screen 0x0113 @ 0x10233882
+// & Screen 0x0117 @ 0x1040B6D2). Cold-boot safe; preserves R2, R3, R5..R11.
+video_is_movie_mode:
+    LDI:32 #0xC005DC0C, R12     // CameraParam singleton init flag (0x104F42C6)
+    LD @R12, R0
+    CMP #0x0, R0
+    BEQ vimm_no
+    LDI:32 #0xC005D9A0, R4      // CameraParam singleton
+    LDI:8 #0x0C, R13
+    LD @(R13,R4), R0            // body-state backend pointer
+    CMP #0x0, R0
+    BEQ vimm_no
+    ST RP, @-R15
+    ST R2, @-R15
+    ST R3, @-R15
+    ST R5, @-R15
+    ST R6, @-R15
+    ST R7, @-R15
+    LDI:32 #0x104F5C2C, R12     // cam_mode_get(0xC005D9A0) -> 0x1E strictly in -MV Movie mode
+    CALL @R12
+    LDI:8 #0x1E, R12
+    CMP R12, R4
+    BEQ vimm_yes
+    LDI:8 #0x00, R4
+    BRA vimm_pop
+vimm_yes:
+    LDI:8 #0x01, R4
+vimm_pop:
+    LD @R15+, R7
+    LD @R15+, R6
+    LD @R15+, R5
+    LD @R15+, R3
+    LD @R15+, R2
+    LD @R15+, RP
+    RET
+vimm_no:
+    LDI:8 #0x00, R4
+    RET
+
+// video_is_s117_ready() -> R4 = 1 iff inside live shown Screen 0x0117 (vptr == 0x10759280, +0x49 != 0).
 // Preserves R2, R3, R5..R11.
 video_is_s117_ready:
     LDI:32 #0x6A017900, R1
@@ -1130,7 +1586,7 @@ video_is_s117_ready:
     CMP #0x0, R1
     BEQ s117_no
     LD @R1, R0
-    LDI:32 #0x10759260, R12
+    LDI:32 #0x10759280, R12     // real Screen 0x0117 primary vptr (0x104083FA)
     CMP R12, R0
     BNE s117_no
     LDI:8 #0x49, R13
@@ -1143,8 +1599,10 @@ s117_no:
     LDI:8 #0x00, R4
     RET
 
-// video_is_mv_live() -> R4 = 1 iff in -MV Movie mode AND NOT in Screen 0x0117 AND NOT in Screen 0x0113.
-// Preserves R8..R11.
+// video_is_mv_live() -> R4 = 1 iff in -MV LiveView/Recording home screen (UiController active LV
+// + screen is 0 or screen[0x1D] + mode == 0x1E), NOT in Screen 0x0117, FilmSim 0x0113, Playback,
+// MENU, INFO Control Panel, or any quick-setting overlay.
+// Preserves R2, R3, R5..R11.
 video_is_mv_live:
     ST RP, @-R15
     CALL video_is_s117_ready
@@ -1156,8 +1614,27 @@ video_is_mv_live:
     LDI:32 #0x43495343, R12     // "CISC"
     CMP R12, R0
     BEQ mvl_no
-    LDI:32 #0x104F7936, R12     // is_movie_mode() -> 1 in -MV
-    CALL @R12
+    // Require UiController (*(u32*)0xC006A8E0):
+    //   *(ui_ctrl + 0x3EC) != 0 (LiveViewState active 1..6; 0 in Playback/MENU/OVF)
+    //   *(ui_ctrl + 0x9C) == 0 OR *(ui_ctrl + 0x9C) == *(ui_ctrl + 0x114) (screen[0x1D] LV viewfinder)
+    LDI:32 #0xC006A8E0, R1
+    LD @R1, R1                  // R1 = ui_ctrl
+    CMP #0x0, R1
+    BEQ mvl_no
+    LDI:20 #0x003EC, R13
+    LD @(R13,R1), R0
+    CMP #0x0, R0
+    BEQ mvl_no
+    LDI:8 #0x9C, R13
+    LD @(R13,R1), R0            // active_screen = *(ui_ctrl + 0x9C)
+    CMP #0x0, R0
+    BEQ mvl_chk_mode
+    LDI:20 #0x00114, R13
+    LD @(R13,R1), R12           // screen[0x1D] = *(ui_ctrl + 0x114)
+    CMP R12, R0
+    BNE mvl_no
+mvl_chk_mode:
+    CALL video_is_movie_mode
     CMP #0x1, R4
     BNE mvl_no
     LDI:8 #0x01, R4
@@ -1168,24 +1645,63 @@ mvl_no:
     LD @R15+, RP
     RET
 
+// Helper: video_s117_dropdown_open(R4 = s117_this) -> R4 = 1 if a sub-dropdown is active, else 0.
+// Calls firmware Screen 0x0117::is_dropdown_open (0x1040C1E4) with R2/R3 preserved.
+video_s117_dropdown_open:
+    ST RP, @-R15
+    ST R2, @-R15
+    ST R3, @-R15
+    LDI:32 #0x1040C1E4, R12
+    CALL @R12
+    LD @R15+, R3
+    LD @R15+, R2
+    LD @R15+, RP
+    RET
+
 // ============================================================================
 // Disjoint Key Hooks (+0x08 body offsets) & Movie 2/2 / -MV Live Input Poller
 // ============================================================================
 
 // video_should_swallow(R4 = key_code) -> R4 = 1 if swallowed by Movie 2/2 or -MV tuning, else 0.
-// Preserves R8..R11.
+// Preserves R8..R11. Cold-boot & MENU+Power-ON safe: fast-passes non-shortcut keys outside S117.
 video_should_swallow:
     ST RP, @-R15
     MOV R4, R2                  // R2 = key_code
-    CALL video_get_state
-    MOV R4, R3                  // R3 = VID_STATE
 
     // Context A: Inside ready Screen 0x0117
     CALL video_is_s117_ready
     CMP #0x0, R4
-    BNE vss_in_s117
-    LDI:32 #vss_chk_mv, R12
-    JMP @R12
+    BEQ vss_not_s117
+    CALL video_get_state
+    MOV R4, R3                  // R3 = VID_STATE
+    BRA vss_in_s117
+
+vss_not_s117:
+    // Fast cold-boot / MENU+Power-ON pass-through: outside Screen 0x0117, if VID_STATE is
+    // uninitialized OR tune_axis == 0, only ISO(0x21), ERASE(0x26), and AEL(0x15) can ever
+    // be swallowed. Return 0 immediately for MENU/OK/4W/SWS/SWR/DOOR with zero firmware calls!
+    LDI:32 #video_peek_state, R12
+    CALL @R12
+    MOV R4, R3                  // R3 = VID_STATE or 0
+    CMP #0x0, R3
+    BEQ vss_fast_key_chk
+    LDI:8 #0x40, R13
+    LD @(R13,R3), R0            // tune_axis
+    CMP #0x0, R0
+    BNE vss_chk_mv
+vss_fast_key_chk:
+    LDI:8 #0x21, R12            // ISO
+    CMP R12, R2
+    BEQ vss_chk_mv
+    LDI:8 #0x26, R12            // ERASE
+    CMP R12, R2
+    BEQ vss_chk_mv
+    LDI:8 #0x15, R12            // AE-L
+    CMP R12, R2
+    BEQ vss_chk_mv
+    LDI:8 #0x00, R4
+    LD @R15+, RP
+    RET
 
 vss_in_s117:
     LDI:8 #0x38, R13
@@ -1234,32 +1750,18 @@ vss_p2_yes:
     RET
 
 vss_s117_p1:
-    // On Movie 1/2: swallow ERASE (0x26), plus wrap-around 4WD at bottom / 4WU at top,
-    // plus closing grace mask for OK/MENU/4WU/4WD so page-flip never double-triggers!
+    // On Movie 1/2 (FilmSim-style UX): ONLY swallow ERASE (0x26) when no stock sub-dropdown
+    // is open, plus closing grace mask for OK/MENU/ERASE so modal exit never leaks!
+    // Stock 4WU/4WD/OK/MENU navigation on Movie 1/2 stays 100% native.
     LDI:8 #0x26, R12
     CMP R12, R2
-    BEQ vss_p2_yes
-
-    LDI:8 #0x34, R13
-    LD @(R13,R3), R1            // s117_this
-    LDI:8 #0x90, R13
-    LD @(R13,R1), R0            // focused_widget_id
-    LDI:8 #0x12, R12            // 4WD on footer OK (0x01170055) or row 7 (0x0117000B)
-    CMP R12, R2
-    BNE vss_p1_chk_up
-    LDI:32 #0x01170055, R12
-    CMP R12, R0
-    BEQ vss_p2_yes
-    LDI:32 #0x0117000B, R12
-    CMP R12, R0
-    BEQ vss_p2_yes
-vss_p1_chk_up:
-    LDI:8 #0x11, R12            // 4WU on row 1 (0x01170006)
-    CMP R12, R2
     BNE vss_chk_grace
-    LDI:32 #0x01170006, R12
-    CMP R12, R0
+    LDI:8 #0x34, R13
+    LD @(R13,R3), R4            // s117_this
+    CALL video_s117_dropdown_open
+    CMP #0x0, R4
     BEQ vss_p2_yes
+    BRA vss_p2_no
 
 vss_chk_grace:
     LDI:8 #0x74, R13
@@ -1269,20 +1771,17 @@ vss_chk_grace:
     OR R12, R0
     CMP #0x0, R0
     BEQ vss_p2_no
-    CMP #0x06, R2               // OK (0x01)
+    CMP #0x06, R2               // OK
     BEQ vss_p2_yes
-    CMP #0x07, R2               // MENU (0x02)
+    CMP #0x07, R2               // MENU
     BEQ vss_p2_yes
-    LDI:8 #0x11, R12
-    CMP R12, R2
-    BEQ vss_p2_yes
-    LDI:8 #0x12, R12
+    LDI:8 #0x26, R12            // ERASE
     CMP R12, R2
     BEQ vss_p2_yes
     BRA vss_p2_no
 
 vss_chk_mv:
-    // Context B: Live -MV viewfinder / recording
+    // Context B: Live -MV viewfinder / recording home screen (screen 0x1D)
     CALL video_is_mv_live
     CMP #0x0, R4
     BEQ vss_self_heal
@@ -1298,8 +1797,10 @@ vss_chk_mv:
     CMP R12, R2
     BEQ vss_yes
 
-    // When tune_axis != 0 (live ISO or Tv tuning active), swallow L/R/FDL/RDL/GREEN/OK
-    LDI:32 #0x6A017900, R3
+    // When tune_axis != 0 (live ISO or Tv tuning active), swallow L/R/FDL/GREEN/OK ONLY.
+    // Rear Dial (0x2B RDL) is NEVER swallowed in -MV so it stays 100% dedicated to Aperture!
+    CMP #0x0, R3
+    BEQ vss_no
     LDI:8 #0x40, R13
     LD @(R13,R3), R0
     CMP #0x0, R0
@@ -1315,16 +1816,14 @@ vss_chk_mv:
     LDI:8 #0x16, R12            // GREEN resets axis
     CMP R12, R2
     BEQ vss_yes
-    LDI:8 #0x2A, R12            // FDL
-    CMP R12, R2
-    BEQ vss_yes
-    LDI:8 #0x2B, R12            // RDL
+    LDI:8 #0x2A, R12            // FDL (Front Dial only!)
     CMP R12, R2
     BEQ vss_yes
     BRA vss_no
 
 vss_self_heal:
-    LDI:32 #0x6A017900, R3
+    CMP #0x0, R3
+    BEQ vss_no
     LDI:8 #0x00, R0
     LDI:8 #0x38, R13
     ST R0, @(R13,R3)            // page2_open = 0
@@ -1449,12 +1948,42 @@ vpc_scan:
     LDI:8 #0x15, R5
     LDI:8 #0x09, R6
     CALL vpi_bit
-    LDI:8 #0x2A, R5
-    LDI:8 #0x0A, R6
-    CALL vpi_bit
-    LDI:8 #0x2B, R5
-    LDI:8 #0x0B, R6
-    CALL vpi_bit
+
+    // Read signed 8-bit Front Dial delta *(int8_t*)(key_obj + 0x0D) (0x10596718..754):
+    //   > 0 (Clockwise / Right)        -> b10 (0x0400) = FDL_RIGHT (+1)
+    //   < 0 (Counter-Clockwise / Left) -> b11 (0x0800) = FDL_LEFT  (-1)
+    LDI:8 #0x0D, R13
+    LDUB @(R13,R8), R0
+    EXTSB R0
+    CMP #0x0, R0
+    BEQ vpc_chk_rdl
+    BLT vpc_fdl_left
+    LDI:20 #0x00400, R0
+    OR R0, R10
+    BRA vpc_chk_rdl
+vpc_fdl_left:
+    LDI:20 #0x00800, R0
+    OR R0, R10
+
+vpc_chk_rdl:
+    // Read signed 8-bit Rear Dial delta *(int8_t*)(key_obj + 0x0E) (used ONLY in Movie 2/2 modal;
+    // ignored & unswallowed in -MV so Rear Dial always controls Aperture cleanly!):
+    //   > 0 (Clockwise / Right)        -> b12 (0x1000) = RDL_RIGHT (+1)
+    //   < 0 (Counter-Clockwise / Left) -> b13 (0x2000) = RDL_LEFT  (-1)
+    LDI:8 #0x0E, R13
+    LDUB @(R13,R8), R0
+    EXTSB R0
+    CMP #0x0, R0
+    BEQ vpc_grace_upd
+    BLT vpc_rdl_left
+    LDI:20 #0x01000, R0
+    OR R0, R10
+    BRA vpc_grace_upd
+vpc_rdl_left:
+    LDI:20 #0x02000, R0
+    OR R0, R10
+
+vpc_grace_upd:
 
     // Update swallow_grace & swallow_mask
     LDI:8 #0x74, R13
@@ -1488,52 +2017,26 @@ vpc_early_done:
     LD @R15+, RP
     RET
 
-// ---- Context 1: Screen 0x0117 (Movie 1/2 <-> Movie 2/2) ----
+// ---- Context 1: Screen 0x0117 (FilmSim-style ERASE modal Movie 2/2) ----
 vpc_handle_s117:
     LDI:8 #0x38, R13
     LD @(R13,R9), R0            // page2_open
     CMP #0x0, R0
     BNE vpc_p2_keys
 
-    // Currently on Movie 1/2: check ERASE (b0=1), 4WD at bottom (b2=4), 4WU at top (b1=2)
+    // Currently on Movie 1/2: single-button ERASE (b0=1) opens Movie 2/2 when no sub-dropdown is open
     LDI:8 #0x01, R12
     AND R10, R12
     CMP #0x0, R12
-    BNE vpc_open_p2_top
-
-    LDI:8 #0x34, R13
-    LD @(R13,R9), R1            // s117_this
-    LDI:8 #0x90, R13
-    LD @(R13,R1), R2            // focused_widget_id
-
-    LDI:8 #0x04, R12            // 4WD
-    AND R10, R12
-    CMP #0x0, R12
-    BEQ vpc_p1_chk_up
-    LDI:32 #0x01170055, R12
-    CMP R12, R2
-    BEQ vpc_open_p2_top
-    LDI:32 #0x0117000B, R12
-    CMP R12, R2
-    BEQ vpc_open_p2_top
-
-vpc_p1_chk_up:
-    LDI:8 #0x02, R12            // 4WU
-    AND R10, R12
-    CMP #0x0, R12
     BEQ vpc_early_done
-    LDI:32 #0x01170006, R12
-    CMP R12, R2
+    LDI:8 #0x34, R13
+    LD @(R13,R9), R4            // s117_this
+    CALL video_s117_dropdown_open
+    CMP #0x0, R4
     BNE vpc_early_done
-    // Wrap from top of Movie 1/2 -> bottom row (row 6) of Movie 2/2
-    LDI:8 #0x06, R0
-    BRA vpc_enter_p2
-
-vpc_open_p2_top:
     LDI:8 #0x00, R0
-vpc_enter_p2:
     LDI:8 #0x3C, R13
-    ST R0, @(R13,R9)            // cursor_row
+    ST R0, @(R13,R9)            // cursor_row = 0
     LDI:8 #0x01, R0
     LDI:8 #0x38, R13
     ST R0, @(R13,R9)            // page2_open = 1
@@ -1548,7 +2051,7 @@ vpc_p2_keys:
     CMP #0x0, R12
     BNE vpc_close_p2
 
-    // 4WU (b1=0x02)
+    // 4WU (b1=0x02): wrap 0 -> 6 inside modal
     LDI:8 #0x02, R12
     AND R10, R12
     CMP #0x0, R12
@@ -1556,13 +2059,17 @@ vpc_p2_keys:
     LDI:8 #0x3C, R13
     LD @(R13,R9), R0
     CMP #0x0, R0
-    BEQ vpc_close_p2            // scrolling up past Row 0 returns seamlessly to Movie 1/2!
+    BNE vpc_p2_up_dec
+    LDI:8 #0x06, R0
+    BRA vpc_p2_up_st
+vpc_p2_up_dec:
     ADDN2 #-1, R0
+vpc_p2_up_st:
     ST R0, @(R13,R9)
     BRA vpc_p2_redraw
 
 vpc_p2_chk_dn:
-    // 4WD (b2=0x04)
+    // 4WD (b2=0x04): wrap 6 -> 0 inside modal
     LDI:8 #0x04, R12
     AND R10, R12
     CMP #0x0, R12
@@ -1570,8 +2077,12 @@ vpc_p2_chk_dn:
     LDI:8 #0x3C, R13
     LD @(R13,R9), R0
     CMP #0x6, R0
-    BGE vpc_close_p2            // scrolling down past Row 6 returns seamlessly to Movie 1/2!
+    BLT vpc_p2_dn_inc
+    LDI:8 #0x00, R0
+    BRA vpc_p2_dn_st
+vpc_p2_dn_inc:
     ADDN #1, R0
+vpc_p2_dn_st:
     ST R0, @(R13,R9)
     BRA vpc_p2_redraw
 
@@ -1579,7 +2090,7 @@ vpc_close_p2:
     LDI:8 #0x00, R0
     LDI:8 #0x38, R13
     ST R0, @(R13,R9)            // page2_open = 0
-    LDI:8 #0x67, R0             // swallow grace mask for OK/MENU/ERASE/4WU/4WD
+    LDI:8 #0x61, R0             // swallow grace mask for OK/MENU/ERASE
     LDI:8 #0x74, R13
     ST R0, @(R13,R9)
     LDI:8 #0x78, R13
@@ -1614,8 +2125,8 @@ vpc_p2_chk_lr:
     BRA vpc_p2_redraw
 
 vpc_p2_step:
-    // Left / FDL: b3(0x08) | b10(0x400) = 0x408 -> dir = -1
-    LDI:20 #0x00408, R12
+    // Left / FDL_LEFT / RDL_LEFT: b3(0x08) | b11(0x800) | b13(0x2000) = 0x2808 -> dir = -1
+    LDI:20 #0x02808, R12
     AND R10, R12
     CMP #0x0, R12
     BEQ vpc_p2_right
@@ -1627,8 +2138,8 @@ vpc_p2_step:
     BRA vpc_p2_redraw
 
 vpc_p2_right:
-    // Right / RDL: b4(0x10) | b11(0x800) = 0x810 -> dir = +1
-    LDI:20 #0x00810, R12
+    // Right / FDL_RIGHT / RDL_RIGHT: b4(0x10) | b10(0x400) | b12(0x1000) = 0x1410 -> dir = +1
+    LDI:20 #0x01410, R12
     AND R10, R12
     CMP #0x0, R12
     BEQ vpc_s117_done
@@ -1747,7 +2258,8 @@ vmv_row_mapped:
     CALL video_adjust_row
     BRA vmv_osd
 vmv_tune_l:
-    LDI:20 #0x00408, R12
+    // Front Dial Left ONLY (+ 4WL): b3(0x08) | b11(0x800) = 0x0808 -> dir = -1
+    LDI:20 #0x00808, R12
     AND R10, R12
     CMP #0x0, R12
     BEQ vmv_tune_r
@@ -1756,7 +2268,8 @@ vmv_tune_l:
     CALL video_adjust_row
     BRA vmv_osd
 vmv_tune_r:
-    LDI:20 #0x00810, R12
+    // Front Dial Right ONLY (+ 4WR): b4(0x10) | b10(0x400) = 0x0410 -> dir = +1
+    LDI:20 #0x00410, R12
     AND R10, R12
     CMP #0x0, R12
     BEQ vpc_clear_done
@@ -2061,6 +2574,31 @@ vkrp_zero:
     LD @R15+, RP
     RET
 
+// 5) 0x104B74D8 (key_get_value): replaces 8B prologue (1781 8fc0 8b48 8b59)
+// Swallows signed dial delta (returns 0) ONLY when video_should_swallow(key_code) == 1
+// (e.g. Front Dial 0x2A during -MV tuning or Movie 2/2; Rear Dial 0x2B passes through in -MV!).
+video_key_get_value_hook:
+    ST RP, @-R15
+    STM1 (R8,R9)
+    MOV R4, R8
+    MOV R5, R9
+    LDI:32 #0x6A01796C, R12
+    LD @R12, R0
+    LDI:32 #0x56504F4C, R1      // "VPOL" re-entrancy pass-through
+    CMP R1, R0
+    BEQ vkgv_pass
+    MOV R9, R4
+    CALL video_should_swallow
+    CMP #0x0, R4
+    BEQ vkgv_pass
+    LDI:8 #0x00, R4
+    LDM1 (R8,R9)
+    LD @R15+, RP
+    RET
+vkgv_pass:
+    LDI:32 #0x104B74E0, R12
+    JMP @R12
+
 // ============================================================================
 // OSD Renderer: Movie 2/2 Page (Screen 0x0117) & Live -MV Status / 2.39:1 Guides
 // ============================================================================
@@ -2140,6 +2678,110 @@ vfr_col:
     CMP #0x0, R6
     BNE vfr_row
 vfr_done:
+    LDM1 (R8,R9,R10,R11)
+    LD @R15+, RP
+    RET
+
+// video_blackout_rows(R4=fb_ptr, R5=y_start, R6=num_rows):
+// Replaces transparent pixels (0x7F real hardware chroma-key @ 0x107C09DC+0x7F*6, 0x00)
+// AND semi-transparent black grid/box pixels (0x10 @ 0x107C0A3C: Y=0, b4=1) with steady
+// 100% opaque pure black (CLUT 0xC1 @ 0x107C0E62: Y=1, Cb=127, Cr=128, b3=0 no-blink,
+// b4=0 opaque, b5=0xFF) while preserving native opaque OSD icons, histogram curve & level!
+video_blackout_rows:
+    ST RP, @-R15
+    STM1 (R8,R9,R10,R11)
+    LDI:32 #0x6A017900, R1
+    LDI:8 #0x64, R13
+    LD @(R13,R1), R9            // live_pitch
+    LDI:8 #0x68, R13
+    LD @(R13,R1), R10
+    LSR #15, R10
+    LSR #1, R10
+    LSR #2, R10                 // words per row = live_w / 4
+    LDI:32 #0xC1C1C1C1, R7      // 4x CLUT 0xC1 (steady non-blinking 100% opaque pure black)
+    LDI:32 #0x7F7F7F7F, R2      // 4x CLUT 0x7F (100% transparent OSD background)
+    LDI:8 #0xC1, R1
+    LDI:8 #0x7F, R3
+    MOV R4, R8
+    CMP #0x0, R5
+    BEQ vbr_chk
+vbr_skip:
+    ADDN R9, R8
+    ADDN2 #-1, R5
+    CMP #0x0, R5
+    BNE vbr_skip
+vbr_chk:
+    LDI:8 #0x10, R4             // CLUT 0x10 (50% semi-transparent black grid/box)
+    LDI:32 #0x10101010, R5      // 4x CLUT 0x10 fast path
+    CMP #0x0, R6
+    BEQ vbr_done
+vbr_row:
+    MOV R10, R12
+    MOV R8, R11
+vbr_col:
+    LD @R11, R0
+    CMP R2, R0
+    BEQ vbr_fill4
+    CMP R5, R0
+    BEQ vbr_fill4
+    CMP #0x0, R0
+    BNE vbr_partial
+vbr_fill4:
+    ST R7, @R11
+    BRA vbr_next_w
+vbr_partial:
+    LDUB @R11, R0
+    CMP R3, R0
+    BEQ vbr_w0
+    CMP R4, R0
+    BEQ vbr_w0
+    CMP #0x0, R0
+    BNE vbr_b1
+vbr_w0:
+    STB R1, @R11
+vbr_b1:
+    LDI:8 #0x01, R13
+    LDUB @(R13,R11), R0
+    CMP R3, R0
+    BEQ vbr_w1
+    CMP R4, R0
+    BEQ vbr_w1
+    CMP #0x0, R0
+    BNE vbr_b2
+vbr_w1:
+    STB R1, @(R13,R11)
+vbr_b2:
+    LDI:8 #0x02, R13
+    LDUB @(R13,R11), R0
+    CMP R3, R0
+    BEQ vbr_w2
+    CMP R4, R0
+    BEQ vbr_w2
+    CMP #0x0, R0
+    BNE vbr_b3
+vbr_w2:
+    STB R1, @(R13,R11)
+vbr_b3:
+    LDI:8 #0x03, R13
+    LDUB @(R13,R11), R0
+    CMP R3, R0
+    BEQ vbr_w3
+    CMP R4, R0
+    BEQ vbr_w3
+    CMP #0x0, R0
+    BNE vbr_next_w
+vbr_w3:
+    STB R1, @(R13,R11)
+vbr_next_w:
+    ADDN #4, R11
+    ADDN2 #-1, R12
+    CMP #0x0, R12
+    BNE vbr_col
+    ADDN R9, R8
+    ADDN2 #-1, R6
+    CMP #0x0, R6
+    BNE vbr_row
+vbr_done:
     LDM1 (R8,R9,R10,R11)
     LD @R15+, RP
     RET
@@ -2299,7 +2941,7 @@ voa_in_s117:
     LDI:32 #sprintf, R12
     CALL @R12
     LDI:32 #0x6A017980, R5
-    LDI:8 #0x0E, R6             // x_cell = 14 (top-right header area)
+    LDI:8 #0x0D, R6             // x_cell = 13 (fits cleanly inside 640px real LCD)
     LDI:8 #0x00, R7             // y_cell = 0
     LDI:8 #0x14, R0
     LDI:8 #0x2E, R1
@@ -2456,21 +3098,36 @@ voa_chk_mv:
 
 voa_mv_active:
 
-    // Draw 1-px 2.39:1 CinemaScope horizontal guide lines (y=106 and y=374) when vid_mode == 4
+    // In 2.39:1 Wide (vid_mode == 4): black out LiveView outside yellow borders (y=0..105 & y=375..H-1)
+    // with 100% opaque black (CLUT 0x02) while preserving native OSD icons, plus 1px yellow borders!
     LDI:8 #0x04, R13
     LD @(R13,R9), R0
     CMP #0x4, R0
     BNE voa_mv_badge
     MOV R8, R4
-    LDI:8 #0x6A, R5             // y = 106
+    LDI:8 #0x00, R5             // y = 0..105 (106 rows)
+    LDI:8 #0x6A, R6
+    CALL video_blackout_rows
+    MOV R8, R4
+    LDI:8 #0x6A, R5             // y = 106 (1px yellow top border)
     LDI:8 #0x01, R6
     LDI:32 #0x14141414, R7
     CALL video_fill_rows
     MOV R8, R4
-    LDI:20 #0x00176, R5         // y = 374
+    LDI:20 #0x00176, R5         // y = 374 (1px yellow bottom border)
     LDI:8 #0x01, R6
     LDI:32 #0x14141414, R7
     CALL video_fill_rows
+    LDI:8 #0x68, R13
+    LD @(R13,R9), R6
+    LDI:20 #0x0FFFF, R12
+    AND R12, R6                 // R6 = live_h
+    LDI:20 #0x00177, R5         // y = 375
+    CMP R5, R6
+    BLE voa_mv_badge
+    SUBN R5, R6                 // num_rows = live_h - 375 (105 rows on 480px LCD)
+    MOV R8, R4
+    CALL video_blackout_rows
 
 voa_mv_badge:
     // Format compact -MV top badge: "[MODE] EXP TV ISO" (with LCK/TUN prefix when active)
@@ -2543,7 +3200,7 @@ vmb_do_sprintf:
     ADDSP #0x008
 
     LDI:32 #0x6A017980, R5
-    LDI:8 #0x01, R6             // x_cell = 1
+    LDI:8 #0x00, R6             // x_cell = 0 (fits <=26 chars inside 640px real LCD)
     LDI:8 #0x00, R7             // y_cell = 0
     LDI:8 #0x40, R13
     LD @(R13,R9), R0
@@ -2557,7 +3214,15 @@ vmb_do_sprintf:
 vmb_yellow:
     LDI:8 #0x14, R0             // yellow fg when AE-L locked or actively dial-tuning
 vmb_draw:
-    LDI:8 #0x7F, R1             // translucent dark pill bg
+    LDI:8 #0x04, R13
+    LD @(R13,R9), R1
+    CMP #0x4, R1
+    BEQ vmb_bg_blk
+    LDI:8 #0x7F, R1             // translucent dark pill bg in Modes 0..3
+    BRA vmb_draw_go
+vmb_bg_blk:
+    LDI:8 #0xC1, R1             // seamless steady opaque pure black bg (CLUT 0xC1, b3=0) inside 2.39:1 top bar
+vmb_draw_go:
     CALL video_draw_str
 
 voa_clear_guard:
@@ -2611,19 +3276,20 @@ tbl_iso_q13:
     .word 0, 0x2000, 0x2D41, 0x4000, 0x5A82, 0x8000, 0xB505, 0x10000, 0x16A0A
     .word 0x20000, 0x2D414, 0x40000, 0x5A828, 0x80000, 0xB5050, 0x100000
 
-// WM8978 Input PGA word (bit 8 INPPGAU = 0x100; 0x10 = 0 dB, 0.75 dB/step):
-// 1=-6dB(0x108), 2=0dB(0x110), 3=+6dB(0x118), 4=+12dB(0x120), 5=+20dB(0x110 + 20dB boost)
+// WM8978 Input PGA word (0x100 INPPGAU | 0x080 INPPGAZC | code; 0x10=0 dB, 0.75 dB/step, +20 dB boost ON):
+// Stock init @ 0x106A9C9C is 0x0198 (+6 dB PGA + 20 dB PGABOOST).
+// 1=0dB(0x0190), 2=+6dB(0x0198), 3=+12dB(0x01A0), 4=+20.25dB(0x01AB), 5=+30dB(0x01B8)
 tbl_wm8978_pga:
-    .word 0x0198, 0x0108, 0x0110, 0x0118, 0x0120, 0x0110
+    .word 0x0198, 0x0190, 0x0198, 0x01A0, 0x01AB, 0x01B8
 
 str_p2_header:   .asciz " MOVIE 2/2 [VIDEO MOD 422]"
-str_p2_hint:     .asciz " -MV: ISO/ERS+DIAL  AEL:LCK"
+str_p2_hint:     .asciz " -MV:ISO/ERS+FDL AEL:LCK"
 str_p2_footer:   .asciz " UD:ROW LR:SET OK/ERS:1/2"
-fmt_p2_row:      .asciz "%c%-10s %-14s"
-fmt_p1_tag:      .asciz "[2/2:%s]"
-fmt_mv_badge:    .asciz "[%s] %s %s ISO%s"
-fmt_mv_tune_iso: .asciz "[%s] %s %s >ISO%s<"
-fmt_mv_tune_tv:  .asciz "[%s] %s >%s< ISO%s"
+fmt_p2_row:      .asciz "%c%-9s %-14s"
+fmt_p1_tag:      .asciz "[ERS:%s]"
+fmt_mv_badge:    .asciz "[%s] %s %s I:%s"
+fmt_mv_tune_iso: .asciz "[%s] %s %s >I%s<"
+fmt_mv_tune_tv:  .asciz "[%s] %s >%s< I%s"
 str_ael_lck:     .asciz "LCK"
 
 lbl_r0: .asciz "Mode"
@@ -2634,13 +3300,13 @@ lbl_r4: .asciz "Gamma"
 lbl_r5: .asciz "MicGain"
 lbl_r6: .asciz "4GB/HDMI"
 
-vm_0:  .asciz "Stock (422)"
+vm_0:  .asciz "Stock 30p/422"
 vm_1:  .asciz "16:9 24p HQ"
 vm_2:  .asciz "16:9 48p HQ"
 vm_3:  .asciz "3x3 OpenGate"
 vm_4:  .asciz "2.39:1 Wide"
 
-vms_0: .asciz "422"
+vms_0: .asciz "30p422"
 vms_1: .asciz "24pHQ"
 vms_2: .asciz "48pHQ"
 vms_3: .asciz "3x3OG"
@@ -2699,11 +3365,11 @@ gm_1: .asciz "Shadow-Lift"
 gm_2: .asciz "Flat-Log"
 
 mc_0: .asciz "Auto AGC"
-mc_1: .asciz "Man -6dB"
-mc_2: .asciz "Man  0dB"
-mc_3: .asciz "Man +6dB"
-mc_4: .asciz "Man +12dB"
-mc_5: .asciz "Man +20dB"
+mc_1: .asciz "Man  0dB"
+mc_2: .asciz "Man +6dB"
+mc_3: .asciz "Man +12dB"
+mc_4: .asciz "Man +20dB"
+mc_5: .asciz "Man +30dB"
 
 r6_0: .asciz "4G:OFF HDM:OSD"
 r6_1: .asciz "4G:OFF HDM:CLN"

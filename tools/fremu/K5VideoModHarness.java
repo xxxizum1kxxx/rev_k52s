@@ -54,7 +54,15 @@ public class K5VideoModHarness {
     static final int AVI_CFG_PTR = 0xC0905800;
     static final int AVI_CFG = 0xC0905820;
     static final int WM_OBJ = 0xC0905900;
-    static final int CAM_PARAM_MGR = 0xC0905A00;
+    static final int CAM_PARAM_MGR = 0xC005D9A0;
+    static final int CAM_PARAM_INIT_FLAG = 0xC005DC0C;
+    static final int CAM_PARAM_BACKEND_OBJ = 0xC0905A00;
+    static final int UI_CTRL_PTR_ADDR = 0xC006A8E0;
+    static final int UI_CTRL_OBJ = 0xC0906000;
+    static final int LV_HOME_SCREEN_OBJ = 0xC0906800;
+    static final int PLAYBACK_SCREEN_OBJ = 0xC0906900;
+    static final int AVI_PARAM_WRAPPER = 0xC0905E00;
+    static final int AVI_PARAM_BASE = 0xC0905F00;
     static final int WH_OUT = 0xC0905B00;
     static final int LV_FLAG_CELL = 0xC0905D00;
     static final int LV_OBJ = 0xC0930000;
@@ -73,19 +81,27 @@ public class K5VideoModHarness {
     static final int LCD_OSD_PITCH_REG = 0x400400CC;
     static final int HDMI_ALPHA_REG = 0x400408C0;
 
-    // Patched firmware entry points
-    static final int S117_PRIMARY_VTABLE = 0x10759260;
+    // Patched firmware entry points (verified against real constructors & UiController 0x102B1D08)
+    static final int S117_PRIMARY_VTABLE = 0x10759280;
     static final int S117_SHOW_VTABLE_SITE = 0x107592F4;
-    static final int S117_HIDE_VTABLE_SITE = 0x107592DC;
+    static final int S117_HIDE_VTABLE_SITE = 0x107592FC;
     static final int S117_STOCK_ON_SHOW = 0x104084A6;
-    static final int S117_STOCK_ON_HIDE = 0x1023017E;
+    static final int S117_STOCK_ON_HIDE = 0x1022FF60;
 
     static final int KEY_IS_PRESSED = 0x104B73A2;
     static final int KEY_IS_RISING = 0x104B744E;
     static final int KEY_IS_FALLING = 0x104B747C;
     static final int KEY_IS_REPEAT = 0x104B74AA;
+    static final int KEY_GET_VALUE = 0x104B74D8;
 
-    static final int IS_MOVIE_MODE = 0x104F7936;
+    static final int LV_GRID_3_2_SITE = 0x1040EF9E;
+    static final int LV_GRID_3_2_END = 0x1040EFA8;
+    static final int ISP_NEUTRAL_GAMMA_SITE = 0x104EE238;
+    static final int ISP_NEUTRAL_GAMMA_END = 0x104EE244;
+    static final int ISP_CCM_NEUTRAL_SITE = 0x104F0402;
+    static final int ISP_CCM_NEUTRAL_END = 0x104F040A;
+    static final int CAM_MODE_GET = 0x104F5C2C;
+    static final int CAM_PARAM_GET_MOVIE_RES = 0x104FAC3E;
     static final int CAM_PARAM_GET = 0x104FBE8A;
     static final int CAM_PARAM_BACKEND = 0x1048E68A;
     static final int GAMMA_LUT_SITE = 0x104EFBF2;
@@ -98,13 +114,22 @@ public class K5VideoModHarness {
     static final int STOP_DONE_ROLLOVER_SITE = 0x105440A2;
     static final int STOP_DONE_ROLLOVER_END = 0x105440AC;
     static final int STOP_DONE_HELPER = 0x1055281A;
+    static final int LV_VSYNC_GAIN_SITE = 0x1054755E;
+    static final int LV_VSYNC_GAIN_END = 0x10547566;
+    static final int LV_LETTERBOX_SHIFT_SITE = 0x1054DC80;
+    static final int LV_LETTERBOX_SHIFT_MOVIE = 0x1054DC88;
+    static final int LV_LETTERBOX_SHIFT_SKIP = 0x1054DCDA;
     static final int RESIZE_ACTIVE_H_SITE = 0x1054DF62;
     static final int RESIZE_ACTIVE_H_END = 0x1054DF72;
+    static final int LV_GET_DISP_HEIGHT = 0x105524A2;
     static final int JPEG_CROP_H_SITE = 0x1054F93C;
     static final int JPEG_CROP_H_END = 0x1054F94E;
     static final int MOVIE_SETUP_ENC_PLANES = 0x1054F962;
+    static final int LV_STANDBY_AE_GATE_SITE = 0x10551A62;
+    static final int LV_STANDBY_AE_SKIP = 0x10551B8E;
     static final int LV_GAIN_COMMIT_SITE = 0x10551A6E;
     static final int LV_GAIN_COMMIT_END = 0x10551A78;
+    static final int CIS_SET_DGAIN_SCALE = 0x10697B30;
     static final int LV_GET_OUT_W = 0x105525C0;
     static final int LV_GET_OUT_H = 0x105525E2;
     static final int LV_CIS_CONFIG_LOOKUP = 0x10552664;
@@ -152,8 +177,23 @@ public class K5VideoModHarness {
     static boolean mockIsMovieMode = false;
     static int mockCisTvdUs = 41666;
     static int mockCisThNs = 38518;
-    static int mockCamParamStock = 0;
+    static int mockCamParam010F = 0;
+    static int mockCamParam010C = 0x38; // FullHD 1920x1080
+    static int mockCamParam0111 = 1;    // Stock NVRAM 25fps
+    static int mockCamParam0113 = 4;    // Toy Camera Movie Digital Filter
+    static int lastCisScale = -1;
     static final List<Integer> wm8978Words = new ArrayList<>();
+
+    static void setUiMovieLive(DebuggableMemory mem, boolean movieDial, boolean lvActive, int activeScreen) {
+        mockIsMovieMode = movieDial;
+        mem.store32(CAM_PARAM_INIT_FLAG, 1);
+        mem.store32(CAM_PARAM_MGR + 0x0C, CAM_PARAM_BACKEND_OBJ);
+        mem.store32(CAM_PARAM_MGR + 0x10, CAM_PARAM_BACKEND_OBJ);
+        mem.store32(UI_CTRL_PTR_ADDR, UI_CTRL_OBJ);
+        mem.store32(UI_CTRL_OBJ + 0x3EC, lvActive ? 1 : 0);
+        mem.store32(UI_CTRL_OBJ + 0x114, LV_HOME_SCREEN_OBJ);
+        mem.store32(UI_CTRL_OBJ + 0x9C, activeScreen);
+    }
 
     static void clearKeys(DebuggableMemory mem) {
         for (int i = 0; i < 0x48; i++) {
@@ -175,12 +215,17 @@ public class K5VideoModHarness {
         mem.store8(KEYOBJ_ADDR + 0x37 + byteIdx, down ? (rp | mask) : (rp & ~mask));
     }
 
+    static void setDialDelta(DebuggableMemory mem, int byteIdx, int signedDelta) {
+        int raw = signedDelta & 0xFF;
+        int flag = (signedDelta != 0) ? 0x01 : 0x00;
+        mem.store8(KEYOBJ_ADDR + 0x04 + byteIdx, raw);
+        mem.store8(KEYOBJ_ADDR + 0x15 + byteIdx, flag);
+        mem.store8(KEYOBJ_ADDR + 0x26 + byteIdx, flag);
+        mem.store8(KEYOBJ_ADDR + 0x37 + byteIdx, flag);
+    }
+
     static void setDialState(DebuggableMemory mem, int byteIdx, boolean active) {
-        int v = active ? 0x01 : 0x00;
-        mem.store8(KEYOBJ_ADDR + 0x04 + byteIdx, v);
-        mem.store8(KEYOBJ_ADDR + 0x15 + byteIdx, v);
-        mem.store8(KEYOBJ_ADDR + 0x26 + byteIdx, v);
-        mem.store8(KEYOBJ_ADDR + 0x37 + byteIdx, v);
+        setDialDelta(mem, byteIdx, active ? 1 : 0);
     }
 
     static void pressKey(DebuggableMemory mem, int keyCode, boolean down) {
@@ -228,8 +273,15 @@ public class K5VideoModHarness {
 
     static boolean handleTraps(FrCPUState cpu, DebuggableMemory mem) {
         int pc = cpu.pc;
-        if (pc == IS_MOVIE_MODE) {
-            cpu.setReg(4, mockIsMovieMode ? 1 : 0);
+        if (pc == CAM_MODE_GET) {
+            if (cpu.getReg(4) != CAM_PARAM_MGR) {
+                throw new AssertionError("CAM_MODE_GET called with wrong singleton: 0x"
+                        + Integer.toHexString(cpu.getReg(4)));
+            }
+            // Simulate realistic ABI clobber of caller-saved R2/R3/R5..R7 to verify caller saves them!
+            cpu.setReg(2, 0xDEADBEEF);
+            cpu.setReg(3, 0xCAFEBABE);
+            cpu.setReg(4, mockIsMovieMode ? 0x1E : 0x00);
             cpu.pc = cpu.getReg(FrCPUState.RP);
             return true;
         }
@@ -244,7 +296,20 @@ public class K5VideoModHarness {
             return true;
         }
         if (pc == CAM_PARAM_BACKEND) {
-            cpu.setReg(4, mockCamParamStock);
+            int paramId = cpu.getReg(5);
+            int val;
+            if (paramId == 0x010F) val = mockCamParam010F;
+            else if (paramId == 0x010C) val = mockCamParam010C;
+            else if (paramId == 0x0111) val = mockCamParam0111;
+            else if (paramId == 0x0113) val = mockCamParam0113;
+            else val = 0;
+            cpu.setReg(4, val);
+            cpu.pc = cpu.getReg(FrCPUState.RP);
+            return true;
+        }
+        if (pc == CIS_SET_DGAIN_SCALE) {
+            lastCisScale = cpu.getReg(5);
+            cpu.setReg(4, 0);
             cpu.pc = cpu.getReg(FrCPUState.RP);
             return true;
         }
@@ -325,6 +390,18 @@ public class K5VideoModHarness {
         return cpu.getReg(4);
     }
 
+    static int turnDialNative(FrEmulator emu, FrCPUState cpu, DebuggableMemory mem,
+                              int keyCode, int signedDelta) throws Exception {
+        clearKeys(mem);
+        int byteIdx = (keyCode == KEY_FDL) ? 9 : 10;
+        setDialDelta(mem, byteIdx, signedDelta);
+        int val = call(emu, cpu, mem, KEY_GET_VALUE, KEYOBJ_ADDR, keyCode, 0, 0);
+        call(emu, cpu, mem, KEY_IS_RISING, KEYOBJ_ADDR, keyCode, 0, 0);
+        clearKeys(mem);
+        call(emu, cpu, mem, KEY_IS_RISING, KEYOBJ_ADDR, keyCode, 0, 0);
+        return val;
+    }
+
     static int tapKeyNative(FrEmulator emu, FrCPUState cpu, DebuggableMemory mem, int keyCode) throws Exception {
         clearKeys(mem);
         pressKey(mem, keyCode, true);
@@ -363,6 +440,7 @@ public class K5VideoModHarness {
                 int argb;
                 switch (v) {
                     case 0x00: argb = 0xFF0F172A; break;
+                    case 0x02: argb = 0xFF000000; break;
                     case 0x7F: argb = 0xFF1E293B; break;
                     case 0x2E: argb = 0xFF0B1120; break;
                     case 0xFF: argb = 0xFFF8FAFC; break;
@@ -428,6 +506,14 @@ public class K5VideoModHarness {
             throw new AssertionError("Flat-Log LUT curve endpoints unexpected");
         }
 
+        // Verify Screen 0x0117 constructor literally writes primary vptr 0x10759280
+        // and that the wrong old hide slot 0x107592DC remains untouched stock (0x1023017E)!
+        if (mem.load32(0x104083FC) != S117_PRIMARY_VTABLE) {
+            throw new AssertionError("Screen 0x0117 ctor vptr mismatch vs 0x10759280");
+        }
+        if (mem.load32(0x107592DC) != 0x1023017E) {
+            throw new AssertionError("Unrelated vtable slot 0x107592DC was unexpectedly modified");
+        }
         // Set up OSD MMIO, Screen 0x0117 mock object, CCisDriver mock vtable, and dirty cold-boot SRAM
         mem.store16(LCD_OSD_WIDTH_REG, FB_W);
         mem.store16(LCD_OSD_HEIGHT_REG, FB_H);
@@ -441,6 +527,16 @@ public class K5VideoModHarness {
         mem.store8(S117_OBJ + 0x49, 0);
         mem.store32(S117_OBJ + 0x64, S117_ROOT_WIDGET);
         mem.store32(S117_OBJ + 0x90, 0x01170006);
+
+        // Set up AVI param table for Mode 0 auto 1080p25->30p check (0x1048CD8C reads base + 0xEA + paramId)
+        mem.store32(AVI_OBJ + 0x04, AVI_PARAM_WRAPPER);
+        mem.store32(AVI_PARAM_WRAPPER + 0x10, AVI_PARAM_BASE);
+        mem.store8(AVI_PARAM_BASE + 0x3B4 + 0xEA + 0x010C, 0x38); // FullHD 1920x1080
+        mem.store8(AVI_PARAM_BASE + 0x3B4 + 0xEA + 0x0111, 1);    // Stale stock NVRAM 25fps
+
+        // Cold-boot state: CameraParam singleton and UiController not yet initialized!
+        mem.store32(CAM_PARAM_INIT_FLAG, 0);
+        mem.store32(UI_CTRL_PTR_ADDR, 0);
 
         mem.store32(LV_OBJ + 0x84, CIS_OBJ);
         mem.store32(LV_OBJ + 0x3740, LV_FLAG_CELL);
@@ -469,14 +565,23 @@ public class K5VideoModHarness {
         emu.setContext(mem, cpu, ic);
 
         // =====================================================================
-        // V0: Cold-Boot Isolation, Still Mode Pass-Through & FilmSim Coexistence
+        // V0: Cold-Boot Isolation, Still Mode Pass-Through, Playback Safety & FilmSim Coexistence
         // =====================================================================
-        mockIsMovieMode = false;
-        // Read-only driver hooks must NOT touch dirty cold-boot SRAM (0xA5A5A5A5) before UI runs!
+        // 0a) True cold boot (CAM_PARAM_INIT_FLAG=0, UI_CTRL=0): MENU+Power-ON & driver hooks safe!
         runUntil(emu, cpu, mem, CIS_SET_LV_MODE, CIS_OBJ, 1, 0, 0, CIS_SET_LV_MODE_APPLY, 100);
         if (cpu.getReg(5) != 0x09 || mem.load32(VID_STATE) != 0xA5A5A5A5) {
             throw new AssertionError("V0: Read-only CIS driver hook modified cold-boot SRAM");
         }
+        clearKeys(mem);
+        pressKey(mem, KEY_MENU, true);
+        int menuCold = call(emu, cpu, mem, KEY_IS_PRESSED, KEYOBJ_ADDR, KEY_MENU, 0, 0);
+        clearKeys(mem);
+        if (menuCold != 1 || mem.load32(VID_STATE) != 0xA5A5A5A5) {
+            throw new AssertionError("V0: Cold-boot MENU+Power-ON check failed or dirtied SRAM");
+        }
+
+        // 0b) Still mode (dial != -MV): zero OSD writes, zero key swallowing
+        setUiMovieLive(mem, false, true, LV_HOME_SCREEN_OBJ);
         fillFb(mem, 0x55);
         call(emu, cpu, mem, LCD_DMA_SET_OSD_ADDR, HW_DISP_OBJ, FB_ADDR, 0, 0);
         if (mem.load32(LCD_OSD_ADDR_REG) != (FB_ADDR & 0x3FFFFFF0) || countNotEqual(mem, 0x55) != 0) {
@@ -492,19 +597,65 @@ public class K5VideoModHarness {
                 throw new AssertionError("V0: Key 0x" + Integer.toHexString(kc) + " swallowed outside -MV");
             }
         }
-        // Coexistence with FilmSim Screen 0x0113 ("CISC" @ 0x6A017870): even if dial is in -MV,
-        // ERASE inside Screen 0x0113 must NOT be intercepted by `video`!
-        mockIsMovieMode = true;
+        // 0c) Playback / MENU while mode dial IS on -MV: LV stopped or active_screen != screen[0x1D]
+        //     -> ERASE MUST pass through for Playback delete and -MV badge MUST NOT bleed!
+        setUiMovieLive(mem, true, false, PLAYBACK_SCREEN_OBJ);
+        fillFb(mem, 0x66);
+        call(emu, cpu, mem, LCD_DMA_SET_OSD_ADDR, HW_DISP_OBJ, FB_ADDR, 0, 0);
+        clearKeys(mem);
+        pressKey(mem, KEY_ERASE, true);
+        int eraseInPlayback = call(emu, cpu, mem, KEY_IS_PRESSED, KEYOBJ_ADDR, KEY_ERASE, 0, 0);
+        clearKeys(mem);
+        if (eraseInPlayback != 1 || countNotEqual(mem, 0x66) != 0) {
+            throw new AssertionError("V0: video hijacked ERASE or bled OSD into Playback while dial=-MV");
+        }
+        // Even with LV still running, an overlay screen (e.g. INFO Control Panel / WB) must NOT bleed!
+        setUiMovieLive(mem, true, true, PLAYBACK_SCREEN_OBJ);
+        fillFb(mem, 0x77);
+        call(emu, cpu, mem, LCD_DMA_SET_OSD_ADDR, HW_DISP_OBJ, FB_ADDR, 0, 0);
+        if (countNotEqual(mem, 0x77) != 0) {
+            throw new AssertionError("V0: video bled OSD onto non-0x1D overlay screen while dial=-MV");
+        }
+        // 0d) Coexistence with FilmSim Screen 0x0113 ("CISC" @ 0x6A017870) while dial is in -MV:
+        setUiMovieLive(mem, true, true, LV_HOME_SCREEN_OBJ);
         mem.store32(FILMSIM_STATE + 0x70, CISC_MAGIC);
         clearKeys(mem);
         pressKey(mem, KEY_ERASE, true);
         int eraseDuringCisc = call(emu, cpu, mem, KEY_IS_PRESSED, KEYOBJ_ADDR, KEY_ERASE, 0, 0);
         clearKeys(mem);
         mem.store32(FILMSIM_STATE + 0x70, 0);
-        mockIsMovieMode = false;
         if (eraseDuringCisc != 1) {
             throw new AssertionError("V0: video intercepted ERASE while FilmSim Screen 0x0113 was open");
         }
+
+        // 0e) Mode 0 automatic 1080p25 -> 1080p30 upgrade (stale NVRAM res=0x38, fps=1 -> returns 2),
+        //     while 720p25 (res=0x26, fps=1 -> stays 1) and 1080p24 (fps=0 -> stays 0) stay untouched!
+        mem.store32(VID_STATE + 0x04, 0);
+        mockCamParam010C = 0x38;
+        mockCamParam0111 = 1;
+        if (call(emu, cpu, mem, CAM_PARAM_GET, CAM_PARAM_MGR, 0x0111, 0, 0) != 2) {
+            throw new AssertionError("V0: Mode 0 did not auto-upgrade stale NVRAM 1080p25 -> 1080p30");
+        }
+        if (call(emu, cpu, mem, AVI_GET_FPS_ENUM, AVI_OBJ, 0, 0, 0) != 2) {
+            throw new AssertionError("V0: Mode 0 AVI fps_enum did not auto-upgrade 1080p25 -> 30p (2)");
+        }
+        mockCamParam010C = 0x26; // 720p25 stays 25p
+        mem.store8(AVI_PARAM_BASE + 0x3B4 + 0xEA + 0x010C, 0x26);
+        if (call(emu, cpu, mem, CAM_PARAM_GET, CAM_PARAM_MGR, 0x0111, 0, 0) != 1
+                || call(emu, cpu, mem, AVI_GET_FPS_ENUM, AVI_OBJ, 0, 0, 0) != 1) {
+            throw new AssertionError("V0: Mode 0 wrongly altered 720p25 fps");
+        }
+        mockCamParam010C = 0x38;
+        mockCamParam0111 = 0; // 1080p24 stays 24p
+        mem.store8(AVI_PARAM_BASE + 0x3B4 + 0xEA + 0x010C, 0x38);
+        mem.store8(AVI_PARAM_BASE + 0x3B4 + 0xEA + 0x0111, 0);
+        if (call(emu, cpu, mem, CAM_PARAM_GET, CAM_PARAM_MGR, 0x0111, 0, 0) != 0
+                || call(emu, cpu, mem, AVI_GET_FPS_ENUM, AVI_OBJ, 0, 0, 0) != 0) {
+            throw new AssertionError("V0: Mode 0 wrongly altered 1080p24 fps");
+        }
+        mockCamParam0111 = 1;
+        mem.store8(AVI_PARAM_BASE + 0x3B4 + 0xEA + 0x0111, 1);
+        setUiMovieLive(mem, false, false, 0);
 
         // =====================================================================
         // V1: All 4 Custom High-IQ Video Modes, YUV 4:2:2 Planes & OpenDML AVI
@@ -612,6 +763,20 @@ public class K5VideoModHarness {
                 throw new AssertionError("V1 mode " + mode + " avi_get_fps_enum mismatch");
             }
 
+            // 5b) Screen 0x1D LiveView aspect framing & Rear LCD composition grid:
+            //     Mode 3 (3x3 Open-Gate) returns 0x01 -> full 3:2 480px LCD + R1=0 3:2 grid;
+            //     Modes 1, 2, 4 return 0x38 -> 16:9 base framing + R1=1 16:9 grid.
+            int uiRes = call(emu, cpu, mem, CAM_PARAM_GET_MOVIE_RES, CAM_PARAM_MGR, 0, 0, 0);
+            int expUiRes = (mode == 3) ? 0x01 : 0x38;
+            if (uiRes != expUiRes) {
+                throw new AssertionError("V1 mode " + mode + " cam_param_get_movie_res UI mismatch: " + uiRes);
+            }
+            runUntil(emu, cpu, mem, LV_GRID_3_2_SITE, uiRes, 0, 0, 0, LV_GRID_3_2_END, 1_000);
+            int expGrid = (mode == 3) ? 0 : 1;
+            if (cpu.getReg(1) != expGrid) {
+                throw new AssertionError("V1 mode " + mode + " Rear LCD grid aspect mismatch: " + cpu.getReg(1));
+            }
+
             // 6) Real OpenDML AVI RIFF header build: BOTH Sound=ON (0x106282FE) & Sound=OFF (0x106289BA)
             mem.store32(AVI_CFG_PTR, AVI_CFG);
             mem.store32(AVI_CFG_PTR + 4, AVI_CFG + 0x40);
@@ -685,11 +850,58 @@ public class K5VideoModHarness {
             }
         }
 
+        // Verify Mode 3 (3x3 Open-Gate) Rear LCD full 3:2 LiveView height (0x1A8 = 424 px vs 0x168 = 360 px)
+        // and zero 64-row YUV top-letterbox DMA shift (0x1054DC80 -> 0x1054DCDA with live R0/R3/R4/R5 intact)!
+        for (int[] tc : new int[][]{{3, 0x1A8, LV_LETTERBOX_SHIFT_SKIP}, {1, 0x168, LV_LETTERBOX_SHIFT_MOVIE},
+                {4, 0x168, LV_LETTERBOX_SHIFT_MOVIE}, {0, 0x168, LV_LETTERBOX_SHIFT_MOVIE}}) {
+            mem.store32(VID_STATE + 0x04, tc[0]);
+            int sp = STACK_TOP - 0x60;
+            mem.store32(sp, 1); // arg4 = movie_res_idx = 1 (1080p 16:9 in NVRAM)
+            cpu.clear();
+            cpu.pc = LV_GET_DISP_HEIGHT;
+            cpu.setReg(4, LV_OBJ);
+            cpu.setReg(5, 0); // disp_type = 0 (Rear LCD 640x480)
+            cpu.setReg(6, 0); // is_zoom = 0
+            cpu.setReg(7, 1); // is_movie = 1
+            cpu.setReg(FrCPUState.SP, sp);
+            cpu.setReg(FrCPUState.RP, RET_SENTINEL);
+            long st = 0;
+            while (cpu.pc != RET_SENTINEL && st < 500) {
+                emu.onClockTick();
+                st++;
+            }
+            if (cpu.pc != RET_SENTINEL || cpu.getReg(4) != tc[1]) {
+                throw new AssertionError(String.format("V1 lv_get_disp_height failed mode=%d: got=0x%X exp=0x%X",
+                        tc[0], cpu.getReg(4), tc[1]));
+            }
+            // Test 0x1054DC80 letterbox shift gate
+            int fp = STACK_TOP - 0x200;
+            mem.store8(fp + 0x1F, 1); // is_movie = 1
+            cpu.clear();
+            cpu.pc = LV_LETTERBOX_SHIFT_SITE;
+            cpu.setReg(0, 0x1234);
+            cpu.setReg(3, 0x56);
+            cpu.setReg(4, 0x789A);
+            cpu.setReg(5, 0xBCDE);
+            cpu.setReg(14, fp);
+            cpu.setReg(FrCPUState.SP, STACK_TOP - 0x80);
+            st = 0;
+            while (cpu.pc != LV_LETTERBOX_SHIFT_MOVIE && cpu.pc != LV_LETTERBOX_SHIFT_SKIP && st < 200) {
+                emu.onClockTick();
+                st++;
+            }
+            if (cpu.pc != tc[2] || cpu.getReg(0) != 0x1234 || cpu.getReg(3) != 0x56
+                    || cpu.getReg(4) != 0x789A || cpu.getReg(5) != 0xBCDE || cpu.getReg(6) != 0) {
+                throw new AssertionError(String.format("V1 LV letterbox shift hook failed mode=%d: pc=0x%X",
+                        tc[0], cpu.pc));
+            }
+        }
+
         // =====================================================================
         // V2: 3-Axis Exposure Lock (P, Av, Cinema TAv, Manual M) & AE-L Freeze
         // =====================================================================
-        mockIsMovieMode = true;
-        mockCamParamStock = 0; // stock Movie Aperture Control = Auto (0)
+        setUiMovieLive(mem, true, true, LV_HOME_SCREEN_OBJ);
+        mockCamParam010F = 0; // stock Movie Aperture Control = Auto (0)
 
         // 1) Auto P (exp_mode=0) -> cam_param_get(0x010F)=0; Av/TAv/M (1..3) -> 1 (Fixed)
         mem.store32(VID_STATE + 0x08, 0);
@@ -766,6 +978,55 @@ public class K5VideoModHarness {
             throw new AssertionError("V2: Manual M Tv/ISO lock failed");
         }
 
+        // 4b) Per-VSYNC WYSIWYG LiveView / Histogram & Movie frames 1..N gain commit (0x1054755E)
+        //     + Standby -MV LiveView AE gate (0x10551A62): locks gain every VSYNC, immune to +-EV!
+        mem.store16(LV_OBJ + 0x3572, 2);             // VSYNC ring index = 2
+        mem.store32(LV_OBJ + 0x3588 + 2 * 4, 0x4000); // auto-AE + EV wants ISO 200 (0x4000)
+        cpu.clear();
+        cpu.pc = LV_VSYNC_GAIN_SITE;
+        cpu.setReg(8, LV_OBJ);
+        cpu.setReg(13, 0x3572);
+        cpu.setReg(0, 0x3588);
+        cpu.setReg(FrCPUState.SP, STACK_TOP - 0x40);
+        while (cpu.pc != LV_VSYNC_GAIN_END) {
+            if (handleTraps(cpu, mem)) continue;
+            emu.onClockTick();
+        }
+        if (cpu.getReg(0) != 0x20000) {
+            throw new AssertionError("V2: Per-VSYNC gain hook failed to lock ISO 1600: 0x"
+                    + Integer.toHexString(cpu.getReg(0)));
+        }
+        // Standby -MV LV gate (R0 == 0): when Manual M / TAv / AE-L active, applies 0x400 unity
+        // scale and enters LV_GAIN_COMMIT_SITE (0x10551A6E); in Auto P or Still LV, skips to 0x10551B8E.
+        lastCisScale = -1;
+        cpu.clear();
+        cpu.pc = LV_STANDBY_AE_GATE_SITE;
+        cpu.setReg(0, 0);
+        cpu.setReg(8, LV_OBJ);
+        cpu.setReg(FrCPUState.SP, STACK_TOP - 0x40);
+        while (cpu.pc != LV_GAIN_COMMIT_SITE && cpu.pc != LV_STANDBY_AE_SKIP) {
+            if (handleTraps(cpu, mem)) continue;
+            emu.onClockTick();
+        }
+        if (cpu.pc != LV_GAIN_COMMIT_SITE || lastCisScale != 0x0400) {
+            throw new AssertionError("V2: Standby -MV LV gate did not enforce WYSIWYG gain & 0x400 scale");
+        }
+        setUiMovieLive(mem, false, true, LV_HOME_SCREEN_OBJ); // Still LV -> must skip!
+        lastCisScale = -1;
+        cpu.clear();
+        cpu.pc = LV_STANDBY_AE_GATE_SITE;
+        cpu.setReg(0, 0);
+        cpu.setReg(8, LV_OBJ);
+        cpu.setReg(FrCPUState.SP, STACK_TOP - 0x40);
+        while (cpu.pc != LV_GAIN_COMMIT_SITE && cpu.pc != LV_STANDBY_AE_SKIP) {
+            if (handleTraps(cpu, mem)) continue;
+            emu.onClockTick();
+        }
+        if (cpu.pc != LV_STANDBY_AE_SKIP || lastCisScale != -1) {
+            throw new AssertionError("V2: Standby LV gate altered Still LiveView");
+        }
+        setUiMovieLive(mem, true, true, LV_HOME_SCREEN_OBJ);
+
         // 5) Live -MV AE-L (0x15) zero-jump freeze & unfreeze
         int aelSwallowed = tapKeyNative(emu, cpu, mem, KEY_AEL);
         if (aelSwallowed != 0 || mem.load32(VID_STATE + 0x14) != 1
@@ -794,25 +1055,49 @@ public class K5VideoModHarness {
         }
 
         // =====================================================================
-        // V3: Screen 0x0117 (Movie 1/2 <-> Movie 2/2), -MV Shortcuts & Extras
+        // V3: Screen 0x0117 (FilmSim-style ERASE modal Movie 2/2), -MV Shortcuts & Extras
         // =====================================================================
-        mockIsMovieMode = false;
+        setUiMovieLive(mem, false, false, S117_OBJ);
         fillFb(mem, 0);
+        // Prime cached OSD framebuffer handle once (as prior screens do before onShow),
+        // then verify video_s117_enter_hook IMMEDIATELY stamps "[ERS:...]" on initial onShow!
+        call(emu, cpu, mem, LCD_DMA_SET_OSD_ADDR, HW_DISP_OBJ, FB_ADDR, 0, 0);
+        mem.store32(S117_OBJ + 0x90, 0x01170006);
         call(emu, cpu, mem, s117ShowHook, S117_OBJ, 0, 0, 0);
         if (mem.load32(VID_STATE + 0x30) != S117_MAGIC || mem.load32(VID_STATE + 0x38) != 0) {
             throw new AssertionError("V3: Screen 0x0117 onShow did not arm S117 on Movie 1/2");
         }
-        // Commit Movie 1/2 OSD -> top-right "[2/2:ERS]" tag stamped cleanly
-        call(emu, cpu, mem, LCD_DMA_SET_OSD_ADDR, HW_DISP_OBJ, FB_ADDR, 0, 0);
         if (countNonZeroPixels(mem, 0, 48, 200, FB_W) < 400) {
-            throw new AssertionError("V3: Movie 1/2 top-right page indicator not rendered");
+            throw new AssertionError("V3: Movie 1/2 top-right ERASE hint not stamped immediately on onShow");
         }
 
-        // Flip Movie 1/2 -> Movie 2/2 via 4WD wrap from footer OK widget (0x01170055)
+        // Verify stock 4WD/4WU pass through untouched on Movie 1/2 (no fragile wrap hijack!)
         mem.store32(S117_OBJ + 0x90, 0x01170055);
-        int wrapRet = tapKeyNative(emu, cpu, mem, KEY_4WD);
-        if (wrapRet != 0 || mem.load32(VID_STATE + 0x38) != 1 || mem.load32(VID_STATE + 0x3C) != 0) {
-            throw new AssertionError("V3: 4WD wrap from Movie 1/2 footer failed to open Movie 2/2");
+        int p1DownRet = tapKeyNative(emu, cpu, mem, KEY_4WD);
+        if (p1DownRet != 1 || mem.load32(VID_STATE + 0x38) != 0) {
+            throw new AssertionError("V3: 4WD on Movie 1/2 should remain 100% stock");
+        }
+        // Verify ERASE is ignored when a stock sub-dropdown (e.g. 0x01170014) is open!
+        mem.store32(S117_OBJ + 0x90, 0x01170014);
+        int ddEraseRet = tapKeyNative(emu, cpu, mem, KEY_ERASE);
+        if (ddEraseRet != 1 || mem.load32(VID_STATE + 0x38) != 0) {
+            throw new AssertionError("V3: ERASE wrongly opened Movie 2/2 while sub-dropdown was open");
+        }
+
+        // Open Movie 2/2 via single-button ERASE on main Movie 1/2 row (0x01170006)
+        mem.store32(S117_OBJ + 0x90, 0x01170006);
+        int eraseOpenRet = tapKeyNative(emu, cpu, mem, KEY_ERASE);
+        if (eraseOpenRet != 0 || mem.load32(VID_STATE + 0x38) != 1 || mem.load32(VID_STATE + 0x3C) != 0) {
+            throw new AssertionError("V3: ERASE on Movie 1/2 failed to open Movie 2/2");
+        }
+        // Inside Movie 2/2, 4WU at Row 0 wraps cleanly to Row 6 (and 4WD wraps back to Row 0)
+        tapKeyNative(emu, cpu, mem, KEY_4WU);
+        if (mem.load32(VID_STATE + 0x38) != 1 || mem.load32(VID_STATE + 0x3C) != 6) {
+            throw new AssertionError("V3: 4WU at Row 0 did not wrap to Row 6 inside Movie 2/2");
+        }
+        tapKeyNative(emu, cpu, mem, KEY_4WD);
+        if (mem.load32(VID_STATE + 0x38) != 1 || mem.load32(VID_STATE + 0x3C) != 0) {
+            throw new AssertionError("V3: 4WD at Row 6 did not wrap to Row 0 inside Movie 2/2");
         }
         int p2Pixels = countNonZeroPixels(mem, 0, FB_H, 0, FB_W);
         if (p2Pixels < 250_000
@@ -847,31 +1132,89 @@ public class K5VideoModHarness {
                 || mem.load32(STUB_COUNTERS + 4) != redBefore + 1) {
             throw new AssertionError("V3: Closing Movie 2/2 via OK failed redraw/grace checks");
         }
-        // Exit Screen 0x0117 via onHide
+        // Exit Screen 0x0117 via real onHide (0x107592FC -> 0x1022FF60)
         call(emu, cpu, mem, s117HideHook, S117_OBJ, 0, 0, 0);
         if (mem.load32(VID_STATE + 0x30) != 0) {
             throw new AssertionError("V3: Screen 0x0117 onHide did not clear S117 sentinel");
         }
 
-        // Live -MV woken ISO (0x21) + RDL and 2.39:1 guide lines (y=106, y=374)
-        mockIsMovieMode = true;
+        // Live -MV woken ISO (0x21) + ERASE (0x26) shutter via Front Dial ONLY (signed left/right),
+        // leaving Rear Dial (0x2B) 100% unswallowed & dedicated to Aperture!
+        setUiMovieLive(mem, true, true, LV_HOME_SCREEN_OBJ);
+        mem.store32(VID_STATE + 0x08, 0); // Auto P
+        mem.store32(VID_STATE + 0x0C, 1); // 180d Sync
         mem.store32(VID_STATE + 0x10, 0); // ISO AUTO
         tapKeyNative(emu, cpu, mem, KEY_ISO);
         if (mem.load32(VID_STATE + 0x40) != 1) throw new AssertionError("V3: -MV ISO button did not arm tune_axis=1");
-        tapKeyNative(emu, cpu, mem, KEY_RDL);
-        if (mem.load32(VID_STATE + 0x10) != 1) throw new AssertionError("V3: -MV ISO RDL did not step to ISO 100");
+        int fdlSwallowedR1 = turnDialNative(emu, cpu, mem, KEY_FDL, +1); // Right -> AUTO(0) -> 100(1)
+        int fdlSwallowedR2 = turnDialNative(emu, cpu, mem, KEY_FDL, +2); // Right -> 100(1) -> 140(2)
+        int fdlSwallowedL1 = turnDialNative(emu, cpu, mem, KEY_FDL, -1); // Left  -> 140(2) -> 100(1)
+        if (fdlSwallowedR1 != 0 || fdlSwallowedR2 != 0 || fdlSwallowedL1 != 0
+                || mem.load32(VID_STATE + 0x10) != 1) {
+            throw new AssertionError("V3: -MV Front Dial signed L/R step or key_get_value swallow failed: iso_idx="
+                    + mem.load32(VID_STATE + 0x10));
+        }
+        // Rear Dial (+2 / -2) in -MV MUST pass through key_get_value untouched for Aperture and NOT touch iso_idx!
+        int rdlPassR = turnDialNative(emu, cpu, mem, KEY_RDL, +2);
+        int rdlPassL = turnDialNative(emu, cpu, mem, KEY_RDL, -2);
+        if (rdlPassR != 2 || rdlPassL != -2 || mem.load32(VID_STATE + 0x10) != 1) {
+            throw new AssertionError("V3: Rear Dial was hijacked or blocked in -MV: r=" + rdlPassR
+                    + " l=" + rdlPassL + " iso=" + mem.load32(VID_STATE + 0x10));
+        }
+        tapKeyNative(emu, cpu, mem, KEY_ERASE);
+        if (mem.load32(VID_STATE + 0x40) != 2 || mem.load32(VID_STATE + 0x08) != 2) {
+            throw new AssertionError("V3: -MV ERASE did not arm tune_axis=2 & promote P->Cinema TAv");
+        }
+        turnDialNative(emu, cpu, mem, KEY_FDL, +1); // 180d(1) -> 1/24(2)
+        turnDialNative(emu, cpu, mem, KEY_FDL, +1); // 1/24(2) -> 1/25(3)
+        turnDialNative(emu, cpu, mem, KEY_FDL, -1); // 1/25(3) -> 1/24(2)
+        if (mem.load32(VID_STATE + 0x0C) != 2) {
+            throw new AssertionError("V3: -MV Tv Front Dial signed L/R step failed: tv_idx="
+                    + mem.load32(VID_STATE + 0x0C));
+        }
+        // Verify GREEN (0x16) is swallowed in -MV tuning and resets Tv -> 180d (1)
+        clearKeys(mem);
+        pressKey(mem, KEY_GREEN, true);
+        int greenSwallowed = call(emu, cpu, mem, KEY_IS_PRESSED, KEYOBJ_ADDR, KEY_GREEN, 0, 0);
+        clearKeys(mem);
+        tapKeyNative(emu, cpu, mem, KEY_GREEN);
+        if (greenSwallowed != 0 || mem.load32(VID_STATE + 0x0C) != 1) {
+            throw new AssertionError("V3: -MV GREEN swallow or Tv reset failed");
+        }
         tapKeyNative(emu, cpu, mem, KEY_OK);
         if (mem.load32(VID_STATE + 0x40) != 0) throw new AssertionError("V3: OK did not exit -MV tuning");
 
-        fillFb(mem, 0);
+        // 2.39:1 Wide (Mode 4): verify y=0..105 & y=375..479 replace transparent 0x7F AND
+        // semi-transparent grid pixels (CLUT 0x10) with steady opaque pure black (CLUT 0xC1, b3=0),
+        // native opaque OSD icons survive untouched, y=106 & y=374 are 1px yellow (0x14),
+        // and y=107..373 stay 0x7F (with active-area 0x10 grid lines untouched)!
+        fillFb(mem, 0x7F);
+        mem.store8(FB_ADDR + 20 * FB_W + 650, 0xFF);  // simulated native REC/battery icon in top bar
+        mem.store8(FB_ADDR + 450 * FB_W + 600, 0xFF); // simulated native Aperture/timer icon in bottom bar
+        mem.store8(FB_ADDR + 80 * FB_W + 240, 0x10);  // simulated semi-transparent grid line in top black bar
+        mem.store8(FB_ADDR + 400 * FB_W + 240, 0x10); // simulated semi-transparent grid line in bottom black bar
+        mem.store8(FB_ADDR + 240 * FB_W + 240, 0x10); // simulated grid line inside active 2.39:1 frame
         call(emu, cpu, mem, LCD_DMA_SET_OSD_ADDR, HW_DISP_OBJ, FB_ADDR, 0, 0);
-        if (mem.loadUnsigned8(FB_ADDR + 106 * FB_W + 360) != 0x14
+        if (mem.loadUnsigned8(FB_ADDR + 50 * FB_W + 360) != 0xC1
+                || mem.loadUnsigned8(FB_ADDR + 420 * FB_W + 360) != 0xC1
+                || mem.loadUnsigned8(FB_ADDR + 80 * FB_W + 240) != 0xC1
+                || mem.loadUnsigned8(FB_ADDR + 400 * FB_W + 240) != 0xC1
+                || mem.loadUnsigned8(FB_ADDR + 240 * FB_W + 240) != 0x10
+                || mem.loadUnsigned8(FB_ADDR + 20 * FB_W + 650) != 0xFF
+                || mem.loadUnsigned8(FB_ADDR + 450 * FB_W + 600) != 0xFF
+                || mem.loadUnsigned8(FB_ADDR + 106 * FB_W + 360) != 0x14
                 || mem.loadUnsigned8(FB_ADDR + 374 * FB_W + 360) != 0x14
-                || countNonZeroPixels(mem, 0, 48, 0, FB_W) < 800) {
-            throw new AssertionError("V3: -MV 2.39:1 CinemaScope guides or top status badge missing");
+                || mem.loadUnsigned8(FB_ADDR + 240 * FB_W + 360) != 0x7F) {
+            throw new AssertionError("V3: -MV 2.39:1 opaque black letterbox / grid absorption / icon preservation failed");
+        }
+        if (outDir != null) {
+            saveFbPng(mem, outDir.resolve("mv_239_letterbox_720x480.png"));
         }
 
-        // Gamma LUT hook (0=stock, 1=Shadow-Lift 0x107B4EF2, 2=Flat-Log 0x107D2800)
+        // Gamma LUT hook (0=stock, 1=Shadow-Lift 0x107B4EF2, 2=Flat-Log 0x107D2800) + automatic
+        // bypass of Movie Digital Filter (0x0113), Custom Image sliders/Key+4, and FilmSim CCM!
+        int ispParam = 0xC0907000;
+        int ispStage = 0xC0907200;
         mem.store32(VID_STATE + 0x20, 1);
         runUntil(emu, cpu, mem, GAMMA_LUT_SITE, 0, 0, 0, 0, GAMMA_LUT_RESUME_CUSTOM, 10_000);
         if (cpu.getReg(1) != SHADOW_LIFT_LUT_VA || cpu.getReg(2) != SHADOW_LIFT_LUT_VA) {
@@ -882,22 +1225,81 @@ public class K5VideoModHarness {
         if (cpu.getReg(1) != FLAT_LOG_LUT_VA || cpu.getReg(2) != FLAT_LOG_LUT_VA) {
             throw new AssertionError("V3: Flat-Log Gamma LUT pointer mismatch");
         }
+        // In -MV with Flat-Log: Movie Digital Filter (0x0113) -> 0 (OFF), CI sliders/Key+4 -> neutral, CCM -> Natural
+        if (call(emu, cpu, mem, CAM_PARAM_GET, CAM_PARAM_MGR, 0x0113, 0, 0) != 0) {
+            throw new AssertionError("V3: Movie Digital Filter 0x0113 not bypassed on Flat-Log");
+        }
+        mem.store32(ispParam + 0x40, 5); // Film slot
+        mem.store32(ispParam + 0x04, 7); // Contrast +3
+        mem.store32(ispParam + 0x08, 8); // High/Low Key +4!
+        mem.store32(ispParam + 0x0C, 6); // Saturation +2
+        mem.store8(ispParam + 0x67, 1);  // Shadow Correction ON
+        mem.store8(ispParam + 0x6E, 1);  // Monochrome ON
+        mem.store8(ispParam + 0xC9, 1);  // Cross-Process ON
+        cpu.clear();
+        cpu.pc = ISP_NEUTRAL_GAMMA_SITE;
+        cpu.setReg(11, ispParam);
+        cpu.setReg(14, STACK_TOP - 0x100);
+        cpu.setReg(FrCPUState.SP, STACK_TOP - 0x500);
+        while (cpu.pc != ISP_NEUTRAL_GAMMA_END) {
+            if (handleTraps(cpu, mem)) continue;
+            emu.onClockTick();
+        }
+        if (mem.load32(ispParam + 0x40) != 1 || mem.load32(ispParam + 0x04) != 4
+                || mem.load32(ispParam + 0x08) != 4 || mem.load32(ispParam + 0x0C) != 4
+                || mem.loadUnsigned8(ispParam + 0x67) != 0 || mem.loadUnsigned8(ispParam + 0x6E) != 0
+                || mem.loadUnsigned8(ispParam + 0xC9) != 0) {
+            throw new AssertionError("V3: Custom Image Key+4 / sliders not neutralized on Flat-Log");
+        }
+        cpu.clear();
+        cpu.pc = ISP_CCM_NEUTRAL_SITE;
+        cpu.setReg(4, 0x107CE000); // FilmSim custom CCM descriptor
+        cpu.setReg(8, ispStage);
+        cpu.setReg(9, ispParam);
+        cpu.setReg(FrCPUState.SP, STACK_TOP - 0x80);
+        while (cpu.pc != ISP_CCM_NEUTRAL_END) {
+            if (handleTraps(cpu, mem)) continue;
+            emu.onClockTick();
+        }
+        if (mem.load32(ispStage + 0x20) != 0xC006CAF8) {
+            throw new AssertionError("V3: FilmSim CCM not bypassed to Natural 0xC006CAF8 on Flat-Log");
+        }
+        // In Still photography (mockIsMovieMode = false), even if gamma_mode == 2: 100% untouched!
+        setUiMovieLive(mem, false, true, LV_HOME_SCREEN_OBJ);
+        if (call(emu, cpu, mem, CAM_PARAM_GET, CAM_PARAM_MGR, 0x0113, 0, 0) != mockCamParam0113) {
+            throw new AssertionError("V3: Flat-Log leaked param 0x0113 lockout outside -MV");
+        }
+        cpu.clear();
+        cpu.pc = GAMMA_LUT_SITE;
+        cpu.setReg(14, STACK_TOP - 0x100);
+        cpu.setReg(FrCPUState.SP, STACK_TOP - 0x500);
+        while (cpu.pc != GAMMA_LUT_RESUME_STOCK && cpu.pc != GAMMA_LUT_RESUME_CUSTOM) {
+            if (handleTraps(cpu, mem)) continue;
+            emu.onClockTick();
+        }
+        if (cpu.pc != GAMMA_LUT_RESUME_STOCK) {
+            throw new AssertionError("V3: Flat-Log LUT leaked into Still mode");
+        }
+        setUiMovieLive(mem, true, true, LV_HOME_SCREEN_OBJ);
 
-        // WM8978 manual mic gain (ALC OFF R0x20=0x038, R0x2D=+6dB 0x118 [0.75 dB/step, 0x10=0dB], R0x2F=+20dB boost 0x100)
+        // WM8978 manual mic gain: ALC OFF (R0x20=0x038), 0..+30 dB PGA (0x190..0x1B8),
+        // and PGABOOSTL/R (R0x2F/R0x30=0x100) ALWAYS connected across manual modes 1..5!
         wm8978Words.clear();
-        mem.store32(VID_STATE + 0x24, 3); // +6 dB manual
+        mem.store32(VID_STATE + 0x24, 3); // Man +12 dB (0x1A0)
         call(emu, cpu, mem, WM8978_WRITE_REG, WM_OBJ, 0x20, 0x138, 0);
         call(emu, cpu, mem, WM8978_WRITE_REG, WM_OBJ, 0x2D, 0x110, 0);
-        call(emu, cpu, mem, WM8978_WRITE_REG, WM_OBJ, 0x2F, 0x100, 0);
-        mem.store32(VID_STATE + 0x24, 5); // +20 dB manual
         call(emu, cpu, mem, WM8978_WRITE_REG, WM_OBJ, 0x2F, 0x000, 0);
+        mem.store32(VID_STATE + 0x24, 5); // Man +30 dB (0x1B8)
+        call(emu, cpu, mem, WM8978_WRITE_REG, WM_OBJ, 0x2D, 0x110, 0);
+        call(emu, cpu, mem, WM8978_WRITE_REG, WM_OBJ, 0x30, 0x000, 0);
         List<Integer> wmw = new ArrayList<>();
         for (int i = 0; i < wm8978Words.size(); i += 2) wmw.add(wm8978Words.get(i)); // 2 byte-xfers/word
-        if (wmw.size() != 4
+        if (wmw.size() != 5
                 || wmw.get(0) != ((0x20 << 9) | 0x038)
-                || wmw.get(1) != ((0x2D << 9) | 0x118)
-                || wmw.get(2) != ((0x2F << 9) | 0x000)
-                || wmw.get(3) != ((0x2F << 9) | 0x100)) {
+                || wmw.get(1) != ((0x2D << 9) | 0x1A0)
+                || wmw.get(2) != ((0x2F << 9) | 0x100)
+                || wmw.get(3) != ((0x2D << 9) | 0x1B8)
+                || wmw.get(4) != ((0x30 << 9) | 0x100)) {
             throw new AssertionError("V3: WM8978 SPI words mismatch: " + wmw);
         }
 

@@ -60,4 +60,10 @@ Verified from `LiveViewService` (`0x10556D32..0x10556E48`) and `TimingMgr` (`0x1
   - `720p30` (Row 4, `V_fw=1500, T_H=22.22 µs`): `1/60 s` = **`(SVR=0, SHR=750)`** (`16,667 µs`); `1/30 s` = `(1, 1500)`.
   - `24p` (Row 1, `V_fw=2175, T_H=19.15 µs`): `1/48 s` = **`(SVR=0, SHR=1088)`** (`20,814 µs`).
 - **Row 3 (`48 fps`) table mismatch**: `0x107C554C[3]` = `2176` (copied from Row 1 `24 fps`), whereas computed `V_fw` = **`1087`** (`2176 / 2 = 1088`).
+- **Hardware Silicon Boundary Measurements (`LV_SVR_SHR_SETTING` in Still LV `0x03`, K-5 IIs 1.07)**:
+  - `LV_FIXED_GAIN=1,32768` + `LV_SVR_SHR_SETTING=1,0,750` (without `KILL_LV_AE`): locks sensor shutter & gain so tightly that the still-running `LiveViewAeSolver` drives the mechanical lens aperture closed in bright highlights.
+  - `KILL_LV_AE=1,10000,32768` + `LV_SVR_SHR_SETTING=1,0,0`: freezes aperture & ISO, and **`SHR = 0` collapses LiveView to 100% pitch black** (confirms zero firmware lower clamp and IMX071 reset-pulse collision at `SHR = 0`).
+  - `KILL_LV_AE=1,10000,32768` + `LV_SVR_SHR_SETTING=1,0,10`: immediately restores a bright, locked LiveView frame even in shadows (controlled-variable proof that `SHR = 0` caused the blackout).
+  - `KILL_LV_AE=1,10000,32768` + `LV_SVR_SHR_SETTING=1,0,4095` (`0x0FFF > V_fw`): remains **bright and smooth with zero crash/blackout** — the IMX071 line comparator never matches `4095` before VSYNC reset, safely degrading to full 360° frame integration.
+  - `KILL_LV_AE=1,10000,32768` + `LV_SVR_SHR_SETTING=1,1,750`: maintains normal frame rate without 15 fps halving; default Still LV mode `0x03` ignores multi-frame `SVR` (dual-frame slow-shutter path is gated on `LV == 0x0A` at `0x10556E80`).
 - Full 256-register map, 18 LV readout descriptors, and confirmed SPI/driver bugs (**S1-B1..B9**): [imx071-sensor-modes.md](imx071-sensor-modes.md), [firmware-bugs-and-audit.md](firmware-bugs-and-audit.md).
