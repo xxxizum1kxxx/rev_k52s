@@ -8,7 +8,7 @@
 
 1. **必须满电刷机**：每次刷机前确保电池充满，进度条期间严禁关机或拔卡。
 2. **妥善保管 Stage S0 本机备份**：确认 `KB541CPU.BIN`、`KB541DSP.BIN`、`KB541.ADJ`、`KB541CPU.ADJ`、`KB541CAM.LOG` 已完整保存在本地 `backups/`（已被 `.gitignore` 忽略）。
-3. **严禁触碰 Bootloader 与协处理器区**：`tools/build_filmsim_fw.py` 强制校验 `0x000000..0x0FFFFF` 与 `0xA00000..0xAC0000` 为 **0 字节差异**，并强制通过 `pentax_fw.py checksum` 零字和检验。
+3. **严禁触碰 Bootloader、机身控制 CPU 与自编程桩**：`s0-stock..s3-filmsim-bugfix` 强制校验 `0x000000..0x0FFFFF` 与 `0xA00000..0xAC0000` 为 **0 字节差异**；`s4-filmsim-astro` 在此基础上仅开放 FM3 追星补丁白名单，仍强制锁定 FR80 BootROM（`0x000000..0x0FFFFF`）、机身控制 CPU（`0xA00000..0xA7FFFF` 含 `KB541CPU.ADJ`）、FM3 向量表（`0xA80000..0xA801FF`）与 FM3 `0x30000` 自编程桩（`0xAB0000..0xAB050B`）为 **0 字节差异**，并强制通过 `main` + `sub` 双段零字和检验。
 4. **刷完立即删除卡根目录 `FWDC218B.BIN`**。
 5. **`MENU + 开机` 一键回退保险**：Stage S2 采用冷启动懒激活及 `MENU + 开机` 直通保护。如遇任何异常，关机后按住 **`MENU`** 开机即可直接进入官方升级界面刷回原厂 `1.07`（`s0-stock`）。
 
@@ -66,3 +66,13 @@ python3 tools/build_filmsim_fw.py write-sd --stage s2-full --sd-root "/Volumes/K
 ```bash
 python3 tools/build_filmsim_fw.py write-sd --stage s3-filmsim-bugfix --sd-root "/Volumes/K-5 II s"
 ```
+
+### Stage S4 — 胶片仓 + 10 项 FR80 修复 + 5 项 FM3 追星 (AstroTracer) 修复 + True-RAW 食星者旁路（`s4-filmsim-astro`）
+
+在 `s3-filmsim-bugfix` 基础上，进一步修复 FM3 Cortex-M3 防抖/追星副核（Section S，`0xA80000..0xABFFFF`）的全部 **5 项原厂追星与 O-GPS1 Bug**（`S4-B1` O-GPS1 `seq>12` 越界写防护、`S4-B2` 太阳日 → 恒星日角速度 $2\pi/86164.0905$、`S4-B3` `858.99 s` 无符号 `udiv` 防翻负、`S4-B4` `0x016200` 毫秒级 Q8 线性插值彻底消除曝光前 2 秒静止死区与 1 Hz 阶梯跳变、`S4-B5` 自检轨迹表 `301 -> 300` 越界修复），并推荐搭配 **`--true-raw`** 关闭 `ISO > 1600` 原厂 RAW “食星者（Star Eater）”暗星预滤波。写卡前自动串联 **FrEmulator + Unicorn Cortex-M3 双模拟器硬件门禁**：
+
+```bash
+python3 tools/build_filmsim_fw.py write-sd --stage s4-filmsim-astro --true-raw --sd-root "/Volumes/K-5 II s"
+```
+
+> **注意**：`s4-filmsim-astro` 会同步升级机身内 FM3 防抖副处理器（Section S，主控 `FUN_104B506E` 全量 256 KiB 100% 逐字回读校验，失败自动重刷）。刷机前请确保电池电量 **> 80%**，升级进度条期间切勿断电；刷完后随时可用 `s0-stock` 或 `s3-filmsim-bugfix` 100% 刷回原厂 FM3 固件。

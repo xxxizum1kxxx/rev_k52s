@@ -47,3 +47,20 @@ def test_emulate_real_subcpu_routines():
     assert astro["q8_px_x"] == 1313
     assert astro["q8_px_y"] == 1329
     assert astro["drift_pct"] < -0.25
+
+
+@pytest.mark.skipif(not SUBCPU_PATH.exists(), reason="fw/subcpu_arm.bin not present")
+def test_stock_subcpu_reproduces_astro_bugs_and_patched_passes():
+    import build_filmsim_fw as bfw
+
+    stock = SUBCPU_PATH.read_bytes()
+    # Stock image must fail verify_astro_patched (reproducing S4-B2 solar-day drift)
+    with pytest.raises(AssertionError, match="S4-B2"):
+        emulate_subcpu.verify_astro_patched(stock, stock_sub=stock)
+
+    # Apply the exact FM3 AstroTracer S4-B1..B5 patchset to a copy of subcpu_arm.bin
+    patched = bytearray(stock)
+    bfw.apply_fm3_astro_patches(patched, base_offset=0)
+    res = emulate_subcpu.verify_astro_patched(bytes(patched), stock_sub=stock)
+    assert abs(float(res["drift_pct"])) < 1e-4
+    assert res["q8_500ms"] != (0, 0, 0)

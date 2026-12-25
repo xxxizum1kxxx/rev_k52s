@@ -8,7 +8,7 @@ This guide covers the safe, staged flashing and testing workflow for the K-5 IIs
 
 1. **Full battery required** — charge to 100% before every flash. Never power off or eject the SD card while the progress bar is visible.
 2. **Keep Stage S0 backups safe** — ensure `KB541CPU.BIN`, `KB541DSP.BIN`, `KB541.ADJ`, `KB541CPU.ADJ`, and `KB541CAM.LOG` are archived in your local `backups/` directory (git-ignored).
-3. **Never touch BootROM or coprocessor regions** — `tools/build_filmsim_fw.py` enforces 0 byte diffs in `0x000000..0x0FFFFF` and `0xA00000..0xAC0000`, and passes `pentax_fw.py checksum` before writing.
+3. **Never touch BootROM, Body-CPU, or FM3 self-flasher** — `s0-stock..s3-filmsim-bugfix` enforce 0 byte diffs in `0x000000..0x0FFFFF` and `0xA00000..0xAC0000`; `s4-filmsim-astro` strictly locks FR80 BootROM (`0x000000..0x0FFFFF`), Body-CPU Section C (`0xA00000..0xA7FFFF`, preserving `KB541CPU.ADJ`), FM3 vector table (`0xA80000..0xA801FF`), and FM3 `0x30000` self-programming stub (`0xAB0000..0xAB050B`) at **0 byte diffs**, verifying both `main` and `sub` zero word-sums.
 4. **Always clean `FWDC218B.BIN`** from the SD card after flashing completes.
 5. **Instant recovery escape** — if anything behaves unexpectedly in Stage S2, power off, hold **`MENU`**, and power on to enter the official updater and re-flash stock 1.07 (`s0-stock`). Because Stage S2 uses lazy cold-boot activation and a `MENU + Power-ON` kill-switch, hooks stay completely bypassed.
 
@@ -66,3 +66,13 @@ Combines Stage `s2-full` with **10 instruction-verified, in-place FR80 stock bug
 ```bash
 python3 tools/build_filmsim_fw.py write-sd --stage s3-filmsim-bugfix --sd-root "/Volumes/K-5 II s"
 ```
+
+### Stage S4 — Unified FilmSim + 10 FR80 Fixes + 5 FM3 AstroTracer Fixes + True-RAW (`s4-filmsim-astro`)
+
+Extends `s3-filmsim-bugfix` with all **5 FM3 Cortex-M3 Sub-CPU AstroTracer & O-GPS1 fixes** in Section S (`0xA80000..0xABFFFF`: `S4-B1` O-GPS1 `seq <= 12` bounds guard, `S4-B2` mean-solar → sidereal angular rate $2\pi/86164.0905$, `S4-B3` unsigned `udiv` eliminating the `858.99 s` negative tick wrap, `S4-B4` `0x016200` sub-millisecond Q8 linear interpolator eliminating the 2-second initial tracking dead-zone and 1 Hz stair-step jitter, and `S4-B5` `301 -> 300` test buffer overflow fix), paired with **`--true-raw`** (`0x106A112E` `ISO > 1600` Star-Eater RAW prefilter bypass). Automatically gates `build` and `write-sd` on **both FrEmulator and Unicorn Cortex-M3**:
+
+```bash
+python3 tools/build_filmsim_fw.py write-sd --stage s4-filmsim-astro --true-raw --sd-root "/Volumes/K-5 II s"
+```
+
+> **Note**: `s4-filmsim-astro` updates the internal FM3 Sub-CPU over `MFS4` (with 100% 256 KiB word-for-word read-back verification and automatic retry in `FUN_104B49DA` / `FUN_104B506E`). Always flash with a **> 80% charged battery** and never interrupt power during `UPDATING`. Re-flashing `s0-stock` or `s3-filmsim-bugfix` via `MENU + Power-ON` restores the stock FM3 image byte-for-byte.

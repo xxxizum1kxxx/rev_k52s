@@ -27,11 +27,11 @@
 | **S3-B2** | FR80 | MED | `0x104CB6B4..0x104CB716` | M-JPEG 动态 Q 值码控 `95..105%` 边缘带 `max(100)` / `min(10000)` 写反。 |
 | **S3-B3** | FR80 | MED | `0x10556D00..0x10556D30` | `LV_INTEG_TIME` 除非同时开启 `DebugMode 3` 与 `ENABLE_PHASE_CTL_GUI` 否则被跳过。 |
 | **S3-B4** | FR80 | LOW | `0x10621B32..0x10621B6A` | `audio_reg_bit_a/b` 非对称整寄存器覆写。 |
-| **S4-B1** | FM3 | **HIGH** | `0x018AC` (`0x018BC`) | GPS `cmd=0x06` 仅判断 `seq == 12` 而非 `>= 12`，可向 `0x200037B8`（MSP）方向越界写最多 `3,315 B`。 |
-| **S4-B2** | FM3 | **HIGH** | `0x0AC64` | **AstroTracer 太阳日角速度 Bug**：使用 `2π/86400` 而非恒星日 `2π/86164.0905`，产生 **`−0.2731%` 系统性欠追踪**（赤道 300 s 漂移 ~4.9″）。 |
-| **S4-B3** | FM3 | MED | `0x03EBA` / `0x04014` | AstroTracer 2.5 MHz 有符号 `int32_t` tick 在 **`858.99 s`（~14.3 分钟）** 溢出翻负。 |
-| **S4-B4** | FM3 | MED | `0x03EAC` / `0x0400A` | AstroTracer 1 秒差一零阶保持（无线性插值）。 |
-| **S4-B5** | FM3 | MED | `0x04114` | 测试生成器向 300 项缓冲 `0x1FFFF300` 写入 `301` 项。 |
+| **S4-B1** | FM3 | **HIGH** | `0x018AC` (`0x018B2`) | GPS `cmd=0x06` 仅判断 `seq == 12` 而非 `<= 12`，`seq >= 13` 时立即覆写 `0x200027A0`（地磁/加速度计解算区），最多可向 `0x200037B8`（MSP）越界写 `3,315 B`。修复：`0x018B2` 12 B 原地无符号 `cmp r3, #12; bhi #0x190c` 防护。 |
+| **S4-B2** | FM3 | **HIGH** | `0x0AC64` | **AstroTracer 太阳日角速度 Bug**：使用 `2π/86400` 而非恒星日 `2π/86164.0905`，产生 **`−0.2731%` 系统性欠追踪**（赤道 300 s 漂移 ~4.9″）。修复：`5a 82 -> 40 ed`（`0x3898ED40`，2 B）。 |
+| **S4-B3** | FM3 | MED | `0x03EBA` / `0x04014` | AstroTracer 2.5 MHz 有符号 `sdiv` tick 在 **`858.99 s`（~14.3 分钟）** 溢出翻负。修复：无符号 `udiv` + 进位饱和（`1,717.98 s`）。 |
+| **S4-B4** | FM3 | **HIGH** | `0x03EAC` / `0x0400A` | **首 2 秒完全静止死区 + 1.5 秒滞后 + 1 Hz 阶梯跳变**：`table[0] == (0,0,0)`（`t=0`），原厂在 `0..1999 ms` 恒输出 `(0,0,0)`（200 mm 镜头拉出 ~2.76 px 蝌蚪头）。修复：`0x016200` 毫秒级 Q8（`32/125`）线性插值器同步接管 `0x03EAC` 与 `0x0400A`。 |
+| **S4-B5** | FM3 | MED | `0x04114` (`0x04116`) | 测试生成器向 300 项缓冲 `0x1FFFF300` 写入 `301` 项（越界覆写 `0x1FFFFA08` 6 B）。修复：`2d -> 2c`（`300`，1 B）。 |
 | **S4-B6** | FM3 | **HIGH** | `0x01362` / `0x01464` | `MEM C->D` / `D->C` 无地址白名单任意读写；`dst==NULL` 在 `0x01540` 死循环。 |
 | **S4-B7** | Body | MED | `0x000D6AD0` / `0x000D6C96` | K 卡口镜头 `0x000F5FA4`（实为 21 张连续表中 `0x00..0x3F` 段）缺少越界检查，越界会跳入无关状态机表。 |
 | **S4-B8** | Body | LOW | `0x000D6C00..0x000D6C06` | 开漏总线 `0xFF` 超时与合法应答 `0x00` 碰撞；硬编码 2 次重试即断连。 |
@@ -56,4 +56,4 @@
 | **W3D-B5** | Body | LOW | `0x0009B400..0x0009B436` | 6 字节 1/3-EV 查找表（`0xEF09C/A2/A8`）缺少索引越界检查。 |
 | **W3D-B6** | Body | INFO | `0x000D6CA6..0x000D6CAA` | `uint8_t` 镜头块计数器 `0x35E0D` 静默回绕。 |
 
-全部 **10 项已核验 FR80 原地字节修复（合计 `18` 个变更字节：S1-B1、S1-B2、S1-B3、S1-B4、S1-B5、S1-B7、S2-B3、S3-B1、Row3-V、W3A-B1）** 已统一集成至 [../tools/build_filmsim_fw.py](../tools/build_filmsim_fw.py)（`--stage s3-filmsim-bugfix`）与 [../tools/build_iq_video_fw.py](../tools/build_iq_video_fw.py)，并通过 FrEmulator 动态回归校验。结构化查询：`python3 tools/inspect_imx071_modes.py bugs-summary --json`。
+全部 **10 项已核验 FR80 原地字节修复（合计 `18` 个变更字节：S1-B1、S1-B2、S1-B3、S1-B4、S1-B5、S1-B7、S2-B3、S3-B1、Row3-V、W3A-B1）** 已统一集成至 [../tools/build_filmsim_fw.py](../tools/build_filmsim_fw.py)（`--stage s3-filmsim-bugfix`）与 [../tools/build_iq_video_fw.py](../tools/build_iq_video_fw.py)，并通过 FrEmulator 动态回归校验；此外全部 **5 项 FM3 追星与 O-GPS1 修复（`S4-B1..B5`）** 已集成至 [../tools/build_filmsim_fw.py](../tools/build_filmsim_fw.py)（`--stage s4-filmsim-astro`）并通过 Unicorn（[../tools/emulate_subcpu.py](../tools/emulate_subcpu.py) `--verify-astro-patched`）动态验证。结构化查询：`python3 tools/inspect_imx071_modes.py bugs-summary --json`。

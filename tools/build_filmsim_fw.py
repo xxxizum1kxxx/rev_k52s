@@ -13,10 +13,10 @@ Strictly read-only against fw/fwdc218b.bin and fw/fwdc218b_dec.bin:
 
 Subcommands:
   build_filmsim_fw.py presets
-  build_filmsim_fw.py build --stage s0-stock|s1-data-only|s2-full|s3-filmsim-bugfix --out PATH \
-    [--preset KYUSHU] [--skip-emu]
-  build_filmsim_fw.py write-sd --stage s0-stock|s1-data-only|s2-full|s3-filmsim-bugfix --sd-root DIR \
-    [--preset KYUSHU] [--skip-emu]
+  build_filmsim_fw.py build --stage s0-stock|s1-data-only|s2-full|s3-filmsim-bugfix|s4-filmsim-astro \
+    --out PATH [--preset KYUSHU] [--true-raw] [--skip-emu]
+  build_filmsim_fw.py write-sd --stage s0-stock|s1-data-only|s2-full|s3-filmsim-bugfix|s4-filmsim-astro \
+    --sd-root DIR [--preset KYUSHU] [--true-raw] [--skip-emu]
 """
 from __future__ import annotations
 
@@ -42,12 +42,19 @@ STOCK_DEC_SHA256 = "8379b15c058dfa6cb597ef159b3920c50722c033c7e83a0e8a55a46a91ff
 STUBS_H = ROOT / "notes" / "k5iis_107_stubs.h"
 FILMSIM_ASM = ROOT / "tools" / "fremu" / "ml_filmsim_poc.s"
 BUILD_SH = ROOT / "tools" / "fremu" / "build.sh"
+EMULATE_SUBCPU = ROOT / "tools" / "emulate_subcpu.py"
 
 BASE = 0x10000000
 MUTED_MAT_OFF = 0x7AE932
 MUTED_MAT_LEN = 18
 COMP_WORD_OFF = 0x9FFFEC
 COMP_WORD_LEN = 4
+
+SUB_BASE_OFF = 0xA80000
+SUB_END_OFF = 0xAC0000
+SUB_COMP_WORD_OFF = 0xABFFFC
+SUB_COMP_WORD_LEN = 4
+FM3_ASTRO_CAVE_RVA = 0x016200
 
 CAVE_START = 0x7CD800
 CAVE_END = 0x7CF000
@@ -88,6 +95,17 @@ PROTECTED_RANGES = (
     (0x000000, 0x010000, "BootROM/reset/factory-ID"),
     (0x030000, 0x100000, "ADJ-calibration/Bootloader-recovery"),
     (0xA00000, 0xAC0000, "Body-CPU/Sub-CPU"),
+)
+
+# Stage s4-filmsim-astro modifies verified AstroTracer/GPS sites inside Section S [0xA80000, 0xAC0000),
+# while keeping Body-CPU Section C, FM3 vector table, FM3 0x30000 self-flasher, IV, and markers at 0 B diff.
+PROTECTED_RANGES_S4 = (
+    (0x000000, 0x010000, "BootROM/reset/factory-ID"),
+    (0x030000, 0x100000, "ADJ-calibration/Bootloader-recovery"),
+    (0xA00000, 0xA80000, "Body-CPU Section C & KB541CPU.ADJ"),
+    (0xA80000, 0xA80200, "FM3 vector table & Section S header/marker"),
+    (0xAB0000, 0xAB050C, "FM3 self-programming flash stub 0x30000..0x3050B"),
+    (0xABFF80, 0xABFFF8, "FM3 Section S XOR IV, copyright trailer & end marker"),
 )
 
 # 10 instruction-verified, in-place FR80 stock firmware bug fixes (18 changed bytes across 16 sites).
@@ -216,13 +234,207 @@ def _in_ranges(off: int, ranges: list[tuple[int, int]]) -> bool:
     return any(lo <= off < hi for lo, hi in ranges)
 
 
-def _fix_main_sum_in_memory(dec: bytearray) -> None:
-    start, end, at = pfw.SUMS["main"]
+def _fix_section_sum_in_memory(dec: bytearray, section: str) -> None:
+    start, end, at = pfw.SUMS[section]
     old = struct.unpack_from(">I", dec, at)[0]
     s = pfw.word_sum(dec, start, end)
     struct.pack_into(">I", dec, at, (old - s) & pfw.M)
     if pfw.word_sum(dec, start, end) != 0:
-        raise SystemExit("Internal error: main section word sum did not converge to 0")
+        raise SystemExit(f"Internal error: {section} section word sum did not converge to 0")
+
+
+def _fix_main_sum_in_memory(dec: bytearray) -> None:
+    _fix_section_sum_in_memory(dec, "main")
+
+
+def _thumb2_movw(rd: int, imm16: int) -> bytes:
+    imm4 = (imm16 >> 12) & 0xF
+    i = (imm16 >> 11) & 1
+    imm3 = (imm16 >> 8) & 0x7
+    imm8 = imm16 & 0xFF
+    return struct.pack("<2H", 0xF240 | (i << 10) | imm4, (imm3 << 12) | (rd << 8) | imm8)
+
+
+def _thumb2_branch32(src: int, dst: int, *, is_bl: bool) -> bytes:
+    imm = dst - (src + 4)
+    s = 1 if imm < 0 else 0
+    u = imm & 0x1FFFFFF
+    i1 = (u >> 23) & 1
+    i2 = (u >> 22) & 1
+    j1 = (~i1 ^ s) & 1
+    j2 = (~i2 ^ s) & 1
+    hi = 0xF000 | (s << 10) | ((u >> 12) & 0x3FF)
+    lo = (0xD000 if is_bl else 0x9000) | (j1 << 13) | (j2 << 11) | ((u >> 1) & 0x7FF)
+    return struct.pack("<2H", hi, lo)
+
+
+def assemble_fm3_astro_q8_cave(cave_rva: int = FM3_ASTRO_CAVE_RVA) -> bytes:
+    """Assemble Thumb-2 astro_interp_q8_update(void) for FM3 Sub-CPU flash cave (S4-B3 + S4-B4).
+
+    Eliminates the 2-second initial tracking dead-zone, 1.5-second lag, 1 Hz stair-step jitter,
+    and 858.99s signed int32 2.5 MHz tick overflow using exact Q8 (32/125) sub-millisecond
+    linear interpolation across table[0..299].
+    """
+    code = bytearray()
+    lit_loads: list[tuple[int, int, str]] = []
+
+    def emit(raw: bytes) -> None:
+        code.extend(raw)
+
+    def emit_u16(hw: int) -> None:
+        code.extend(struct.pack("<H", hw))
+
+    def emit_ldr_lit(rt: int, name: str) -> None:
+        lit_loads.append((len(code), rt, name))
+        emit_u16(0x4800 | (rt << 8))
+
+    def udiv(rd: int, rn: int, rm: int) -> bytes:
+        return struct.pack("<2H", 0xFBB0 | rn, 0xF0F0 | (rd << 8) | rm)
+
+    def sdiv(rd: int, rn: int, rm: int) -> bytes:
+        return struct.pack("<2H", 0xFB90 | rn, 0xF0F0 | (rd << 8) | rm)
+
+    def mls(rd: int, rn: int, rm: int, ra: int) -> bytes:
+        return struct.pack("<2H", 0xFB00 | rn, (ra << 12) | (rd << 8) | 0x0010 | rm)
+
+    def mul(rd: int, rn: int, rm: int) -> bytes:
+        return struct.pack("<2H", 0xFB00 | rn, 0xF000 | (rd << 8) | rm)
+
+    emit_u16(0xB5F0)                                # push {r4, r5, r6, r7, lr}
+    emit_ldr_lit(0, "TICKS_PTR")                    # r0 = 0x1FFFD134 (&ticks)
+    emit_u16(0x6801)                                # ldr r1, [r0]
+    emit(_thumb2_movw(2, 1250))                     # movw r2, #1250 (+0.5 ms rounding)
+    emit_u16(0x1889)                                # adds r1, r1, r2
+    emit_u16(0xBF28)                                # it cs (unsigned carry saturate)
+    emit(struct.pack("<2H", 0xF04F, 0x31FF))        # movcs.w r1, #0xFFFFFFFF
+    emit(_thumb2_movw(2, 2500))                     # movw r2, #2500 (2.5 MHz -> 1 ms)
+    emit(udiv(1, 1, 2))                             # r1 = elapsed_ms = udiv(r1, 2500)
+    emit(_thumb2_movw(3, 1000))                     # movw r3, #1000
+    emit(udiv(2, 1, 3))                             # r2 = sec = udiv(elapsed_ms, 1000)
+    emit(mls(1, 2, 3, 1))                           # r1 = rem_ms = elapsed_ms - sec * 1000
+
+    emit(_thumb2_movw(4, 299))                      # movw r4, #299
+    emit_u16(0x42A2)                                # cmp r2, r4
+    blo_pos = len(code)
+    emit_u16(0xD300)                                # blo .in_range
+    emit_u16(0xBF0C)                                # ite eq
+    emit_u16(0x18C9)                                # addeq r1, r1, r3 (sec==299: rem = 1000 + rem_ms)
+    emit(_thumb2_movw(1, 2000))                     # movwne r1, #2000 (sec>=300: clamp at t=300.0s)
+    emit(_thumb2_movw(2, 298))                      # movw r2, #298 (extrapolate from table[298..299])
+    in_range_pos = len(code)
+    struct.pack_into("<H", code, blo_pos, 0xD300 | ((in_range_pos - (blo_pos + 4)) >> 1))
+
+    emit_u16(0x0149)                                # lsls r1, r1, #5 (r1 = 32 * rem)
+    emit_ldr_lit(0, "TABLE_PTR")                    # r0 = 0x1FFFF300 (&table[0])
+    emit(struct.pack("<2H", 0xEB02, 0x0242))        # add.w r2, r2, r2, lsl #1
+    emit(struct.pack("<2H", 0xEB00, 0x0042))        # add.w r0, r0, r2, lsl #1 (&table[sec])
+    emit_u16(0x257D)                                # movs r5, #125 (256/1000 == 32/125)
+
+    for ch_off, lit_name in ((0, "OUT_X"), (2, "OUT_Y"), (4, "OUT_T")):
+        emit(struct.pack("<2H", 0xF9B0, (3 << 12) | ch_off))        # ldrsh.w r3, [r0, #ch]
+        emit(struct.pack("<2H", 0xF9B0, (4 << 12) | (ch_off + 6)))  # ldrsh.w r4, [r0, #ch+6]
+        emit_u16(0x1AE4)                            # subs r4, r4, r3 (dv = v1 - v0)
+        emit(mul(4, 4, 1))                          # mul r4, r4, r1 (dv * 32 * rem)
+        emit_u16(0x2C00)                            # cmp r4, #0
+        emit_u16(0xBFAC)                            # ite ge
+        emit_u16(0x343E)                            # addge r4, #62
+        emit_u16(0x3C3E)                            # sublt r4, #62
+        emit(sdiv(4, 4, 5))                         # sdiv r4, r4, r5 (/ 125)
+        emit(struct.pack("<2H", 0xEB04, 0x2403))    # add.w r4, r4, r3, lsl #8
+        emit_ldr_lit(6, lit_name)
+        emit_u16(0x6034)                            # str r4, [r6]
+
+    emit_u16(0xBDF0)                                # pop {r4, r5, r6, r7, pc}
+    if len(code) % 4:
+        emit_u16(0xBF00)
+
+    lit_vals = {
+        "TICKS_PTR": 0x1FFFD134,
+        "TABLE_PTR": 0x1FFFF300,
+        "OUT_X": 0x1FFFCFF0,
+        "OUT_Y": 0x1FFFCFF4,
+        "OUT_T": 0x1FFFD070,
+    }
+    lit_offs: dict[str, int] = {}
+    for name, val in lit_vals.items():
+        lit_offs[name] = len(code)
+        emit(struct.pack("<I", val))
+
+    for insn_off, rt, name in lit_loads:
+        pc_aligned = (cave_rva + insn_off + 4) & ~3
+        imm = ((cave_rva + lit_offs[name]) - pc_aligned) >> 2
+        if not 0 <= imm <= 255:
+            raise SystemExit(f"FM3 cave literal offset out of range: {imm}")
+        struct.pack_into("<H", code, insn_off, 0x4800 | (rt << 8) | imm)
+
+    return bytes(code)
+
+
+def apply_fm3_astro_patches(
+    buf: bytearray, base_offset: int = SUB_BASE_OFF
+) -> tuple[list[tuple[int, int]], list[str]]:
+    """Apply all 5 verified FM3 AstroTracer & O-GPS1 fixes (S4-B1..B5) to Sub-CPU image."""
+    wl: list[tuple[int, int]] = []
+    notes: list[str] = []
+
+    in_place_patches = (
+        (
+            0x018B2,
+            bytes.fromhex("03eb830202ebc30211440c2b"),
+            bytes.fromhex("0d225a4311440c2b27d800bf"),
+            "FM3 S4-B1: ipc_cmd_06_gps_upload unsigned seq <= 12 bounds guard",
+        ),
+        (
+            0x0AC64,
+            bytes.fromhex("5a829838"),
+            bytes.fromhex("40ed9838"),
+            "FM3 S4-B2: AstroTracer Earth sidereal rotation rate 2pi/86164.0905",
+        ),
+        (
+            0x04114,
+            bytes.fromhex("40f22d12"),
+            bytes.fromhex("40f22c12"),
+            "FM3 S4-B5: astro_test_gen count 301 -> 300 buffer overflow fix",
+        ),
+        (
+            0x03EAC,
+            bytes.fromhex("10b504f0"),
+            _thumb2_branch32(0x03EAC, FM3_ASTRO_CAVE_RVA, is_bl=False),
+            "FM3 S4-B3/B4a: astro_playback_step_a -> Q8 sub-second linear interpolator",
+        ),
+        (
+            0x0400A,
+            bytes.fromhex("04f063fb6249"),
+            _thumb2_branch32(0x0400A, FM3_ASTRO_CAVE_RVA, is_bl=True) + struct.pack("<H", 0xE023),
+            "FM3 S4-B3/B4b: astro_playback_step_b -> Q8 sub-second linear interpolator",
+        ),
+    )
+    for rva, exp, rep, desc in in_place_patches:
+        off = base_offset + rva
+        _apply_checked_patch(buf, off, exp, rep, desc)
+        wl.append((off, off + len(rep)))
+        notes.append(desc)
+
+    cave_blob = assemble_fm3_astro_q8_cave(FM3_ASTRO_CAVE_RVA)
+    cave_off = base_offset + FM3_ASTRO_CAVE_RVA
+    cave_end = cave_off + len(cave_blob)
+    if not all(b == 0xFF for b in buf[cave_off:cave_end]):
+        raise SystemExit(
+            f"FM3 Sub-CPU flash cave [{cave_off:#x}, {cave_end:#x}) is not all 0xFF in stock image"
+        )
+    buf[cave_off:cave_end] = cave_blob
+    wl.append((cave_off, cave_end))
+    notes.append(
+        f"FM3 S4-B3/B4 cave: astro_interp_q8_update @ 0x{FM3_ASTRO_CAVE_RVA:05X} ({len(cave_blob)} B)"
+    )
+    return wl, notes
+
+
+def _resolve_unicorn_python() -> str:
+    venv_py = ROOT / ".venv" / "bin" / "python"
+    if venv_py.is_file():
+        return str(venv_py)
+    return sys.executable
 
 
 def _verify_container_checksum(enc: bytes) -> None:
@@ -237,7 +449,8 @@ def _verify_whitelist_and_protected(
     whitelist: list[tuple[int, int]],
 ) -> list[int]:
     diffs = _diff_offsets(stock_dec, patched_dec)
-    for lo, hi, desc in PROTECTED_RANGES:
+    protected = PROTECTED_RANGES_S4 if stage == "s4-filmsim-astro" else PROTECTED_RANGES
+    for lo, hi, desc in protected:
         bad = [o for o in diffs if lo <= o < hi]
         if bad:
             raise SystemExit(
@@ -314,7 +527,7 @@ def build_stage_bytes(
         ]
         meta["preset"] = prof["name"]
         meta["r_style"] = list(r_style)
-    elif stage in ("s2-full", "s3-filmsim-bugfix"):
+    elif stage in ("s2-full", "s3-filmsim-bugfix", "s4-filmsim-astro"):
         syms = fasm.load_symbols_from_stubs(STUBS_H)
         bundle = fasm.assemble(FILMSIM_ASM.read_text(encoding="utf-8"), syms)
         org = int(bundle["org"], 16)
@@ -419,7 +632,7 @@ def build_stage_bytes(
         ]
 
         applied_bugfixes: list[str] = []
-        if stage == "s3-filmsim-bugfix":
+        if stage in ("s3-filmsim-bugfix", "s4-filmsim-astro"):
             for off, exp, rep, desc in FR80_STOCK_BUGFIXES:
                 _apply_checked_patch(dec, off, exp, rep, desc)
                 whitelist.append((off, off + len(rep)))
@@ -439,18 +652,39 @@ def build_stage_bytes(
                     whitelist.append((off, off + len(rep)))
                     applied_bugfixes.append(desc)
 
+        if stage == "s4-filmsim-astro":
+            fm3_wl, fm3_notes = apply_fm3_astro_patches(dec, base_offset=SUB_BASE_OFF)
+            whitelist.extend(fm3_wl)
+            whitelist.append((SUB_COMP_WORD_OFF, SUB_COMP_WORD_OFF + SUB_COMP_WORD_LEN))
+            applied_bugfixes.extend(fm3_notes)
+            _fix_section_sum_in_memory(dec, "sub")
+
         _fix_main_sum_in_memory(dec)
-        if stage == "s3-filmsim-bugfix" and not skip_emu:
-            with tempfile.TemporaryDirectory(prefix="k5iis_s3_verify_") as td:
-                patched_fr80 = pathlib.Path(td) / "s3_fr80_dec.bin"
+        if stage in ("s3-filmsim-bugfix", "s4-filmsim-astro") and not skip_emu:
+            with tempfile.TemporaryDirectory(prefix=f"k5iis_{stage}_verify_") as td:
+                patched_fr80 = pathlib.Path(td) / "patched_fr80_dec.bin"
                 patched_fr80.write_bytes(bytes(dec[:0xA00000]))
-                r = subprocess.run(
-                    ["bash", str(BUILD_SH), "--verify-s3", str(patched_fr80)],
-                    cwd=str(ROOT),
-                    check=False,
-                )
+                fremu_cmd = ["bash", str(BUILD_SH), "--verify-s3", str(patched_fr80)]
+                if true_raw:
+                    fremu_cmd.append("--verify-true-raw")
+                r = subprocess.run(fremu_cmd, cwd=str(ROOT), check=False)
                 if r.returncode != 0:
-                    raise SystemExit("FrEmulator unified s3-filmsim-bugfix gate FAILED")
+                    raise SystemExit(f"FrEmulator unified {stage} gate FAILED")
+                if stage == "s4-filmsim-astro":
+                    patched_sub = pathlib.Path(td) / "patched_subcpu.bin"
+                    patched_sub.write_bytes(bytes(dec[SUB_BASE_OFF:SUB_END_OFF]))
+                    ru = subprocess.run(
+                        [
+                            _resolve_unicorn_python(),
+                            str(EMULATE_SUBCPU),
+                            "--verify-astro-patched",
+                            str(patched_sub),
+                        ],
+                        cwd=str(ROOT),
+                        check=False,
+                    )
+                    if ru.returncode != 0:
+                        raise SystemExit("Unicorn FM3 Sub-CPU AstroTracer S4-B1..B5 gate FAILED")
 
         out_enc = pfw.transform(bytes(dec))
         meta["blob_size"] = len(blob)
@@ -547,7 +781,13 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name)
         p.add_argument(
             "--stage",
-            choices=("s0-stock", "s1-data-only", "s2-full", "s3-filmsim-bugfix"),
+            choices=(
+                "s0-stock",
+                "s1-data-only",
+                "s2-full",
+                "s3-filmsim-bugfix",
+                "s4-filmsim-astro",
+            ),
             required=True,
         )
         p.add_argument("--preset", default="KYUSHU")

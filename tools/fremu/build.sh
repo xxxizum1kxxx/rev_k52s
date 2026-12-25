@@ -116,7 +116,7 @@ if [ $# -gt 0 ]; then
         py_bin="$root/.venv/bin/python"
         [ -x "$py_bin" ] || py_bin="python3"
         "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*" K5Imx071Harness \
-            "$patched_fw" --verify-patched
+            "$patched_fw" --verify-patched "$@"
         "$py_bin" "$root/tools/fr80_asm.py" assemble "$here/ml_filmsim_poc.s" \
             --stubs "$root/notes/k5iis_107_stubs.h" --out "$out/ml_filmsim_poc.json"
         "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*" K5FilmSimHarness \

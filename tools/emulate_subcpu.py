@@ -2,10 +2,12 @@
 """Emulate verified pure/IPC routines from K-5 IIs Sub-CPU (ARM Cortex-M3) in Unicorn.
 
 Usage:
-    python3 tools/emulate_subcpu.py [fw/subcpu_arm.bin]
+    .venv/bin/python tools/emulate_subcpu.py [fw/subcpu_arm.bin]
+    .venv/bin/python tools/emulate_subcpu.py --verify-astro-patched <subcpu_or_fwdc218b.bin>
 """
 from __future__ import annotations
 
+import math
 import pathlib
 import struct
 import sys
@@ -42,6 +44,24 @@ FN_VER_REV = 0x00012BE8
 FN_CALIB_BLOCK = 0x000086BC
 FN_T100_HW_VER = 0x0000E820
 FN_MFS4_TXRX = 0x000009E2
+FN_DEBUG_PRINTF = 0x00000840
+FN_IPC_CMD06_GPS = 0x000018AC
+FN_ASTRO_PLAYBACK_A = 0x00003EAC
+FN_ASTRO_PLAYBACK_B_OUTER = 0x00003F0C
+FN_ASTRO_TEST_GEN = 0x00004106
+FN_ASTRO_CALC = 0x0000AA0C
+
+SRAM_ASTRO_STATE_B = 0x1FFFC038
+SRAM_ASTRO_MODE_FLAG = 0x1FFFCF78
+SRAM_ASTRO_CFG_FLAG = 0x1FFFCFCE
+SRAM_ASTRO_Q8_X = 0x1FFFCFF0
+SRAM_ASTRO_Q8_Y = 0x1FFFCFF4
+SRAM_ASTRO_Q8_THETA = 0x1FFFD070
+SRAM_ASTRO_TICKS = 0x1FFFD134
+SRAM_ASTRO_FOCAL_X8 = 0x1FFFD166
+SRAM_ASTRO_TABLE = 0x1FFFF300
+SRAM_GPS_BUF = 0x20002700
+SRAM_MAG_ACC_PARSED = 0x200027A0
 
 # FM3 peripheral addresses used by emulated routines
 REG_GPIO_PDIR4 = 0x40033310
@@ -134,9 +154,7 @@ def probe_mfs4_txrx(mu: Uc, tx_payload: bytes, rx_reply: bytes) -> tuple[bytes, 
 
 
 def probe_astro_constants(image_bytes: bytes) -> dict[str, float | int]:
-    """Read & verify FM3 Hall-sensor um/LSB, Pixel Shift Q8 offsets, and AstroTracer solar-day bug."""
-    import math
-
+    """Read & verify FM3 Hall-sensor um/LSB, Pixel Shift Q8 offsets, and AstroTracer rotation rate."""
     x_um = struct.unpack_from("<f", image_bytes, 0x0AC84)[0]
     y_um = struct.unpack_from("<f", image_bytes, 0x0AC88)[0]
     rate = struct.unpack_from("<f", image_bytes, 0x0AC64)[0]
@@ -157,12 +175,211 @@ def probe_astro_constants(image_bytes: bytes) -> dict[str, float | int]:
     }
 
 
+def extract_subcpu_image(raw: bytes) -> bytes:
+    """Accept either a 256 KiB raw subcpu_arm.bin or a 0xAC0000 FWDC218B container."""
+    if len(raw) == FLASH_SIZE:
+        return raw
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import pentax_fw as pfw
+
+    if len(raw) == pfw.SIZE:
+        dec = raw if pfw.is_decoded(raw) else pfw.transform(raw)
+        return dec[0xA80000:0xAC0000]
+    raise ValueError(f"Unsupported image size {len(raw):#x}; expected 0x40000 or 0xAC0000")
+
+
+def _seed_astro_scene(mu: Uc, focal_mm: float = 200.0) -> None:
+    """Seed deterministic O-GPS1 telemetry (35N, 180S, mag/accel) and focal length in FM3 SRAM."""
+    # Stub debug UART printf (0x00840 -> BX LR) so headless Unicorn never spins on UART TX-ready.
+    mu.mem_write(FN_DEBUG_PRINTF, b"\x70\x47")
+    mu.mem_write(SRAM_ASTRO_FOCAL_X8, struct.pack("<H", round(focal_mm * 8.0)))
+    buf = bytearray(0xA0)
+    struct.pack_into(">I", buf, 0x00, 35_000_000)   # 35.0 deg N
+    struct.pack_into(">I", buf, 0x88, 180_000_000)  # 180.0 deg S
+    struct.pack_into(">h", buf, 0x8F, 100)
+    struct.pack_into(">h", buf, 0x91, 500)
+    struct.pack_into(">h", buf, 0x93, 200)
+    struct.pack_into(">h", buf, 0x95, 50)
+    struct.pack_into(">h", buf, 0x97, -800)
+    struct.pack_into(">h", buf, 0x99, 600)
+    mu.mem_write(SRAM_GPS_BUF, bytes(buf))
+
+
+def _read_q8_targets(mu: Uc) -> tuple[int, int, int]:
+    qx, qy = struct.unpack("<2i", mu.mem_read(SRAM_ASTRO_Q8_X, 8))
+    qt = struct.unpack("<i", mu.mem_read(SRAM_ASTRO_Q8_THETA, 4))[0]
+    return qx, qy, qt
+
+
+def verify_astro_patched(
+    patched_sub: bytes,
+    stock_sub: bytes | None = None,
+) -> dict[str, object]:
+    """Live Unicorn verification of all 5 FM3 AstroTracer & O-GPS1 bug fixes (S4-B1..B5)."""
+    if len(patched_sub) != FLASH_SIZE:
+        raise ValueError(f"Expected 256 KiB Sub-CPU image, got {len(patched_sub):#x}")
+    if stock_sub is None and DEFAULT_IMAGE.is_file():
+        stock_sub = DEFAULT_IMAGE.read_bytes()
+
+    # 0. Regression check on core Sub-CPU functions
+    mu = make_emulator(patched_sub)
+    ver = probe_version(mu)
+    if ver != (0x01, 0x07, 0x18, 0x10):
+        raise AssertionError(f"Unexpected Sub-CPU version: {ver}")
+    blocks = probe_calib_blocks(mu)
+    if blocks[0] != 0x1FFFD220 or blocks[9] != 0x1FFFD170 or blocks[10] != 0:
+        raise AssertionError(f"Calibration block table regression: {blocks}")
+    tx = bytes([0x4E, *range(1, 16)])
+    rx = bytes([0x59] + [0xA0 + i for i in range(15)])
+    if probe_mfs4_txrx(mu, tx, rx) != (tx, rx):
+        raise AssertionError("MFS4 16B TxRx regression")
+
+    # 1. S4-B2: Sidereal angular rate constant & full 300-point spherical-trig trajectory (0x0AA0C)
+    astro = probe_astro_constants(patched_sub)
+    if abs(float(astro["drift_pct"])) > 1e-4:
+        raise AssertionError(f"S4-B2 sidereal rate drift too large: {astro['drift_pct']:.6f}%")
+
+    _seed_astro_scene(mu, focal_mm=200.0)
+    call_thumb(mu, FN_ASTRO_CALC, (SRAM_ASTRO_TABLE,), max_insns=20_000_000)
+    tbl = [
+        struct.unpack_from("<3h", mu.mem_read(SRAM_ASTRO_TABLE + k * 6, 6))
+        for k in range(300)
+    ]
+    if tbl[0] != (0, 0, 0):
+        raise AssertionError(f"Expected table[0] == (0, 0, 0), got {tbl[0]}")
+    if stock_sub is not None:
+        mu_stock = make_emulator(stock_sub)
+        _seed_astro_scene(mu_stock, focal_mm=200.0)
+        call_thumb(mu_stock, FN_ASTRO_CALC, (SRAM_ASTRO_TABLE,), max_insns=20_000_000)
+        stock_299 = struct.unpack_from("<3h", mu_stock.mem_read(SRAM_ASTRO_TABLE + 299 * 6, 6))
+        # Sidereal rate (+0.2738%) increases 299s magnitude vs solar day across active axes
+        if abs(tbl[299][1]) <= abs(stock_299[1]) or abs(tbl[299][2]) <= abs(stock_299[2]):
+            raise AssertionError(
+                f"S4-B2 trajectory did not scale up vs solar day: patched={tbl[299]} stock={stock_299}"
+            )
+
+    # 2. S4-B4 + S4-B3: Sub-second Q8 linear interpolation on BOTH playback paths (0x03EAC & 0x03F0C)
+    # Check dead-zone elimination at t = 500 ms and t = 1500 ms (stock returns 0 at both!)
+    mu.mem_write(SRAM_ASTRO_TICKS, struct.pack("<I", 500 * 2500))
+    call_thumb(mu, FN_ASTRO_PLAYBACK_A, (), max_insns=10_000)
+    q_500 = _read_q8_targets(mu)
+    expected_500 = tuple((tbl[1][c] * 128) for c in range(3))
+    if q_500 != expected_500 or q_500 == (0, 0, 0):
+        raise AssertionError(f"S4-B4 500ms dead-zone not fixed: got {q_500}, expected {expected_500}")
+
+    # Check exact table alignment at integer seconds (t = 0, 1s, 2s, 150s, 298s, 299s)
+    for sec in (0, 1, 2, 150, 298, 299):
+        mu.mem_write(SRAM_ASTRO_TICKS, struct.pack("<I", sec * 1000 * 2500))
+        call_thumb(mu, FN_ASTRO_PLAYBACK_A, (), max_insns=10_000)
+        got_q8 = _read_q8_targets(mu)
+        want_q8 = tuple(v << 8 for v in tbl[sec])
+        if got_q8 != want_q8:
+            raise AssertionError(f"S4-B4 integer second {sec}s mismatch: got {got_q8} != {want_q8}")
+
+    # Check monotonic sub-second smoothness every 100 ms across 0..5000 ms and 298000..300000 ms
+    prev_y = None
+    for t_ms in (*range(0, 5100, 100), *range(298_000, 300_100, 100)):
+        if t_ms == 298_000:
+            prev_y = None
+        mu.mem_write(SRAM_ASTRO_TICKS, struct.pack("<I", t_ms * 2500))
+        call_thumb(mu, FN_ASTRO_PLAYBACK_A, (), max_insns=10_000)
+        _, qy, _ = _read_q8_targets(mu)
+        if prev_y is not None and qy < prev_y:
+            raise AssertionError(f"S4-B4 non-monotonic Y step at {t_ms}ms: {qy} < {prev_y}")
+        prev_y = qy
+
+    # Check Playback Path B (0x03F0C -> 0x0400A) produces identical Q8 output at t = 1500 ms!
+    mu.mem_write(SRAM_ASTRO_TICKS, struct.pack("<I", 1500 * 2500))
+    call_thumb(mu, FN_ASTRO_PLAYBACK_A, (), max_insns=10_000)
+    q_1500_a = _read_q8_targets(mu)
+    mu.mem_write(SRAM_ASTRO_Q8_X, b"\x00" * 8)
+    mu.mem_write(SRAM_ASTRO_Q8_THETA, b"\x00" * 4)
+    mu.mem_write(SRAM_ASTRO_CFG_FLAG, b"\x04")
+    mu.mem_write(SRAM_ASTRO_MODE_FLAG, b"\x10")
+    mu.mem_write(SRAM_ASTRO_STATE_B + 3, b"\xA2")
+    call_thumb(mu, FN_ASTRO_PLAYBACK_B_OUTER, (1, 0, 0), max_insns=10_000)
+    q_1500_b = _read_q8_targets(mu)
+    if q_1500_b != q_1500_a or q_1500_b == (0, 0, 0):
+        raise AssertionError(f"S4-B4 Path B mismatch @ 1500ms: B={q_1500_b} vs A={q_1500_a}")
+
+    # 3. S4-B3: Unsigned 2.5 MHz tick counter past 858.99s (0x80000000) and near 0xFFFFFFFF
+    q_300s = None
+    mu.mem_write(SRAM_ASTRO_TICKS, struct.pack("<I", 300_000 * 2500))
+    call_thumb(mu, FN_ASTRO_PLAYBACK_A, (), max_insns=10_000)
+    q_300s = _read_q8_targets(mu)
+    for high_ticks in (900_000 * 2500, 0x8000_0000, 0xFFFF_FB1E, 0xFFFF_FFFF):
+        mu.mem_write(SRAM_ASTRO_TICKS, struct.pack("<I", high_ticks))
+        call_thumb(mu, FN_ASTRO_PLAYBACK_A, (), max_insns=10_000)
+        if _read_q8_targets(mu) != q_300s:
+            raise AssertionError(f"S4-B3 unsigned tick overflow at ticks={high_ticks:#x}")
+
+    # 4. S4-B1: O-GPS1 cmd=0x06 packet bounds check (seq > 12 must write 0 bytes & preserve flag)
+    pkt_buf = 0x20001000
+    mu.mem_write(SRAM_MAG_ACC_PARSED, b"\xAA" * 64)
+    mu.mem_write(SRAM_ASTRO_MODE_FLAG, b"\x04")
+    for bad_seq in (13, 14, 64, 128, 255):
+        mu.mem_write(pkt_buf, bytes([0x06, bad_seq]) + b"\x55" * 14)
+        call_thumb(mu, FN_IPC_CMD06_GPS, (pkt_buf,), max_insns=10_000)
+    if mu.mem_read(SRAM_MAG_ACC_PARSED, 64) != b"\xAA" * 64:
+        raise AssertionError("S4-B1 failed: seq > 12 overflowed past 0x2000279F into 0x200027A0!")
+    if mu.mem_read(SRAM_ASTRO_MODE_FLAG, 1) != b"\x04":
+        raise AssertionError("S4-B1 failed: seq > 12 clobbered 0x1FFFCF78 flag!")
+    # Verify valid seq=0 (13 B) and seq=12 (4 B) still work identically to stock
+    mu.mem_write(pkt_buf, bytes([0x06, 0, *range(1, 14), 0x99]))
+    call_thumb(mu, FN_IPC_CMD06_GPS, (pkt_buf,), max_insns=10_000)
+    if mu.mem_read(SRAM_GPS_BUF, 13) != bytes(range(1, 14)):
+        raise AssertionError("S4-B1 regression on valid seq=0")
+    mu.mem_write(pkt_buf, bytes([0x06, 12, 0xDE, 0xAD, 0xBE, 0xEF]) + b"\x99" * 10)
+    call_thumb(mu, FN_IPC_CMD06_GPS, (pkt_buf,), max_insns=10_000)
+    if mu.mem_read(SRAM_GPS_BUF + 156, 4) != b"\xDE\xAD\xBE\xEF":
+        raise AssertionError("S4-B1 regression on valid seq=12")
+    if mu.mem_read(SRAM_MAG_ACC_PARSED, 64) != b"\xAA" * 64:
+        raise AssertionError("S4-B1 seq=12 overflowed into 0x200027A0")
+    if mu.mem_read(SRAM_ASTRO_MODE_FLAG, 1) != b"\x00":
+        raise AssertionError("S4-B1 seq=12 did not clear bit 2 of 0x1FFFCF78")
+
+    # 5. S4-B5: AstroTracer test generator (0x04106) writes 300 entries, NOT 301
+    mu.mem_write(SRAM_ASTRO_TABLE + 299 * 6, b"\xCC" * 18)
+    call_thumb(mu, FN_ASTRO_TEST_GEN, (), max_insns=50_000)
+    if mu.mem_read(SRAM_ASTRO_TABLE + 299 * 6, 6) == b"\xCC" * 6:
+        raise AssertionError("S4-B5 regression: entry 299 was not written")
+    if mu.mem_read(SRAM_ASTRO_TABLE + 300 * 6, 12) != b"\xCC" * 12:
+        raise AssertionError("S4-B5 failed: entry 300 (301st item) overflowed 0x1FFFFA08!")
+
+    return {
+        "rate_rad_s": astro["rate_rad_s"],
+        "drift_pct": astro["drift_pct"],
+        "table_1": tbl[1],
+        "table_299": tbl[299],
+        "q8_500ms": q_500,
+        "q8_1500ms": q_1500_a,
+        "q8_300s": q_300s,
+    }
+
+
 def main(argv: list[str]) -> int:
+    if len(argv) >= 2 and argv[1] == "--verify-astro-patched":
+        if len(argv) < 3:
+            print("usage: emulate_subcpu.py --verify-astro-patched <subcpu_or_fwdc218b.bin>", file=sys.stderr)
+            return 2
+        target_path = pathlib.Path(argv[2])
+        if not target_path.is_file():
+            print(f"error: missing {target_path}", file=sys.stderr)
+            return 1
+        sub_bytes = extract_subcpu_image(target_path.read_bytes())
+        res = verify_astro_patched(sub_bytes)
+        print(
+            f"OK  FM3 AstroTracer S4-B1..B5 verified in Unicorn: "
+            f"rate={res['rate_rad_s']:.8e} rad/s (drift={res['drift_pct']:+.6f}%), "
+            f"q8@500ms={res['q8_500ms']}, q8@1500ms={res['q8_1500ms']}, tbl[299]={res['table_299']}"
+        )
+        return 0
+
     img_path = pathlib.Path(argv[1]) if len(argv) > 1 else DEFAULT_IMAGE
     if not img_path.exists():
         print(f"error: missing {img_path}", file=sys.stderr)
         return 1
-    data = img_path.read_bytes()
+    data = extract_subcpu_image(img_path.read_bytes())
     mu = make_emulator(data)
 
     ver = probe_version(mu)

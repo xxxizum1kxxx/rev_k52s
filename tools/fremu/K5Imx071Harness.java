@@ -119,7 +119,8 @@ public class K5Imx071Harness {
         return steps;
     }
 
-    static void runVerifyPatched(FrEmulator emu, FrCPUState cpu, DebuggableMemory mem, List<String> spiLog)
+    static void runVerifyPatched(
+            FrEmulator emu, FrCPUState cpu, DebuggableMemory mem, List<String> spiLog, boolean verifyTrueRaw)
             throws Exception {
         // 1. S1-B1: cis_spi_write_reg blocks reg=0x100 AND reg=-1 without corrupting hw_ptr; reg=0xFF works
         mem.store32(CIS_OBJ + 0x410, 0xC0910000);
@@ -259,25 +260,38 @@ public class K5Imx071Harness {
             throw new AssertionError("W3A-B1 OOB guard failed: " + spiLog);
         }
 
+        if (verifyTrueRaw) {
+            callFunc(emu, cpu, 0x106A112E, new int[] { 6400 }, spiLog, mem);
+            if (cpu.getReg(4) != 0) {
+                throw new AssertionError("True-RAW Star-Eater bypass failed at ISO 6400: R4=" + cpu.getReg(4));
+            }
+        }
+
         System.out.printf(
-                "PASS: Verified all 10 patched FR80 stock bugs live in FrEmulator "
+                "PASS: Verified all 10 patched FR80 stock bugs%s live in FrEmulator "
                 + "(S1-B1/B2/B3/B4/B5/B7, S2-B3, S3-B1, Row3=%d, W3A-B1).%n",
+                verifyTrueRaw ? " + True-RAW Star-Eater bypass" : "",
                 row3V);
     }
 
     public static void main(String[] args) throws Exception {
         if (args.length < 1) {
-            System.err.println("usage: K5Imx071Harness <fw_dec.bin> [--verify-patched]");
+            System.err.println("usage: K5Imx071Harness <fw_dec.bin> [--verify-patched] [--verify-true-raw]");
             System.exit(2);
         }
         File image = new File(args[0]);
-        boolean verifyPatched = args.length >= 2 && "--verify-patched".equals(args[1]);
+        boolean verifyPatched = false;
+        boolean verifyTrueRaw = false;
+        for (int i = 1; i < args.length; i++) {
+            if ("--verify-patched".equals(args[i])) verifyPatched = true;
+            if ("--verify-true-raw".equals(args[i])) verifyTrueRaw = true;
+        }
         DebuggableMemory mem = loadFw(image);
         FrCPUState cpu = new FrCPUState();
         FrEmulator emu = newEmu(mem, cpu);
         List<String> spiLog = new ArrayList<>();
         if (verifyPatched) {
-            runVerifyPatched(emu, cpu, mem, spiLog);
+            runVerifyPatched(emu, cpu, mem, spiLog, verifyTrueRaw);
             return;
         }
 
