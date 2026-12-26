@@ -20,7 +20,7 @@ import java.util.List;
  *
  * Dynamically executes REAL patched FR80 instructions inside Nikon FrEmulator to verify:
  *   - V0: Cold-boot isolation, Still capture/LV pass-through, and FilmSim ("CISC") coexistence.
- *   - V1: All 4 custom high-IQ video modes (16:9 24p HQ, 16:9 48p HQ, 3x3 Open-Gate, 2.39:1 Wide),
+ *   - V1: All 3 custom high-IQ video modes (16:9 24p HQ, 3x3 Open-Gate, 2.39:1 Wide),
  *         YUV 4:2:2 planar memory budgets (<= 0x3FC000), LV 0x10 16:9 framing, TimingMgr Row 11
  *         24.0002 fps timing, 2.0 MiB SD write staging immediates, and real OpenDML AVI RIFF
  *         header generation across BOTH Sound=ON (0x106282FE) and Sound=OFF (0x106289BA).
@@ -478,18 +478,39 @@ public class K5VideoModHarness {
                 || s117HideHook < 0x107CF000 || s117HideHook >= 0x107D2000) {
             throw new AssertionError("Screen 0x0117 vtable hooks not installed in 0x107CF000 cave");
         }
-        // Check 2.0 MiB (0x200000) SD staging immediates, Row 11 24.0002 fps timing, & AVI 48.00 fps
-        if (mem.load32(0x1062BCE4) != 0xC026B546
-                || mem.load32(0x1062C12E) != 0xC025B545
-                || mem.load32(0x1062C150) != 0xC025B545
-                || mem.load32(0x1062C18A) != 0xC026B546) {
-            throw new AssertionError("2.0 MiB SD write staging immediates missing");
+        // Auto-detect SD staging mode: consistently 2.0 MiB OR consistently stock 879 KiB
+        boolean staging2M = mem.load32(0x1062BCE4) == 0xC026B546
+                && mem.load32(0x1062C12E) == 0xC025B545
+                && mem.load32(0x1062C150) == 0xC025B545
+                && mem.load32(0x1062C18A) == 0xC026B546;
+        boolean stagingStock = mem.load32(0x1062BCE4) == 0x9BD6BC00
+                && mem.load32(0x1062C12E) == 0x9BD5BC00
+                && mem.load32(0x1062C150) == 0x9BD5BC00
+                && mem.load32(0x1062C18A) == 0x9BD6BC00;
+        if (!staging2M && !stagingStock) {
+            throw new AssertionError("Inconsistent SD write staging immediates (expected all 2.0 MiB or all 879 KiB)");
+        }
+        // Auto-detect chroma mode: consistently YUV 4:2:2 OR consistently stock YUV 4:2:0
+        boolean is422 = mem.loadUnsigned16(0x1054AE58) == 0xC01C
+                && mem.loadUnsigned16(0x1054DFA4) == 0xB01C
+                && mem.loadUnsigned16(0x1054F8E2) == 0xC011
+                && mem.loadUnsigned16(0x1054F9C6) == 0xB01C;
+        boolean is420 = mem.loadUnsigned16(0x1054AE58) == 0xC02C
+                && mem.loadUnsigned16(0x1054DFA4) == 0xB02C
+                && mem.loadUnsigned16(0x1054F8E2) == 0xC021
+                && mem.loadUnsigned16(0x1054F9C6) == 0xB02C;
+        if (!is422 && !is420) {
+            throw new AssertionError("Inconsistent chroma subsampling patches (expected all 4:2:2 or all 4:2:0)");
         }
         if (mem.loadUnsigned16(0x107C54F0) != 17578 || mem.loadUnsigned16(0x107C5562) != 1081) {
             throw new AssertionError("TimingMgr Row 11 24.0002 fps (VD=17578, VL=1081) missing");
         }
-        if (mem.load32(0x107A2598) != 20833 || mem.load32(0x107A25C0) != 20833) {
-            throw new AssertionError("OpenDML AVI 48.00 fps (20833 us) table entries missing");
+        // Verify dropped 48p sites remain untouched at stock values
+        if (mem.load32(0x107C3338) != 0x10697800) {
+            throw new AssertionError("CIS 0x11 route should remain stock (48p removed)");
+        }
+        if (mem.load32(0x107A2598) != 0x411A || mem.load32(0x107A25C0) != 0x411A) {
+            throw new AssertionError("OpenDML AVI fps_enum=3 table entries should remain stock");
         }
         // Verify Flat-Log 4 KiB LUT monotonicity & dynamic range endpoints
         int prevLut = 0;
@@ -628,26 +649,36 @@ public class K5VideoModHarness {
             throw new AssertionError("V0: video intercepted ERASE while FilmSim Screen 0x0113 was open");
         }
 
-        // 0e) Mode 0 automatic 1080p25 -> 1080p30 upgrade (stale NVRAM res=0x38, fps=1 -> returns 2),
-        //     while 720p25 (res=0x26, fps=1 -> stays 1) and 1080p24 (fps=0 -> stays 0) stay untouched!
+        // 0e) Mode 0 stale NVRAM 1080p30 -> 25p self-heal when --unlock-1080p30 is NOT active,
+        //     while keeping 720p30 (2), 1080p25 (1), and 1080p24 (0) untouched!
         mem.store32(VID_STATE + 0x04, 0);
+        boolean unlock30 = mem.loadUnsigned16(0x1040AC34) == 0xA82C;
+        int exp1080p30 = unlock30 ? 2 : 1;
         mockCamParam010C = 0x38;
-        mockCamParam0111 = 1;
-        if (call(emu, cpu, mem, CAM_PARAM_GET, CAM_PARAM_MGR, 0x0111, 0, 0) != 2) {
-            throw new AssertionError("V0: Mode 0 did not auto-upgrade stale NVRAM 1080p25 -> 1080p30");
+        mockCamParam0111 = 2; // stale 30p in NVRAM
+        mem.store8(AVI_PARAM_BASE + 0x3B4 + 0xEA + 0x010C, 0x38);
+        mem.store8(AVI_PARAM_BASE + 0x3B4 + 0xEA + 0x0111, 2);
+        if (call(emu, cpu, mem, CAM_PARAM_GET, CAM_PARAM_MGR, 0x0111, 0, 0) != exp1080p30) {
+            throw new AssertionError("V0: Mode 0 1080p+30p cam_param mismatch (unlock30=" + unlock30 + ")");
         }
-        if (call(emu, cpu, mem, AVI_GET_FPS_ENUM, AVI_OBJ, 0, 0, 0) != 2) {
-            throw new AssertionError("V0: Mode 0 AVI fps_enum did not auto-upgrade 1080p25 -> 30p (2)");
+        if (call(emu, cpu, mem, AVI_GET_FPS_ENUM, AVI_OBJ, 0, 0, 0) != exp1080p30) {
+            throw new AssertionError("V0: Mode 0 1080p+30p AVI fps_enum mismatch (unlock30=" + unlock30 + ")");
         }
-        mockCamParam010C = 0x26; // 720p25 stays 25p
+        mockCamParam010C = 0x26; // 720p30 stays 30p
         mem.store8(AVI_PARAM_BASE + 0x3B4 + 0xEA + 0x010C, 0x26);
+        if (call(emu, cpu, mem, CAM_PARAM_GET, CAM_PARAM_MGR, 0x0111, 0, 0) != 2
+                || call(emu, cpu, mem, AVI_GET_FPS_ENUM, AVI_OBJ, 0, 0, 0) != 2) {
+            throw new AssertionError("V0: Mode 0 wrongly altered 720p30 fps");
+        }
+        mockCamParam010C = 0x38;
+        mockCamParam0111 = 1; // 1080p25 stays 25p
+        mem.store8(AVI_PARAM_BASE + 0x3B4 + 0xEA + 0x010C, 0x38);
+        mem.store8(AVI_PARAM_BASE + 0x3B4 + 0xEA + 0x0111, 1);
         if (call(emu, cpu, mem, CAM_PARAM_GET, CAM_PARAM_MGR, 0x0111, 0, 0) != 1
                 || call(emu, cpu, mem, AVI_GET_FPS_ENUM, AVI_OBJ, 0, 0, 0) != 1) {
-            throw new AssertionError("V0: Mode 0 wrongly altered 720p25 fps");
+            throw new AssertionError("V0: Mode 0 wrongly altered 1080p25 fps");
         }
-        mockCamParam010C = 0x38;
         mockCamParam0111 = 0; // 1080p24 stays 24p
-        mem.store8(AVI_PARAM_BASE + 0x3B4 + 0xEA + 0x010C, 0x38);
         mem.store8(AVI_PARAM_BASE + 0x3B4 + 0xEA + 0x0111, 0);
         if (call(emu, cpu, mem, CAM_PARAM_GET, CAM_PARAM_MGR, 0x0111, 0, 0) != 0
                 || call(emu, cpu, mem, AVI_GET_FPS_ENUM, AVI_OBJ, 0, 0, 0) != 0) {
@@ -657,15 +688,39 @@ public class K5VideoModHarness {
         mem.store8(AVI_PARAM_BASE + 0x3B4 + 0xEA + 0x0111, 1);
         setUiMovieLive(mem, false, false, 0);
 
+        // V1-PAR: Verify Slot 6 (LV 0x10) anisotropic 3:2 pixel aspect hook @ 0x1054DF3C
+        int[] parModes = {0x10, 0x04, 0x02};
+        for (int lm : parModes) {
+            mem.store32(LV_OBJ + 0x3770, lm);
+            mem.store16(LV_OBJ + 0x176, 0);
+            mem.store16(LV_OBJ + 0x178, 0);
+            cpu.clear();
+            cpu.pc = 0x1054DF3C;
+            cpu.setReg(0, LV_OBJ + 0x16C);
+            cpu.setReg(12, lm);
+            cpu.setReg(FrCPUState.SP, STACK_TOP - 0x80);
+            int guard = 0;
+            while (cpu.pc != 0x1054DF48 && guard++ < 200) {
+                emu.onClockTick();
+            }
+            int expPitchV = (lm == 0x10) ? 0x0180 : 0x0100;
+            if (mem.loadUnsigned16(LV_OBJ + 0x176) != 0x0100
+                    || mem.loadUnsigned16(LV_OBJ + 0x178) != expPitchV) {
+                throw new AssertionError(String.format(
+                        "V1-PAR: lv_mode=0x%02X got +0x176=0x%X +0x178=0x%X (exp 0x100/0x%X)",
+                        lm, mem.loadUnsigned16(LV_OBJ + 0x176),
+                        mem.loadUnsigned16(LV_OBJ + 0x178), expPitchV));
+            }
+        }
+
         // =====================================================================
-        // V1: All 4 Custom High-IQ Video Modes, YUV 4:2:2 Planes & OpenDML AVI
+        // V1: All 3 Custom High-IQ Video Modes, YUV Planes & OpenDML AVI
         // =====================================================================
         // Columns: {mode, lvId, cisId, outW, outH, bufH, cropFlag, target3Star, fpsInt, aviFpsEnum, uspf}
         int[][] modeSpecs = {
-            {1, 0x10, 0x15, 1920, 1080, 1088, 1, 415744, 24, 0, 41666},
-            {2, 0x04, 0x10, 1280,  720,  720, 0, 245760, 48, 3, 20833},
-            {3, 0x02, 0x09, 1616, 1072, 1072, 0, 421888, 24, 0, 41666},
-            {4, 0x10, 0x15, 2176,  912,  912, 0, 430080, 24, 0, 41666},
+            {1, 0x10, 0x15, 1920, 1080, 1088, 1, 262144, 24, 0, 41666},
+            {2, 0x02, 0x09, 1616, 1072, 1072, 0, 421888, 24, 0, 41666},
+            {3, 0x10, 0x15, 2176,  912,  912, 0, 430080, 24, 0, 41666},
         };
         for (int[] sp : modeSpecs) {
             int mode = sp[0], expLv = sp[1], expCis = sp[2], expW = sp[3], expH = sp[4];
@@ -726,15 +781,16 @@ public class K5VideoModHarness {
             int encW = mem.loadUnsigned16(LV_OBJ + 0x3730);
             int encH = mem.loadUnsigned16(LV_OBJ + 0x3732);
             int lumaBytes = expW * expBufH;
-            int totalYuv422 = lumaBytes * 2;
+            int totalYuv = is422 ? (lumaBytes * 2) : ((lumaBytes * 3) / 2);
+            int expCrOff = is422 ? (lumaBytes / 2) : (lumaBytes / 4);
             if (yAddr != planeBase
                     || encW != expW || encH != expBufH
                     || cbAddr != planeBase + lumaBytes
-                    || crAddr != planeBase + lumaBytes + (lumaBytes / 2)
-                    || totalYuv422 > 0x3FC000) {
+                    || crAddr != planeBase + lumaBytes + expCrOff
+                    || totalYuv > 0x3FC000) {
                 throw new AssertionError(String.format(
-                        "V1 mode %d YUV 4:2:2 planes invalid: %dx%d Y=0x%X Cb=0x%X Cr=0x%X total=%d",
-                        mode, encW, encH, yAddr, cbAddr, crAddr, totalYuv422));
+                        "V1 mode %d YUV %s planes invalid: %dx%d Y=0x%X Cb=0x%X Cr=0x%X total=%d",
+                        mode, is422 ? "4:2:2" : "4:2:0", encW, encH, yAddr, cbAddr, crAddr, totalYuv));
             }
 
             // 5) res_enum_to_wh(0x38), M-JPEG target byte budget (3/2/1-star), fps_int, & AVI fps enum
@@ -758,21 +814,72 @@ public class K5VideoModHarness {
             if (mem.load32(frameR14 - 0x10) != expFps) {
                 throw new AssertionError("V1 mode " + mode + " start_movie fps_int mismatch");
             }
+            // If opt-in --video-diag is enabled, verify VSYNC/ENC counter lifecycle once
+            if (mode == 1 && mem.load32(VID_STATE + 0xC0) == 1) {
+                if (mem.load32(VID_STATE + 0xC4) != 0 || mem.load32(VID_STATE + 0xC8) != 0) {
+                    throw new AssertionError("DIAG counters not zeroed on start_movie");
+                }
+                cpu.clear();
+                cpu.pc = RESIZE_ACTIVE_H_SITE;
+                cpu.setReg(4, gotBufH);
+                cpu.setReg(14, frameR14);
+                cpu.setReg(FrCPUState.SP, STACK_TOP - 0x80);
+                while (cpu.pc != RESIZE_ACTIVE_H_END) emu.onClockTick();
+                if (mem.load32(VID_STATE + 0xC8) != 1 || mem.load32(frameR14 - 0x14) != expH) {
+                    throw new AssertionError("DIAG enc counter or active height mismatch");
+                }
+                mem.store16(LV_OBJ + 0x3572, 2);
+                mem.store32(LV_OBJ + 0x3588 + 8, 0x4000);
+                cpu.clear();
+                cpu.pc = LV_VSYNC_GAIN_SITE;
+                cpu.setReg(8, LV_OBJ);
+                cpu.setReg(13, 0x3572);
+                cpu.setReg(0, 0x3588);
+                cpu.setReg(FrCPUState.SP, STACK_TOP - 0x80);
+                while (cpu.pc != LV_VSYNC_GAIN_END) {
+                    if (handleTraps(cpu, mem)) continue;
+                    emu.onClockTick();
+                }
+                if (mem.load32(VID_STATE + 0xC4) != 1) {
+                    throw new AssertionError("DIAG vsync counter did not increment");
+                }
+                cpu.clear();
+                cpu.pc = STOP_DONE_ROLLOVER_SITE;
+                cpu.setReg(8, 0xC0001000);
+                cpu.setReg(FrCPUState.SP, STACK_TOP - 0x80);
+                while (cpu.pc != STOP_DONE_ROLLOVER_END) {
+                    if (handleTraps(cpu, mem)) continue;
+                    emu.onClockTick();
+                }
+                if (mem.load32(VID_STATE + 0xC0) != 0) {
+                    throw new AssertionError("DIAG rec_active did not freeze on stop");
+                }
+                // Extra resize tick after stop must NOT increment frozen counter
+                cpu.clear();
+                cpu.pc = RESIZE_ACTIVE_H_SITE;
+                cpu.setReg(4, gotBufH);
+                cpu.setReg(14, frameR14);
+                cpu.setReg(FrCPUState.SP, STACK_TOP - 0x80);
+                while (cpu.pc != RESIZE_ACTIVE_H_END) emu.onClockTick();
+                if (mem.load32(VID_STATE + 0xC8) != 1) {
+                    throw new AssertionError("DIAG enc counter moved after stop freeze");
+                }
+            }
             int gotAviEnum = call(emu, cpu, mem, AVI_GET_FPS_ENUM, AVI_OBJ, 0, 0, 0);
             if (gotAviEnum != expAviEnum) {
                 throw new AssertionError("V1 mode " + mode + " avi_get_fps_enum mismatch");
             }
 
             // 5b) Screen 0x1D LiveView aspect framing & Rear LCD composition grid:
-            //     Mode 3 (3x3 Open-Gate) returns 0x01 -> full 3:2 480px LCD + R1=0 3:2 grid;
-            //     Modes 1, 2, 4 return 0x38 -> 16:9 base framing + R1=1 16:9 grid.
+            //     Mode 2 (3x3 Open-Gate) returns 0x01 -> full 3:2 480px LCD + R1=0 3:2 grid;
+            //     Modes 1, 3 return 0x38 -> 16:9 base framing + R1=1 16:9 grid.
             int uiRes = call(emu, cpu, mem, CAM_PARAM_GET_MOVIE_RES, CAM_PARAM_MGR, 0, 0, 0);
-            int expUiRes = (mode == 3) ? 0x01 : 0x38;
+            int expUiRes = (mode == 2) ? 0x01 : 0x38;
             if (uiRes != expUiRes) {
                 throw new AssertionError("V1 mode " + mode + " cam_param_get_movie_res UI mismatch: " + uiRes);
             }
             runUntil(emu, cpu, mem, LV_GRID_3_2_SITE, uiRes, 0, 0, 0, LV_GRID_3_2_END, 1_000);
-            int expGrid = (mode == 3) ? 0 : 1;
+            int expGrid = (mode == 2) ? 0 : 1;
             if (cpu.getReg(1) != expGrid) {
                 throw new AssertionError("V1 mode " + mode + " Rear LCD grid aspect mismatch: " + cpu.getReg(1));
             }
@@ -850,10 +957,10 @@ public class K5VideoModHarness {
             }
         }
 
-        // Verify Mode 3 (3x3 Open-Gate) Rear LCD full 3:2 LiveView height (0x1A8 = 424 px vs 0x168 = 360 px)
+        // Verify Mode 2 (3x3 Open-Gate) Rear LCD full 3:2 LiveView height (0x1A8 = 424 px vs 0x168 = 360 px)
         // and zero 64-row YUV top-letterbox DMA shift (0x1054DC80 -> 0x1054DCDA with live R0/R3/R4/R5 intact)!
-        for (int[] tc : new int[][]{{3, 0x1A8, LV_LETTERBOX_SHIFT_SKIP}, {1, 0x168, LV_LETTERBOX_SHIFT_MOVIE},
-                {4, 0x168, LV_LETTERBOX_SHIFT_MOVIE}, {0, 0x168, LV_LETTERBOX_SHIFT_MOVIE}}) {
+        for (int[] tc : new int[][]{{2, 0x1A8, LV_LETTERBOX_SHIFT_SKIP}, {1, 0x168, LV_LETTERBOX_SHIFT_MOVIE},
+                {3, 0x168, LV_LETTERBOX_SHIFT_MOVIE}, {0, 0x168, LV_LETTERBOX_SHIFT_MOVIE}}) {
             mem.store32(VID_STATE + 0x04, tc[0]);
             int sp = STACK_TOP - 0x60;
             mem.store32(sp, 1); // arg4 = movie_res_idx = 1 (1080p 16:9 in NVRAM)
@@ -931,11 +1038,12 @@ public class K5VideoModHarness {
                     + mem.load32(VID_STATE + 0x50) + " SHR=" + cpu.getReg(10));
         }
 
-        mockCisTvdUs = 20833;
-        mockCisThNs = 9574;
+        //    - @ 30.00 fps (T_VD_us=33333, T_H_ns=22222, V_lines=1500) -> 16666 us (1/60s, SHR=750)
+        mockCisTvdUs = 33333;
+        mockCisThNs = 22222;
         runUntil(emu, cpu, mem, LV_SHUTTER_CALC, LV_OBJ, 0, 100, 0, LV_SHUTTER_AFTER_DIV, 50_000);
-        if (mem.load32(VID_STATE + 0x50) != 10416 || cpu.getReg(9) != 0 || Math.abs(cpu.getReg(10) - 1089) > 2) {
-            throw new AssertionError("V2: 48p 180-degree shutter failed: us="
+        if (mem.load32(VID_STATE + 0x50) != 16666 || cpu.getReg(9) != 0 || Math.abs(cpu.getReg(10) - 750) > 2) {
+            throw new AssertionError("V2: 30p 180-degree shutter failed: us="
                     + mem.load32(VID_STATE + 0x50) + " SHR=" + cpu.getReg(10));
         }
 
@@ -1110,11 +1218,11 @@ public class K5VideoModHarness {
             saveFbPng(mem, outDir.resolve("movie_page2_720x480.png"));
         }
 
-        // Row 0 (Mode): reset via GREEN -> 0, then RDL x4 -> Mode 4 (2.39:1 Wide)
+        // Row 0 (Mode): reset via GREEN -> 0, then RDL x3 -> Mode 3 (2.39:1 Wide)
         tapKeyNative(emu, cpu, mem, KEY_GREEN);
         if (mem.load32(VID_STATE + 0x04) != 0) throw new AssertionError("V3: GREEN reset on Row 0 failed");
-        for (int i = 0; i < 4; i++) tapKeyNative(emu, cpu, mem, KEY_RDL);
-        if (mem.load32(VID_STATE + 0x04) != 4) throw new AssertionError("V3: RDL step to Mode 4 failed");
+        for (int i = 0; i < 3; i++) tapKeyNative(emu, cpu, mem, KEY_RDL);
+        if (mem.load32(VID_STATE + 0x04) != 3) throw new AssertionError("V3: RDL step to Mode 3 failed");
 
         // Close Movie 2/2 -> Movie 1/2 via OK: verify widget_invalidate_all + ui_screen_request_redraw
         // + same-tick key_is_falling swallow_grace!
@@ -1184,7 +1292,7 @@ public class K5VideoModHarness {
         tapKeyNative(emu, cpu, mem, KEY_OK);
         if (mem.load32(VID_STATE + 0x40) != 0) throw new AssertionError("V3: OK did not exit -MV tuning");
 
-        // 2.39:1 Wide (Mode 4): verify y=0..105 & y=375..479 replace transparent 0x7F AND
+        // 2.39:1 Wide (Mode 3): verify y=0..105 & y=375..479 replace transparent 0x7F AND
         // semi-transparent grid pixels (CLUT 0x10) with steady opaque pure black (CLUT 0xC1, b3=0),
         // native opaque OSD icons survive untouched, y=106 & y=374 are 1px yellow (0x14),
         // and y=107..373 stay 0x7F (with active-area 0x10 grid lines untouched)!
@@ -1353,7 +1461,8 @@ public class K5VideoModHarness {
         }
 
         System.out.printf(
-                "PASS: K5VideoModHarness verified V0(isolation/FilmSim), V1(4 modes + YUV422 + OpenDML AVI 24/48p), "
+                "PASS: K5VideoModHarness verified V0(isolation/FilmSim), V1(3 modes + PAR3:2 + YUV"
+                        + (is422 ? "422" : "420") + " + OpenDML AVI 24p), "
                 + "V2(P/Av/TAv/M + AE-L), V3(Movie 2/2 px=%d, -MV ISO/Tv/2.39, Flat-Log, WM8978, CleanHDMI, 4GB rollover).%n",
                 p2Pixels);
     }

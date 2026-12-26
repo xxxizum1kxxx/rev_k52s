@@ -58,8 +58,6 @@ TWEAK_INFO: dict[str, tuple[str, str]] = {
 VIDEO_SUBSUMED_TWEAKS: tuple[str, ...] = (
     "clean_hdmi",
     "no_25min",
-    "unlock_1080p30",
-    "enable_422",
 )
 
 

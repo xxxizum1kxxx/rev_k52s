@@ -27,7 +27,7 @@ def test_normalize_enabled_modules_always_enables_bugfix_first() -> None:
 
 def test_video_module_static_tables_and_flat_log_lut() -> None:
     modes = video.list_video_modes()
-    assert [m["id"] for m in modes] == [0, 1, 2, 3, 4]
+    assert [m["id"] for m in modes] == [0, 1, 2, 3]
     lut = video.build_flat_log_gamma_lut()
     assert len(lut) == 4096 and lut[0] == 0 and lut[-1] == 255
     assert all(b >= a for a, b in itertools.pairwise(lut))
@@ -140,20 +140,32 @@ def test_bugfix_plus_filmsim_build_with_live_dual_emulator_gates() -> None:
     assert hashlib.sha256(common.STOCK_DEC.read_bytes()).hexdigest() == common.STOCK_DEC_SHA256
 
 
-def _assert_video_payload(dec: bytes, diffs: list[int]) -> None:
+def _assert_video_payload(
+    dec: bytes,
+    diffs: list[int],
+    *,
+    expect_422: bool = False,
+    expect_1080p30: bool = False,
+) -> None:
     assert any(video.CAVE_START <= o < video.CAVE_END for o in diffs)
     assert any(video.FLAT_LUT_START <= o < video.FLAT_LUT_END for o in diffs)
     assert dec[video.FLAT_LUT_START : video.FLAT_LUT_END] == video.build_flat_log_gamma_lut()
-    # 2.0 MiB SD staging, Row 11 24.0002 fps timing, AVI 48.00 fps, built-in 4:2:2 / 24h / 1080p30
+    # 2.0 MiB SD staging, Row 11 24.0002 fps, stock CIS 0x11 / AVI fps_enum=3 (48p removed), 24h cap
     assert dec[0x62BCE4:0x62BCE8] == bytes.fromhex("c026b546")
     assert dec[0x62C12E:0x62C132] == bytes.fromhex("c025b545")
+    assert dec[0x62C150:0x62C154] == bytes.fromhex("c025b545")
+    assert dec[0x62C18A:0x62C18E] == bytes.fromhex("c026b546")
     assert struct.unpack_from(">HH", dec, 0x7C54F0) == (17578, 0x0021)
     assert struct.unpack_from(">H", dec, 0x7C5562)[0] == 1081
-    assert struct.unpack_from(">II", dec, 0x7A2598)[0] == 20833
-    assert struct.unpack_from(">I", dec, 0x7A25C0)[0] == 20833
-    assert dec[0x54AE58:0x54AE5A] == b"\xC0\x1C"
+    assert struct.unpack_from(">I", dec, 0x7C3338)[0] == 0x10697800
+    assert struct.unpack_from(">I", dec, 0x7A2598)[0] == 0x0000411A
+    assert struct.unpack_from(">I", dec, 0x7A25C0)[0] == 0x0000411A
+    assert dec[0x54AE58:0x54AE5A] == (b"\xC0\x1C" if expect_422 else b"\xC0\x2C")
     assert dec[0x62C028:0x62C02E] == b"\x9F\x80\x05\x26\x5C\x00"
-    assert dec[0x40AC34:0x40AC36] == b"\xA8\x2C"
+    assert dec[0x40AC34:0x40AC36] == (b"\xA8\x2C" if expect_1080p30 else b"\xA8\x1C")
+    # Slot 6 3:2 PAR hook jump stub installed at 0x54DF3C
+    par_tgt = struct.unpack_from(">I", dec, 0x54DF3E)[0]
+    assert common.BASE + video.CAVE_START <= par_tgt < common.BASE + video.CAVE_END
     assert video.HOOK_S117_SHOW_PTR_OFF == 0x7592F4
     assert video.HOOK_S117_HIDE_PTR_OFF == 0x7592FC
     assert struct.unpack_from(">I", dec, 0x7592DC)[0] == 0x1023017E
@@ -177,7 +189,7 @@ def test_bugfix_plus_video_build_with_live_emulator_gates() -> None:
     assert pfw.word_sum(dec, 0x000000, 0xA00000) == 0
     assert pfw.word_sum(dec, 0xA80000, 0xAC0000) == 0
     _assert_video_payload(dec, diffs)
-    assert res["module_meta"]["video"]["modes_added"] == 4
+    assert res["module_meta"]["video"]["modes_added"] == 3
     assert hashlib.sha256(common.STOCK_DEC.read_bytes()).hexdigest() == common.STOCK_DEC_SHA256
 
 
@@ -194,8 +206,8 @@ def test_all_modules_bugfix_filmsim_video_combined_build() -> None:
         skip_emu=False,
     )
     assert res["modules"] == ("bugfix", "filmsim", "video")
-    assert res["tweaks"] == ("true_raw",)
-    assert res["subsumed_tweaks"] == ("clean_hdmi", "no_25min", "unlock_1080p30", "enable_422")
+    assert res["tweaks"] == ("true_raw", "unlock_1080p30", "enable_422")
+    assert res["subsumed_tweaks"] == ("clean_hdmi", "no_25min")
     assert pfw.cmd_checksum(res["bytes"])
     dec = pfw.transform(res["bytes"])
     stock_dec = pfw.transform(common.STOCK_ENC.read_bytes())
@@ -204,7 +216,7 @@ def test_all_modules_bugfix_filmsim_video_combined_build() -> None:
         assert not any(lo <= o < hi for o in diffs), f"unexpected diff in {desc}"
     assert any(filmsim.CAVE_START <= o < filmsim.I18N_CAVE_OFF for o in diffs)
     assert any(bugfix.FINAL_CAVE_START <= o < bugfix.FINAL_CAVE_END for o in diffs)
-    _assert_video_payload(dec, diffs)
+    _assert_video_payload(dec, diffs, expect_422=True, expect_1080p30=True)
     # Runtime Clean HDMI hook replaces the static --clean-hdmi 2-byte patch
     assert dec[0x69F1D6:0x69F1D8] != b"\x9F\xA0"
     assert hashlib.sha256(common.STOCK_DEC.read_bytes()).hexdigest() == common.STOCK_DEC_SHA256
@@ -261,3 +273,36 @@ def test_experimental_opt_in_cli_tweaks_and_sd_write_readback(
     stock_out = tmp_path / "stock_107.bin"
     assert build_fw.main(["stock", "--out", str(stock_out)]) == 0
     assert stock_out.read_bytes() == common.STOCK_ENC.read_bytes()
+
+
+@pytest.mark.skipif(not HAS_FW, reason="stock firmware files not present in fw/")
+def test_video_diag_d1_build_with_live_emulator_gate() -> None:
+    """D1 diagnostic build keeps stock 4:2:0 + 879 KiB staging and enables VSYNC/ENC OSD probe."""
+    with pytest.raises(SystemExit, match="require --enable video"):
+        build_fw.build_firmware(video_420=True, skip_emu=True)
+
+    res = build_fw.build_firmware(
+        enable_modules=("filmsim", "video"),
+        true_raw=True,
+        video_420=True,
+        video_stock_buf=True,
+        video_diag=True,
+        skip_emu=False,
+    )
+    assert res["modules"] == ("bugfix", "filmsim", "video")
+    assert res["tweaks"] == ("true_raw",)
+    assert res["module_meta"]["video"]["force_420"] is True
+    assert res["module_meta"]["video"]["stock_staging_buf"] is True
+    assert res["module_meta"]["video"]["enable_diag_osd"] is True
+    assert pfw.cmd_checksum(res["bytes"])
+
+    dec = pfw.transform(res["bytes"])
+    stock_dec = pfw.transform(common.STOCK_ENC.read_bytes())
+    # All 4 chroma sites (2 B each) and all 4 SD staging sites (4 B each) stay identical to stock
+    for off in video.VIDEO_422_OFFSETS:
+        assert dec[off : off + 2] == stock_dec[off : off + 2], f"expected stock 4:2:0 @ {off:#x}"
+    for off in video.VIDEO_STAGING_2M_OFFSETS:
+        assert dec[off : off + 4] == stock_dec[off : off + 4], f"expected stock 879KiB @ {off:#x}"
+    assert pfw.word_sum(dec, 0x000000, 0xA00000) == 0
+    assert pfw.word_sum(dec, 0xA80000, 0xAC0000) == 0
+    assert hashlib.sha256(common.STOCK_DEC.read_bytes()).hexdigest() == common.STOCK_DEC_SHA256

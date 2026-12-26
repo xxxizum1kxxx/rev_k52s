@@ -6,8 +6,8 @@
 //
 // SRAM state layout @ 0x6A017900 (VID_STATE):
 //   +0x00 magic               = 0x56494431 ("VID1")
-//   +0x04 vid_mode            (0=Stock Menu, 1=16:9 24p HQ 1920x1080, 2=16:9 48p HQ 1280x720,
-//                              3=3x3 OpenGate 1616x1072@24p, 4=2.39:1 Wide 2176x912@24p)
+//   +0x04 vid_mode            (0=Stock Menu, 1=16:9 24p HQ 1920x1080,
+//                              2=3x3 OpenGate 1616x1072@24p, 3=2.39:1 Wide 2176x912@24p)
 //   +0x08 exp_mode            (0=Auto P, 1=Fixed Av, 2=Cinema TAv 180d+AutoISO, 3=Manual M)
 //   +0x0C tv_idx              (0=AUTO, 1=180d Sync, 2..19=manual 1/24..1/4000s)
 //   +0x10 iso_idx             (0=AUTO, 1..15=manual ISO 100..12800)
@@ -38,7 +38,10 @@
 //   +0x74 swallow_mask        (held modal exit keys mask)
 //   +0x78 swallow_grace       (1-tick grace mask for same-tick key_is_falling)
 //   +0x7C in_osd              (re-entrancy guard for OSD drawing)
-//   +0x80 line_buf            (64-byte scratch buffer for sprintf)
+//   +0x80 line_buf            (64-byte scratch buffer for sprintf: 0x80..0xBF)
+//   +0xC0 diag_rec_active     (DIAG opt-in only: 1 while recording, 0 stopped/frozen)
+//   +0xC4 diag_vsync_rec      (DIAG opt-in only: VSYNC count while diag_rec_active == 1)
+//   +0xC8 diag_enc_rec        (DIAG opt-in only: HW resize/enc frame count while recording)
 
 .org 0x107CF000
 
@@ -142,7 +145,7 @@ vps_uninit:
     LDI:8 #0x00, R4
     RET
 
-// Helper: get_active_vid_mode() -> R4 = vid_mode (1..4) iff initialized & 1..4, else 0 (strictly READ-ONLY!).
+// Helper: get_active_vid_mode() -> R4 = vid_mode (1..3) iff initialized & 1..3, else 0 (strictly READ-ONLY!).
 // Preserves R1..R3, R5..R11.
 get_active_vid_mode:
     LDI:32 #0x6A017900, R4
@@ -154,7 +157,7 @@ get_active_vid_mode:
     LD @(R13,R4), R4
     CMP #0x1, R4
     BLT gavm_zero
-    CMP #0x4, R4
+    CMP #0x3, R4
     BGT gavm_zero
     RET
 gavm_zero:
@@ -176,7 +179,7 @@ video_cis_lookup_hook:
     LDI:32 #tbl_mode_lv_id, R12
     LSL #2, R4
     MOV R4, R13
-    LD @(R13,R12), R8           // R8 = 0x10 (Mode 1/4), 0x04 (Mode 2), 0x02 (Mode 3)
+    LD @(R13,R12), R8           // R8 = 0x10 (Mode 1/3), 0x02 (Mode 2)
     LDI:32 #0x105526D4, R12     // proceed through SYSPARAM override check & return R8
     JMP @R12
 vcl_stock_lv:
@@ -189,7 +192,7 @@ vcl_stock_mv:
     JMP @R12
 
 // Hook @ 0x10697396 (cis_driver_set_lv_mode): replaces 1781 a1f5 c12c aac5
-// Maps Mode 2 (LV 0x04 -> CIS 0x10 = Row 3 48.00 fps) & Mode 3 (LV 0x02 -> CIS 0x09 = Row 1 24.00 fps).
+// Maps Mode 2 (LV 0x02 -> CIS 0x09 = Row 1 24.00 fps).
 video_set_lv_mode_hook:
     ST RP, @-R15
     ST R4, @-R15
@@ -199,14 +202,6 @@ video_set_lv_mode_hook:
     LD @R15+, R5
     LD @R15+, R4
     CMP #0x2, R0
-    BNE vslm_chk3
-    CMP #0x4, R5
-    BNE vslm_stock
-    LDI:8 #0x10, R5             // CIS 0x10 -> TimingMgr Row 3 (48.00 fps, drive_mode=2)
-    LDI:32 #0x106973EA, R12
-    JMP @R12
-vslm_chk3:
-    CMP #0x3, R0
     BNE vslm_stock
     CMP #0x2, R5
     BNE vslm_stock
@@ -330,7 +325,7 @@ voh_bnc:
 
 // Hook @ 0x105524A2 (lv_get_disp_height(lv_obj=R4, disp_type=R5, is_zoom=R6, is_movie=R7,
 // movie_res_idx=*(SP+0))): replaces 8B (0f01 2010 c001 a800).
-// In Mode 3 (3x3 Open-Gate), forces R7 = 0 (exact Still LiveView 3:2 display height:
+// In Mode 2 (3x3 Open-Gate), forces R7 = 0 (exact Still LiveView 3:2 display height:
 // 424 px = 0x01A8 on 640x480 Rear LCD & NTSC, 508 px on PAL, 480 px zoomed) so the 3:2
 // LiveView fills 640x424 full width with zero left/right pillarbox and zero 16:9 crop!
 video_lv_disp_height_hook:
@@ -343,9 +338,9 @@ video_lv_disp_height_hook:
     MOV R4, R0
     LD @R15+, R4
     LD @R15+, RP
-    CMP #0x3, R0
+    CMP #0x2, R0
     BNE vldh_stock
-    LDI:8 #0x00, R7             // Mode 3 Open-Gate -> Still 3:2 height (424 px on Rear LCD)
+    LDI:8 #0x00, R7             // Mode 2 Open-Gate -> Still 3:2 height (424 px on Rear LCD)
 vldh_stock:
     LD @(R14,0x004), R0
     LDI:8 #0x00, R1
@@ -359,7 +354,7 @@ vldh_is0:
 
 // Hook @ 0x1054DC80 (Movie LV 64-row 16:9 top-letterbox YUV DMA shift): replaces 8B (61f7 c006 a807 e229).
 // Preserves live R0 (CbCr x-off), R3, R4 (x-off), R5 (Y x-off), R8, R9, R14.
-// In Mode 3 (3x3 Open-Gate), skips the 64-row (0x1E000) top letterbox shift -> exact Still 3:2 framing!
+// In Mode 2 (3x3 Open-Gate), skips the 64-row (0x1E000) top letterbox shift -> exact Still 3:2 framing!
 video_lv_letterbox_shift_hook:
     LDUB @(R14,0x1F), R7
     LDI:8 #0x00, R6
@@ -373,12 +368,31 @@ video_lv_letterbox_shift_hook:
     LD @R15+, R4
     LD @R15+, R0
     LD @R15+, RP
-    CMP #0x3, R1
+    CMP #0x2, R1
     BEQ vlls_no_shift
     LDI:32 #0x1054DC88, R12
     JMP @R12
 vlls_no_shift:
     LDI:32 #0x1054DCDA, R12
+    JMP @R12
+
+// Hook @ 0x1054DF3C (FUN_1054de56 anisotropic pixel aspect for LV 0x10 Slot 6 2432x912):
+// Replaces 8B (9b01 0100 c0ad 1101). Slot 6 is 2:1 H-bin + 3:1 V-skip (V_pitch/H_pitch = 3/2
+// = 0x180/0x100 = 1.500), matching stock LV 0x0D/0x0E (5/3 = 0x1AB/0x100). Without this,
+// the PRIME II resizer crops 33% horizontally and stretches 24p HQ & 2.39W by 1.50x!
+// Entry: R0 = lv_obj + 0x16C (jump stub clobbers R12, so reload lv_mode from *(R0 + 0x3604)).
+video_slot6_par_hook:
+    LDI:20 #0x00100, R1
+    LDI:8 #0x0A, R13
+    STH R1, @(R13,R0)           // *(lv_obj + 0x176) = 0x0100 (H pixel pitch = 1.000)
+    LDI:20 #0x03604, R13        // 0x3770 - 0x16C
+    LD @(R13,R0), R12           // reload *(lv_obj + 0x3770) = lv_mode
+    LDI:8 #0x10, R13
+    CMP R13, R12                // lv_mode == 0x10 (Slot 6 2432x912)?
+    BNE vsp6_done
+    LDI:20 #0x00180, R1         // *(lv_obj + 0x178) = 0x0180 (V pixel pitch = 1.500 = 3/2)
+vsp6_done:
+    LDI:32 #0x1054DF44, R12     // stock: LDI:8 #0x0C,R13; STH R1,@(R13,R0)
     JMP @R12
 
 // Hook @ 0x1054DF62 (lv_setup_movie_resize active height: 1088 -> 1080, else exact R4)
@@ -392,6 +406,29 @@ vrah_1080:
     LDI:20 #0x00438, R0
 vrah_store:
     ST R0, @(R14,-0x014)
+    LDI:32 #diag_osd_enable, R12
+    LD @R12, R12
+    CMP #0x0, R12
+    BEQ vrah_done
+    ST R0, @-R15
+    ST R4, @-R15
+    LDI:32 #0x6A017900, R4
+    LD @R4, R0
+    LDI:32 #0x56494431, R12     // "VID1"
+    CMP R12, R0
+    BNE vrah_diag_pop
+    LDI:8 #0xC0, R13
+    LD @(R13,R4), R0            // diag_rec_active
+    CMP #0x0, R0
+    BEQ vrah_diag_pop
+    LDI:8 #0xC8, R13
+    LD @(R13,R4), R0            // diag_enc_rec++
+    ADDN #1, R0
+    ST R0, @(R13,R4)
+vrah_diag_pop:
+    LD @R15+, R4
+    LD @R15+, R0
+vrah_done:
     LDI:32 #0x1054DF72, R12
     JMP @R12
 
@@ -403,7 +440,7 @@ video_jpeg_crop_h_hook:
     CMP #0x0, R4
     BEQ vjch_stock
     LDI:8 #0x00, R1
-    CMP #0x1, R4                // Mode 1 (1920x1080) crops 1088 -> 1080; Modes 2/3/4 are 16-aligned
+    CMP #0x1, R4                // Mode 1 (1920x1080) crops 1088 -> 1080; Modes 2/3 are 16-aligned
     BNE vjch_done
     LDI:8 #0x01, R1
     BRA vjch_done
@@ -423,8 +460,8 @@ vjch_done:
 
 // Hook @ 0x104FAC3E (cam_param_get_movie_res(mgr=R4)): replaces 12B (1781 9b05 010c 9f8c 104f be8a)
 // Controls Screen 0x1D (-MV LiveViewScreen) aspect mask bars, AF bounds & framing:
-//   - Mode 3 (3x3 Open-Gate): returns 0x01 -> full 3:2 480px LCD LiveView (zero 16:9 black bars!)
-//   - Modes 1, 2, 4: returns 0x38 -> 16:9 base framing (never 4:3 pillarbox even if NVRAM was VGA)
+//   - Mode 2 (3x3 Open-Gate): returns 0x01 -> full 3:2 480px LCD LiveView (zero 16:9 black bars!)
+//   - Modes 1, 3: returns 0x38 -> 16:9 base framing (never 4:3 pillarbox even if NVRAM was VGA)
 //   - Mode 0 (Stock): passes through to cam_param_get(mgr, 0x010C)
 video_movie_res_ui_hook:
     ST RP, @-R15
@@ -434,7 +471,7 @@ video_movie_res_ui_hook:
     LD @R15+, R4
     CMP #0x0, R0
     BEQ vmru_stock
-    CMP #0x3, R0
+    CMP #0x2, R0
     BEQ vmru_3_2
     LDI:8 #0x38, R4
     LD @R15+, RP
@@ -452,7 +489,7 @@ vmru_stock:
 
 // Hook @ 0x1040EF9E (Screen 0x1D Rear LCD LiveView composition grid aspect):
 // Replaces 8B (c14c aac4 f302 c011) right after cam_param_get_movie_res() -> R4.
-// Selects R1 = 0 (full 480px 3:2 grid) for Mode 3 (0x01) & VGA (0x14), else R1 = 1 (16:9 grid).
+// Selects R1 = 0 (full 480px 3:2 grid) for Mode 2 (0x01) & VGA (0x14), else R1 = 1 (16:9 grid).
 video_lv_grid_3_2_hook:
     CMP #0x1, R4
     BEQ vlg32_full
@@ -562,6 +599,22 @@ video_start_cfg_fps_hook:
     ST R0, @-R15
     CALL get_active_vid_mode
     MOV R4, R1
+    LDI:32 #diag_osd_enable, R12
+    LD @R12, R12
+    CMP #0x0, R12
+    BEQ vscf_no_diag
+    ST R1, @-R15
+    CALL video_get_state        // ensures VID1 init even in Mode 0 before visiting Movie 2/2
+    LDI:8 #0x01, R0
+    LDI:8 #0xC0, R13
+    ST R0, @(R13,R4)            // diag_rec_active = 1
+    LDI:8 #0x00, R0
+    LDI:8 #0xC4, R13
+    ST R0, @(R13,R4)            // diag_vsync_rec = 0
+    LDI:8 #0xC8, R13
+    ST R0, @(R13,R4)            // diag_enc_rec = 0
+    LD @R15+, R1
+vscf_no_diag:
     LD @R15+, R0
     LD @R15+, RP
     CMP #0x0, R1
@@ -569,7 +622,7 @@ video_start_cfg_fps_hook:
     LSL #2, R1
     MOV R1, R13
     LDI:32 #tbl_mode_fps_int, R12
-    LD @(R13,R12), R0           // 24 (Modes 1/3/4) or 48 (Mode 2)
+    LD @(R13,R12), R0           // 24 fps (Modes 1/2/3)
 vscf_store:
     ST R0, @(R14,-0x010)
     LD @(R14,-0x11C), R0
@@ -633,8 +686,8 @@ vah_off_done:
     JMP @R12
 
 // Hook @ 0x10629B6C (avi_get_fps_enum): replaces 1781 c04d 0040 c10d
-// Returns 0 (41666 us = 24.00 fps) for Modes 1/3/4, 3 (20833 us = 48.00 fps) for Mode 2,
-// and auto-upgrades Mode 0 FullHD (0x38) 25p (1) -> 30.00 fps (2, 33333 us).
+// Returns 0 (41666 us = 24.00 fps) for Modes 1/2/3,
+// and self-heals stale NVRAM Mode 0 FullHD (0x38) 30p (2) -> 25.00 fps (1, 40000 us).
 video_avi_fps_enum_hook:
     ST RP, @-R15
     ST R4, @-R15
@@ -661,7 +714,13 @@ vafe_stock:
     LDI:20 #0x00111, R5
     LDI:32 #0x1048CD8C, R12
     CALL @R12
-    CMP #0x1, R4                // 1 == 25fps; leave 0 (24p) and 2 (30p) untouched
+    CMP #0x2, R4                // 2 == 30fps; leave 0 (24p) and 1 (25p) untouched
+    BNE vafe_pop_ret
+    // Self-heal stale NVRAM 1080p30 -> 25p ONLY when --unlock-1080p30 is NOT active
+    LDI:32 #0x1040AC34, R12
+    LDUH @R12, R12
+    LDI:20 #0x0A81C, R0         // stock CMP #1, R12 (vs patched 0xA82C)
+    CMP R0, R12
     BNE vafe_pop_ret
     LD @R15, R4                 // reload base ptr
     LDI:20 #0x0010C, R5         // Movie Resolution (0x38 == FullHD 1920x1080)
@@ -669,11 +728,11 @@ vafe_stock:
     CALL @R12
     LDI:8 #0x38, R12
     CMP R12, R4
-    BNE vafe_ret_25
-    LDI:8 #0x02, R4             // FullHD 1080p -> 30.00 fps (enum 2 -> 33,333 us)
+    BNE vafe_ret_2
+    LDI:8 #0x01, R4             // FullHD 1080p + stale 30p -> safe 25.00 fps (1)
     BRA vafe_pop_ret
-vafe_ret_25:
-    LDI:8 #0x01, R4
+vafe_ret_2:
+    LDI:8 #0x02, R4
 vafe_pop_ret:
     LD @R15+, R12               // discard saved base ptr
     LD @R15+, RP
@@ -685,8 +744,8 @@ vafe_pop_ret:
 
 // Hook @ 0x104FBE8A (cam_param_get(mgr=R4, param_id=R5)):
 // 1) Param 0x010F (Movie Aperture Control): returns 1 (Fixed) when exp_mode >= 1.
-// 2) Param 0x0111 (Movie Framerate): in Mode 0 (Stock 30p/422), upgrades stale NVRAM
-//    FullHD (0x010C==0x38) 25p (1) -> 30p (2) automatically so 1080p30 works out-of-the-box.
+// 2) Param 0x0111 (Movie Framerate): self-heals stale NVRAM FullHD 1080p30 -> 25p in Mode 0
+//    when --unlock-1080p30 is NOT active (leaves 720p30, 1080p24, and explicit 30p builds alone).
 // 3) Param 0x0113 (Movie Digital Filter): forced to 0 (OFF) in -MV / S117 when non-Standard
 //    gamma (Shadow-Lift / Flat-Log) is active so Digital Filters never corrupt grading log curves.
 video_cam_param_get_hook:
@@ -759,11 +818,16 @@ vcpg_0111:
     LDI:8 #0xFF, R6
     LDI:32 #0x1048E68A, R12
     CALL @R12                   // R4 = raw stored fps (0=24p, 1=25p, 2=30p)
-    CMP #0x1, R4
-    BNE vcpg_111_pop            // already 24p (0) or 30p (2) -> untouched
+    CMP #0x2, R4
+    BNE vcpg_111_pop            // only clamp stale 30p (2)
     CALL get_active_vid_mode
     CMP #0x0, R4
-    BNE vcpg_111_ret1           // custom modes 1..4 manage their own fps
+    BNE vcpg_111_ret2           // custom modes 1..4 manage their own fps
+    LDI:32 #0x1040AC34, R12
+    LDUH @R12, R12
+    LDI:20 #0x0A81C, R0         // stock CMP #1, R12 (skip if --unlock-1080p30 active)
+    CMP R0, R12
+    BNE vcpg_111_ret2
     LD @R15, R4                 // reload mgr
     LDI:8 #0x10, R13
     LD @(R13,R4), R4
@@ -773,11 +837,11 @@ vcpg_0111:
     CALL @R12
     LDI:8 #0x38, R12            // 0x38 == FullHD 1920x1080
     CMP R12, R4
-    BNE vcpg_111_ret1
-    LDI:8 #0x02, R4             // FullHD 1080p -> 30.00 fps (2)
+    BNE vcpg_111_ret2
+    LDI:8 #0x01, R4             // stale NVRAM 1080p30 -> safe 25.00 fps (1)
     BRA vcpg_111_pop
-vcpg_111_ret1:
-    LDI:8 #0x01, R4
+vcpg_111_ret2:
+    LDI:8 #0x02, R4
 vcpg_111_pop:
     LD @R15+, R12               // discard saved mgr
     LD @R15+, RP
@@ -1161,6 +1225,29 @@ video_vsync_gain_hook:
     MOV R0, R9
     CALL video_override_gain_q13
     MOV R9, R0                  // R0 = overridden g_q13 (or untouched ae_g_q13)
+    LDI:32 #diag_osd_enable, R12
+    LD @R12, R12
+    CMP #0x0, R12
+    BEQ vvg_done
+    ST R0, @-R15
+    ST R4, @-R15
+    LDI:32 #0x6A017900, R4
+    LD @R4, R0
+    LDI:32 #0x56494431, R12     // "VID1"
+    CMP R12, R0
+    BNE vvg_diag_pop
+    LDI:8 #0xC0, R13
+    LD @(R13,R4), R0            // diag_rec_active
+    CMP #0x0, R0
+    BEQ vvg_diag_pop
+    LDI:8 #0xC4, R13
+    LD @(R13,R4), R0            // diag_vsync_rec++
+    ADDN #1, R0
+    ST R0, @(R13,R4)
+vvg_diag_pop:
+    LD @R15+, R4
+    LD @R15+, R0
+vvg_done:
     LD @R15+, R9
     LD @R15+, RP
     LDI:32 #0x10547566, R12
@@ -1433,6 +1520,14 @@ video_stop_done_rollover_hook:
     LDI:32 #0x1055281A, R12
     CALL @R12
     CALL video_get_state
+    LDI:32 #diag_osd_enable, R12
+    LD @R12, R12
+    CMP #0x0, R12
+    BEQ vsdr_chk_roll
+    LDI:8 #0x00, R0
+    LDI:8 #0xC0, R13
+    ST R0, @(R13,R4)            // freeze diag_vsync_rec / diag_enc_rec on stop
+vsdr_chk_roll:
     LDI:8 #0x48, R13
     LD @(R13,R4), R0
     CMP #0x2, R0
@@ -1511,6 +1606,12 @@ video_get_state:
     ST R0, @(R13,R4)            // +0x78 swallow_grace = 0
     LDI:8 #0x7C, R13
     ST R0, @(R13,R4)            // +0x7C in_osd = 0
+    LDI:8 #0xC0, R13
+    ST R0, @(R13,R4)            // +0xC0 diag_rec_active = 0
+    LDI:8 #0xC4, R13
+    ST R0, @(R13,R4)            // +0xC4 diag_vsync_rec = 0
+    LDI:8 #0xC8, R13
+    ST R0, @(R13,R4)            // +0xC8 diag_enc_rec = 0
 vgs_ready:
     RET
 
@@ -2292,11 +2393,11 @@ vpc_exit:
 // video_adjust_row(R4 = row 0..6, R5 = dir (-1 / 0=reset / +1)), R9 = VID_STATE
 video_adjust_row:
     ST RP, @-R15
-    // Row 0: vid_mode (+0x04, 0..4, default 0)
+    // Row 0: vid_mode (+0x04, 0..3, default 0)
     CMP #0x0, R4
     BNE var_r1
     LDI:8 #0x04, R13
-    LDI:8 #0x04, R6             // max = 4
+    LDI:8 #0x03, R6             // max = 3
     LDI:8 #0x00, R7             // def = 0
     BRA var_apply
 var_r1:
@@ -3098,11 +3199,11 @@ voa_chk_mv:
 
 voa_mv_active:
 
-    // In 2.39:1 Wide (vid_mode == 4): black out LiveView outside yellow borders (y=0..105 & y=375..H-1)
+    // In 2.39:1 Wide (vid_mode == 3): black out LiveView outside yellow borders (y=0..105 & y=375..H-1)
     // with 100% opaque black (CLUT 0x02) while preserving native OSD icons, plus 1px yellow borders!
     LDI:8 #0x04, R13
     LD @(R13,R9), R0
-    CMP #0x4, R0
+    CMP #0x3, R0
     BNE voa_mv_badge
     MOV R8, R4
     LDI:8 #0x00, R5             // y = 0..105 (106 rows)
@@ -3216,13 +3317,33 @@ vmb_yellow:
 vmb_draw:
     LDI:8 #0x04, R13
     LD @(R13,R9), R1
-    CMP #0x4, R1
+    CMP #0x3, R1
     BEQ vmb_bg_blk
-    LDI:8 #0x7F, R1             // translucent dark pill bg in Modes 0..3
+    LDI:8 #0x7F, R1             // translucent dark pill bg in Modes 0..2
     BRA vmb_draw_go
 vmb_bg_blk:
     LDI:8 #0xC1, R1             // seamless steady opaque pure black bg (CLUT 0xC1, b3=0) inside 2.39:1 top bar
 vmb_draw_go:
+    CALL video_draw_str
+
+    // Opt-in diagnostic telemetry line (drawn only when diag_osd_enable != 0)
+    LDI:32 #diag_osd_enable, R12
+    LD @R12, R12
+    CMP #0x0, R12
+    BEQ voa_clear_guard
+    LDI:32 #0x6A017980, R4      // line_buf
+    LDI:32 #fmt_mv_diag, R5
+    LDI:8 #0xC4, R13
+    LD @(R13,R9), R6            // V (diag_vsync_rec)
+    LDI:8 #0xC8, R13
+    LD @(R13,R9), R7            // E (diag_enc_rec)
+    LDI:32 #sprintf, R12
+    CALL @R12
+    LDI:32 #0x6A017980, R5
+    LDI:8 #0x00, R6             // x_cell = 0
+    LDI:8 #0x01, R7             // y_cell = 1 (directly below top badge)
+    LDI:8 #0x14, R0             // yellow fg
+    LDI:8 #0xC1, R1             // opaque pure black bg
     CALL video_draw_str
 
 voa_clear_guard:
@@ -3246,21 +3367,21 @@ voa_hw_commit:
 // ============================================================================
 
 .align 4
-// Index 0 = Stock placeholder, 1 = 16:9 24p HQ, 2 = 16:9 48p HQ, 3 = 3x3 Open-Gate, 4 = 2.39:1 Wide
+// Index 0 = Stock placeholder, 1 = 16:9 24p HQ, 2 = 3x3 Open-Gate, 3 = 2.39:1 Wide
 tbl_mode_out_w:
-    .word 0, 1920, 1280, 1616, 2176
+    .word 0, 1920, 1616, 2176
 tbl_mode_out_h:
-    .word 0, 1080, 720, 1072, 912
+    .word 0, 1080, 1072, 912
 tbl_mode_buf_h:
-    .word 0, 1088, 720, 1072, 912
+    .word 0, 1088, 1072, 912
 tbl_mode_lv_id:
-    .word 0, 0x10, 0x04, 0x02, 0x10
+    .word 0, 0x10, 0x02, 0x10
 tbl_mode_fps_int:
-    .word 0, 24, 48, 24, 24
+    .word 0, 24, 24, 24
 tbl_mode_avi_fps_enum:
-    .word 0, 0, 3, 0, 0
+    .word 0, 0, 0, 0
 tbl_mode_3star_bytes:
-    .word 0, 415744, 245760, 421888, 430080
+    .word 0, 262144, 421888, 430080
 
 // Shutter integration time lookup (microseconds) for tv_idx 0..19:
 // 0=AUTO, 1=180d(dynamic), 2=1/24, 3=1/25, 4=1/30, 5=1/48, 6=1/50, 7=1/60, 8=1/96, 9=1/100,
@@ -3282,7 +3403,7 @@ tbl_iso_q13:
 tbl_wm8978_pga:
     .word 0x0198, 0x0190, 0x0198, 0x01A0, 0x01AB, 0x01B8
 
-str_p2_header:   .asciz " MOVIE 2/2 [VIDEO MOD 422]"
+str_p2_header:   .asciz " MOVIE 2/2 [VIDEO MOD]"
 str_p2_hint:     .asciz " -MV:ISO/ERS+FDL AEL:LCK"
 str_p2_footer:   .asciz " UD:ROW LR:SET OK/ERS:1/2"
 fmt_p2_row:      .asciz "%c%-9s %-14s"
@@ -3300,17 +3421,15 @@ lbl_r4: .asciz "Gamma"
 lbl_r5: .asciz "MicGain"
 lbl_r6: .asciz "4GB/HDMI"
 
-vm_0:  .asciz "Stock 30p/422"
+vm_0:  .asciz "Stock Menu"
 vm_1:  .asciz "16:9 24p HQ"
-vm_2:  .asciz "16:9 48p HQ"
-vm_3:  .asciz "3x3 OpenGate"
-vm_4:  .asciz "2.39:1 Wide"
+vm_2:  .asciz "3x3 OpenGate"
+vm_3:  .asciz "2.39:1 Wide"
 
-vms_0: .asciz "30p422"
+vms_0: .asciz "STOCK"
 vms_1: .asciz "24pHQ"
-vms_2: .asciz "48pHQ"
-vms_3: .asciz "3x3OG"
-vms_4: .asciz "2.39W"
+vms_2: .asciz "3x3OG"
+vms_3: .asciz "2.39W"
 
 em_0:  .asciz "Auto (P)"
 em_1:  .asciz "Fixed Av"
@@ -3378,9 +3497,9 @@ r6_3: .asciz "4G:ON  HDM:CLN"
 
 .align 4
 ptrs_vid_mode:
-    .word vm_0, vm_1, vm_2, vm_3, vm_4
+    .word vm_0, vm_1, vm_2, vm_3
 ptrs_mode_short:
-    .word vms_0, vms_1, vms_2, vms_3, vms_4
+    .word vms_0, vms_1, vms_2, vms_3
 ptrs_exp_mode:
     .word em_0, em_1, em_2, em_3
 ptrs_exp_short:
@@ -3397,3 +3516,10 @@ ptrs_mic_names:
     .word mc_0, mc_1, mc_2, mc_3, mc_4, mc_5
 ptrs_r6_names:
     .word r6_0, r6_1, r6_2, r6_3
+
+.align 4
+// Patched to 1 by mods/video/module.py ONLY when enable_diag_osd=True (--video-diag).
+diag_osd_enable:
+    .word 0
+fmt_mv_diag:
+    .asciz "DIAG V:%u E:%u"

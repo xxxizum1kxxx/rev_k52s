@@ -128,6 +128,9 @@ def build_firmware(
     no_25min: bool = False,
     unlock_1080p30: bool = False,
     enable_422: bool = False,
+    video_420: bool = False,
+    video_stock_buf: bool = False,
+    video_diag: bool = False,
     skip_emu: bool = False,
 ) -> dict[str, Any]:
     """Build modular K-5 IIs 1.07 firmware (`bugfix` always active + optional modules/tweaks)."""
@@ -144,21 +147,27 @@ def build_firmware(
         extra_protected.extend(FILMSIM_PROTECTED_WHEN_DISABLED)
 
     subsumed_tweaks: list[str] = []
+    if (video_420 or video_stock_buf or video_diag) and "video" not in modules:
+        raise SystemExit("--video-420 / --video-stock-buf / --video-diag require --enable video")
     if "video" in modules:
-        artifacts.append(apply_video_module(dec, stock_dec))
+        artifacts.append(
+            apply_video_module(
+                dec,
+                stock_dec,
+                force_420=video_420,
+                stock_staging_buf=video_stock_buf,
+                enable_diag_osd=video_diag,
+            )
+        )
         raw_tweak_flags = {
             "clean_hdmi": clean_hdmi,
             "no_25min": no_25min,
-            "unlock_1080p30": unlock_1080p30,
-            "enable_422": enable_422,
         }
         for key in VIDEO_SUBSUMED_TWEAKS:
             if raw_tweak_flags.get(key):
                 subsumed_tweaks.append(key)
         clean_hdmi = False
         no_25min = False
-        unlock_1080p30 = False
-        enable_422 = False
     else:
         extra_protected.extend(VIDEO_PROTECTED_WHEN_DISABLED)
 
@@ -294,6 +303,21 @@ def _add_build_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument("--skip-emu", action="store_true", help="Skip live FrEmulator/Unicorn gates")
     for attr_key, (flag, desc) in TWEAK_INFO.items():
         p.add_argument(flag, dest=attr_key, action="store_true", help=f"Experimental: {desc}")
+    p.add_argument(
+        "--video-420",
+        action="store_true",
+        help="Diagnostic (requires --enable video): keep stock YUV 4:2:0 instead of 4:2:2",
+    )
+    p.add_argument(
+        "--video-stock-buf",
+        action="store_true",
+        help="Diagnostic (requires --enable video): keep stock 879 KiB SD write staging buffer",
+    )
+    p.add_argument(
+        "--video-diag",
+        action="store_true",
+        help="Diagnostic (requires --enable video): enable -MV DIAG V:xxx E:xxx OSD counters",
+    )
 
 
 def _opts_from_args(args: argparse.Namespace) -> dict[str, Any]:
@@ -305,6 +329,9 @@ def _opts_from_args(args: argparse.Namespace) -> dict[str, Any]:
         "no_25min": args.no_25min,
         "unlock_1080p30": args.unlock_1080p30,
         "enable_422": args.enable_422,
+        "video_420": args.video_420,
+        "video_stock_buf": args.video_stock_buf,
+        "video_diag": args.video_diag,
     }
 
 
@@ -312,8 +339,16 @@ def _format_label(res: dict[str, Any]) -> str:
     if res["mode"] == "stock":
         return "stock"
     label = "+".join(res["modules"])
-    if res["tweaks"]:
-        label += " [" + ",".join(res["tweaks"]) + "]"
+    tags = list(res["tweaks"])
+    vmeta = res.get("module_meta", {}).get("video", {})
+    if vmeta.get("force_420"):
+        tags.append("video-420")
+    if vmeta.get("stock_staging_buf"):
+        tags.append("video-stock-buf")
+    if vmeta.get("enable_diag_osd"):
+        tags.append("video-diag")
+    if tags:
+        label += " [" + ",".join(tags) + "]"
     return label
 
 

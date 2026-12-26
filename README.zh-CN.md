@@ -44,8 +44,8 @@
 
 1. **模块 1：原厂 Bug 修复（[`mods/bugfix/`](docs/mods/bugfix.zh-CN.md) — 任何情况下默认强制启用）**：所有自定义固件的核心必选底座，完整包含已收官的 **20 项原厂 Bug 修复**——含 FR80 主控 **15 项**（IMX071 SPI `reg >= 0x100` 越界覆写 `hw_ptr` 防护、长曝 Slice Bulb 冷却衰减/四通道独立缩放/`+0x800` 四舍五入与 14-bit 防白点翻转、`24p` 视频 16:9 取景构图与精确剩余录制时间估算、高光矫正暗角 `-1 EV` 阈值偏移、DPC 1× 边界、Mode `0x14` `SHR`、Row 3 `V_lines`、HDMI bit-7 掩码）与 FM3 副核 **5 项**（O-GPS1 `seq <= 12` 越界写防护、追星恒星日角速度修正、`858.99 s` 无符号防溢出、`0x016200` 毫秒级 Q8 线性插值彻底消除曝光前 2 秒静止死区与 1 Hz 阶梯跳变、自检 `301 -> 300` 越界修复）。
 2. **模块 2：12 槽虚拟胶片仓（[`mods/filmsim/`](docs/mods/filmsim.zh-CN.md) — 可选模块 `--enable filmsim`）**：在「自定义影像」`Screen 0x0113` 作用域内挂载 **12 槽、20 语种交互式虚拟胶片仓**（宾得四季春紅/夏茜/九秋/冬野 + `SATOBI`/`FLAT`/`GOLD` + `CLASSIC CHROME`/`VELVIA 50`/`KODACHROME 64`/`PORTRA 400`；`ERASE` 键唤出、`MUTED`/`GLOBAL` 挂载、`GREEN` 键 A/B 对比、实机 LCD 动态居中角标），对其他界面 100% 零影响。
-3. **模块 3：视频增强（[`mods/video/`](docs/mods/video.zh-CN.md) — 可选模块 `--enable video`）**：三轴视频曝光锁定（`自动 P` / `固定 Av` / `电影 TAv` 180° 快门 + 补偿式自动 ISO / `全手动 M`，并支持实时 `ISO` / `ERASE` / `AE-L` 快捷键）、4 种新模式（全宽合并读出的 `16:9 24p HQ` 1920×1080、`16:9 48p HQ` 1280×720、`3x3 全开门` 1616×1072、`2.39:1 宽屏` 2176×912）、内置 `YUV 4:2:2` + `2.0 MiB` SD 缓冲 + 24 小时计时 + `1080p30`，以及「视频 2/2」页面（伽马、WM8978 麦克风增益、纯净 HDMI、4 GiB 无缝续录）。已通过模拟器验证，待实机验证。
-4. **独立实验性微调开关（`mods/tweaks.py`，CLI Opt-in，默认全关）**：保留 `--true-raw`、`--clean-hdmi`、`--no-25min`、`--unlock-1080p30`、`--enable-422` 五项独立可选参数（后四项已内置于 `--enable video`）。
+3. **模块 3：视频增强（[`mods/video/`](docs/mods/video.zh-CN.md) — 可选模块 `--enable video`）**：三轴视频曝光锁定（`自动 P` / `固定 Av` / `电影 TAv` 180° 快门 + 补偿式自动 ISO / `全手动 M`，并支持实时 `ISO` / `ERASE` / `AE-L` 快捷键）、3 种自定义 24p 模式（全宽合并读出并修复 `3:2` 像素比的 `16:9 24p HQ` 1920×1080、`3x3 全开门` 1616×1072、`2.39:1 宽屏` 2176×912）、默认 `YUV 4:2:0` + `2.0 MiB` SD 缓冲 + 24 小时计时，以及「视频 2/2」页面（伽马、WM8978 麦克风增益、纯净 HDMI、4 GiB 无缝续录）。已完成 K-5 IIs 1.07 实机验证（受 PRIME II + SDHC 物理极限限制，已移除 `48p`，`4:2:2`/`1080p30` 仅保留为实验开关）。
+4. **独立实验性微调开关（`mods/tweaks.py`，CLI Opt-in，默认全关）**：保留 `--true-raw`、`--clean-hdmi`、`--no-25min`、`--unlock-1080p30`、`--enable-422` 五项独立可选参数（`--clean-hdmi` 与 `--no-25min` 已内置于 `--enable video`；`--enable-422` 与 `--unlock-1080p30` 在高分辨率下超出 PRIME II 实时吞吐）。
 
 ---
 

@@ -4,13 +4,12 @@ Features:
   1. 3-axis independent Movie exposure lock & live -MV control:
      - Auto (P), Fixed Av, Cinema TAv (Fixed Av + 180-degree shutter + compensated Auto-ISO),
        and Full Manual (M), plus live mid-recording AE-L freeze and woken ISO / ERASE buttons.
-  2. 4 custom high-IQ oversampled / open-gate video modes (on top of stock + unlocked 1080p30):
-     - Mode 1: 16:9 24p HQ  (2432x912 2:1 HBin -> 1920x1080 @ 24.00 fps, YUV 4:2:2)
-     - Mode 2: 16:9 48p HQ  (1620x912 16:9 -> 1280x720 @ 48.00 fps with synced audio, YUV 4:2:2)
-     - Mode 3: 3x3 OpenGate (1620x1072 full 3:2 APS-C 3x3 -> 1616x1072 @ 24.00 fps, YUV 4:2:2)
-     - Mode 4: 2.39:1 Wide  (2432x912 2:1 HBin -> 2176x912 @ 24.00 fps 1:1 vertical, YUV 4:2:2)
-  3. Default underlying upgrades: zero-extra-RAM YUV 4:2:2, ~81-96 Mbps M-JPEG rate budget,
-     879 KiB -> 2.0 MiB SD write staging buffer, 25-minute cap raised to 24h, 1080p30 unlocked.
+  2. 3 custom high-IQ oversampled / open-gate video modes (on top of stock menu):
+     - Mode 1: 16:9 24p HQ  (2432x912 2:1 HBin -> 1920x1080 @ 24.00 fps, YUV 4:2:0)
+     - Mode 2: 3x3 OpenGate (1620x1072 full 3:2 APS-C 3x3 -> 1616x1072 @ 24.00 fps, YUV 4:2:0)
+     - Mode 3: 2.39:1 Wide  (2432x912 2:1 HBin -> 2176x912 @ 24.00 fps 1:1 vertical, YUV 4:2:0)
+  3. Default underlying upgrades: stock YUV 4:2:0 for full-rate headroom, ~51-84 Mbps M-JPEG
+     rate budget, 879 KiB -> 2.0 MiB SD write staging buffer, 25-minute cap raised to 24h.
   4. Seamless `Movie 2/2` second page inside native Screen 0x0117 (`Movie Settings`) with
      4 GiB auto-continue rollover, Flat-Lift / Flat-Log high-DR gamma, WM8978 manual mic gain
      (ALC OFF), Clean HDMI toggle, and lightweight -MV OSD status badge.
@@ -58,56 +57,43 @@ EXPECTED_S117_HIDE_PTR = 0x1022FF60
 VIDEO_MODES: tuple[dict[str, Any], ...] = (
     {
         "id": 0,
-        "name": "Stock 30p/422",
-        "short": "30p422",
-        "sensor_readout": "Stock menu selection (1080p auto-upgraded to 30.00 fps Row 4)",
-        "output": "1920x1080@30p / 1280x720 / 640x480 (YUV 4:2:2)",
-        "target_mbps": 99.0,
+        "name": "Stock Menu",
+        "short": "STOCK",
+        "sensor_readout": "Stock menu selection (1080p24/25, 720p24/25/30, VGA)",
+        "output": "1920x1080@24/25p / 1280x720 / 640x480 (YUV 4:2:0)",
+        "target_mbps": 82.5,
     },
     {
         "id": 1,
         "name": "16:9 24p HQ",
         "short": "24pHQ",
-        "sensor_readout": "Slot 6 2432x912 (full-width 4928 2:1 analog HBin)",
-        "output": "1920x1080 @ 24.00 fps (YUV 4:2:2)",
-        "target_mbps": 80.9,
+        "sensor_readout": "Slot 6 2432x912 (full-width 4928 2:1 HBin, 3:2 PAR fix)",
+        "output": "1920x1080 @ 24.00 fps (YUV 4:2:0)",
+        "target_mbps": 51.3,
     },
     {
         "id": 2,
-        "name": "16:9 48p HQ",
-        "short": "48pHQ",
-        "sensor_readout": "Slot 1 1620x912 native 16:9 @ TimingMgr Row 3 (48.00 fps)",
-        "output": "1280x720 @ 48.00 fps real-time synced audio (YUV 4:2:2)",
-        "target_mbps": 95.4,
-    },
-    {
-        "id": 3,
         "name": "3x3 Open-Gate",
         "short": "3x3OG",
         "sensor_readout": "Slot 0 1620x1072 (full 4860x3216 3:2 APS-C 3x3 readout)",
-        "output": "1616x1072 @ 24.00 fps 3:2 Open-Gate (YUV 4:2:2)",
+        "output": "1616x1072 @ 24.00 fps 3:2 Open-Gate (YUV 4:2:0)",
         "target_mbps": 82.1,
     },
     {
-        "id": 4,
+        "id": 3,
         "name": "2.39:1 Widescreen",
         "short": "2.39W",
-        "sensor_readout": "Slot 6 2432x912 (2:1 analog HBin, 1:1 vertical zero-scale)",
-        "output": "2176x912 @ 24.00 fps 2.2K CinemaScope (YUV 4:2:2)",
+        "sensor_readout": "Slot 6 2432x912 (2:1 HBin, 3:2 PAR fix, 2.39:1 crop)",
+        "output": "2176x912 @ 24.00 fps 2.2K CinemaScope (YUV 4:2:0)",
         "target_mbps": 83.6,
     },
 )
 
 # In-place constant, instruction, and table patches (all outside bugfix & filmsim).
+VIDEO_422_OFFSETS: frozenset[int] = frozenset({0x54AE58, 0x54DFA4, 0x54F8E2, 0x54F9C6})
+VIDEO_STAGING_2M_OFFSETS: frozenset[int] = frozenset({0x62BCE4, 0x62C12E, 0x62C150, 0x62C18A})
+
 VIDEO_INPLACE_PATCHES: tuple[tuple[int, bytes, bytes, str], ...] = (
-    # Unlock stock 1080p30 in Movie 1/2 Recorded Pixels menu
-    (0x40AC34, b"\xA8\x1C", b"\xA8\x2C", "Video: unlock 1080p30 UI gate #1 (CMP #1->#2,R12)"),
-    (0x40AD0E, b"\xC0\x10", b"\xC0\x20", "Video: unlock 1080p30 UI gate #2 (LDI:8 #1->#2,R0)"),
-    # Zero-extra-RAM YUV 4:2:2 across hardware resizer & hardware M-JPEG encoder
-    (0x54AE58, b"\xC0\x2C", b"\xC0\x1C", "Video: movie resize output YUV 4:2:0 -> 4:2:2"),
-    (0x54DFA4, b"\xB0\x2C", b"\xB0\x1C", "Video: movie resize Cr plane offset LSR #2 -> #1"),
-    (0x54F8E2, b"\xC0\x21", b"\xC0\x11", "Video: HW M-JPEG job/input YUV 4:2:0 -> 4:2:2"),
-    (0x54F9C6, b"\xB0\x2C", b"\xB0\x1C", "Video: HW M-JPEG input Cr plane offset LSR #2 -> #1"),
     # Remove redundant res_idx==1 -> 1088 clamp in movie_setup_enc_planes so custom modes never overflow
     (
         0x54F996,
@@ -171,19 +157,6 @@ VIDEO_INPLACE_PATCHES: tuple[tuple[int, bytes, bytes, str], ...] = (
         bytes.fromhex("0512"),
         bytes.fromhex("0439"),
         "Video: TimingMgr Row 11 (CIS 0x15 HBin) V_lines 1298 -> 1081 (<= 1,124,992 clks)",
-    ),
-    # Repurpose unused AVI fps_enum=3 slot (dead 60p) to exact 48.00 fps (20,833 us)
-    (
-        0x7A2598,
-        bytes.fromhex("0000411a"),
-        bytes.fromhex("00005161"),
-        "Video: OpenDML AVI strh.dwScale[3] -> 20833 (48.00 fps)",
-    ),
-    (
-        0x7A25C0,
-        bytes.fromhex("0000411a"),
-        bytes.fromhex("00005161"),
-        "Video: OpenDML AVI avih.dwMicroSecPerFrame[3] -> 20833 (48.00 fps)",
     ),
 )
 
@@ -301,7 +274,13 @@ VIDEO_CAVE_HOOKS: tuple[tuple[int, bytes, str, str], ...] = (
         0x54DC80,
         bytes.fromhex("61f7c006a807e229"),
         "video_lv_letterbox_shift_hook",
-        "Video: Mode 3 Open-Gate zero-letterbox YUV DMA top offset (matches Still 3:2 LV)",
+        "Video: Mode 2 Open-Gate zero-letterbox YUV DMA top offset (matches Still 3:2 LV)",
+    ),
+    (
+        0x54DF3C,
+        bytes.fromhex("9b010100c0ad1101"),
+        "video_slot6_par_hook",
+        "Video: Slot 6 (LV 0x10) 3:2 anisotropic pixel aspect +0x178=0x0180 (fixes 1.5x stretch)",
     ),
     (
         0x54DF62,
@@ -331,19 +310,19 @@ VIDEO_CAVE_HOOKS: tuple[tuple[int, bytes, str, str], ...] = (
         0x5524A2,
         bytes.fromhex("0f012010c001a800"),
         "video_lv_disp_height_hook",
-        "Video: lv_get_disp_height Mode 3 Open-Gate full 3:2 height (424 px on Rear LCD)",
+        "Video: lv_get_disp_height Mode 2 Open-Gate full 3:2 height (424 px on Rear LCD)",
     ),
     (
         0x5525C0,
         bytes.fromhex("a845e50c9f8d10790118"),
         "video_out_width_hook",
-        "Video: lv_get_movie_out_width (1920 / 1280 / 1616 / 2176)",
+        "Video: lv_get_movie_out_width (1920 / 1616 / 2176)",
     ),
     (
         0x5525E2,
         bytes.fromhex("a845e50f9f8d10790128"),
         "video_out_height_hook",
-        "Video: lv_get_movie_out_height (1088 / 720 / 1072 / 912)",
+        "Video: lv_get_movie_out_height (1088 / 1072 / 912)",
     ),
     (
         0x552664,
@@ -385,13 +364,13 @@ VIDEO_CAVE_HOOKS: tuple[tuple[int, bytes, str, str], ...] = (
         0x629B6C,
         bytes.fromhex("1781c04d0040c10d"),
         "video_avi_fps_enum_hook",
-        "Video: OpenDML AVI fps_enum (24.00 fps / 48.00 fps)",
+        "Video: OpenDML AVI fps_enum (24.00 fps for custom modes, Mode 0 30p->25p self-heal)",
     ),
     (
         0x697396,
         bytes.fromhex("1781a1f5c12caac5"),
         "video_set_lv_mode_hook",
-        "Video: CCisDriver::set_lv_mode 48.00 fps (CIS 0x10) & Open-Gate 24p (CIS 0x09)",
+        "Video: CCisDriver::set_lv_mode Open-Gate 24p (CIS 0x09)",
     ),
     (
         0x69D482,
@@ -427,6 +406,7 @@ VIDEO_PROTECTED_WHEN_DISABLED: tuple[tuple[int, int, str], ...] = (
     (0x78FF80, 0x78FF84, "LV aspect table[15] (video disabled)"),
     (0x7C54F0, 0x7C54F2, "TimingMgr Row 11 VD (video disabled)"),
     (0x7C5562, 0x7C5564, "TimingMgr Row 11 V_lines (video disabled)"),
+    (0x7C3338, 0x7C333C, "CIS 0x11 Row 3 route (video disabled)"),
     (0x7A2598, 0x7A259C, "AVI dwScale[3] (video disabled)"),
     (0x7A25C0, 0x7A25C4, "AVI dwMicroSecPerFrame[3] (video disabled)"),
     *(
@@ -464,7 +444,14 @@ def _padded_jump_stub(target: int, length: int) -> bytes:
     return jump_stub(target) + nops
 
 
-def apply_video_module(dec: bytearray, stock_dec: bytes) -> PatchArtifact:
+def apply_video_module(
+    dec: bytearray,
+    stock_dec: bytes,
+    *,
+    force_420: bool = False,
+    stock_staging_buf: bool = False,
+    enable_diag_osd: bool = False,
+) -> PatchArtifact:
     """Assemble and install `mods/video` into decoded FR80+Sub firmware buffer `dec`."""
     syms = fasm.load_symbols_from_stubs(STUBS_H)
     bundle = fasm.assemble(VIDEO_ASM.read_text(encoding="utf-8"), syms)
@@ -509,10 +496,32 @@ def apply_video_module(dec: bytearray, stock_dec: bytes) -> PatchArtifact:
     ]
 
     for off, exp, rep, desc in VIDEO_INPLACE_PATCHES:
+        if force_420 and off in VIDEO_422_OFFSETS:
+            continue
+        if stock_staging_buf and off in VIDEO_STAGING_2M_OFFSETS:
+            continue
         ranges.append(apply_checked_patch(dec, off, exp, rep, desc))
         notes.append(desc)
+    if force_420:
+        notes.append("Video [DIAG]: kept stock YUV 4:2:0 (--video-420)")
+    if stock_staging_buf:
+        notes.append("Video [DIAG]: kept stock 879 KiB SD staging (--video-stock-buf)")
 
     labels = bundle["labels"]
+    if enable_diag_osd:
+        if "diag_osd_enable" not in labels:
+            raise SystemExit(f"Missing label 'diag_osd_enable' in {VIDEO_ASM}")
+        diag_off = int(labels["diag_osd_enable"], 16) - BASE
+        ranges.append(
+            apply_checked_patch(
+                dec,
+                diag_off,
+                struct.pack(">I", 0),
+                struct.pack(">I", 1),
+                "Video [DIAG]: enabled VSYNC/ENC OSD telemetry (DIAG V:x E:x)",
+            )
+        )
+        notes.append("Video [DIAG]: enabled VSYNC/ENC OSD telemetry (DIAG V:x E:x)")
     s117_enter = int(labels["video_s117_enter_hook"], 16)
     s117_exit = int(labels["video_s117_exit_hook"], 16)
     ranges.append(
@@ -557,7 +566,10 @@ def apply_video_module(dec: bytearray, stock_dec: bytes) -> PatchArtifact:
         meta={
             "blob_size": len(blob),
             "flat_lut_size": len(flat_lut),
-            "modes_added": 4,
+            "modes_added": 3,
+            "force_420": force_420,
+            "stock_staging_buf": stock_staging_buf,
+            "enable_diag_osd": enable_diag_osd,
             "hooks": hook_addrs,
         },
     )
