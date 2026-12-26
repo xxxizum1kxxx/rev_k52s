@@ -15,6 +15,7 @@ TOOLS_DIR = ROOT / "tools"
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
+import fr80_asm as fasm
 import pentax_fw as pfw
 
 STOCK_ENC = ROOT / "fw" / "fwdc218b.bin"
@@ -202,3 +203,33 @@ def verify_whitelist_and_protected(
 def verify_container_checksum(enc: bytes) -> None:
     if not pfw.cmd_checksum(enc):
         raise SystemExit("pentax_fw.py checksum gate FAILED")
+
+
+def assemble_fr80_cave(
+    asm_path: pathlib.Path, stock_dec: bytes, cave_start: int, cave_end_limit: int,
+    *, label: str, non_empty_msg: str | None = None,
+) -> tuple[int, bytes, int, int, dict[str, str]]:
+    """Assemble an FR80 ROM cave .s file, validate cave bounds, and verify stock 0xFF free space."""
+    bundle = fasm.assemble(asm_path.read_text(encoding="utf-8"), fasm.load_symbols_from_stubs(STUBS_H))
+    org, blob = int(bundle["org"], 16), bytes.fromhex(bundle["bytes_hex"])
+    cave_off = org - BASE
+    cave_end = cave_off + len(blob)
+    if cave_off != cave_start or cave_end > cave_end_limit:
+        raise SystemExit(
+            f"{label} blob [{cave_off:#x}, {cave_end:#x}) outside cave "
+            f"[{cave_start:#x}, {cave_end_limit:#x})"
+        )
+    if not all(b == 0xFF for b in stock_dec[cave_off:cave_end]):
+        raise SystemExit(
+            non_empty_msg or f"{label} cave [{cave_off:#x}, {cave_end:#x}) is not all 0xFF in stock image"
+        )
+    return org, blob, cave_off, cave_end, bundle["labels"]
+
+
+def run_fremu_verify(
+    flag: str, patched_fr80: pathlib.Path, failure_msg: str, *, extra_args: Sequence[str] = ()
+) -> None:
+    """Run tools/fremu/build.sh with a module verification flag and raise SystemExit on failure."""
+    cmd = ["bash", str(BUILD_SH), flag, str(patched_fr80), *extra_args]
+    if subprocess.run(cmd, cwd=str(ROOT), check=False).returncode != 0:
+        raise SystemExit(failure_msg)

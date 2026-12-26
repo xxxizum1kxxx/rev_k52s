@@ -25,19 +25,15 @@ from __future__ import annotations
 import math
 import pathlib
 import struct
-import subprocess
 from typing import Any
-
-import fr80_asm as fasm
 
 from mods.common import (
     BASE,
-    BUILD_SH,
-    ROOT,
-    STUBS_H,
     PatchArtifact,
     apply_checked_patch,
+    assemble_fr80_cave,
     jump_stub,
+    run_fremu_verify,
 )
 
 VIDEO_ASM = pathlib.Path(__file__).resolve().parent / "video.s"
@@ -453,18 +449,10 @@ def apply_video_module(
     enable_diag_osd: bool = False,
 ) -> PatchArtifact:
     """Assemble and install `mods/video` into decoded FR80+Sub firmware buffer `dec`."""
-    syms = fasm.load_symbols_from_stubs(STUBS_H)
-    bundle = fasm.assemble(VIDEO_ASM.read_text(encoding="utf-8"), syms)
-    org = int(bundle["org"], 16)
-    blob = bytes.fromhex(bundle["bytes_hex"])
-    cave_off = org - BASE
-    cave_end = cave_off + len(blob)
-    if cave_off != CAVE_START or cave_end > CAVE_END:
-        raise SystemExit(
-            f"Video blob [{cave_off:#x}, {cave_end:#x}) outside cave [{CAVE_START:#x}, {CAVE_END:#x})"
-        )
-    if not all(b == 0xFF for b in stock_dec[cave_off:cave_end]):
-        raise SystemExit("Video ROM cave slice is not all 0xFF in stock firmware")
+    org, blob, cave_off, cave_end, labels = assemble_fr80_cave(
+        VIDEO_ASM, stock_dec, CAVE_START, CAVE_END,
+        label="Video", non_empty_msg="Video ROM cave slice is not all 0xFF in stock firmware",
+    )
 
     flat_lut = build_flat_log_gamma_lut()
     if not all(b == 0xFF for b in stock_dec[FLAT_LUT_START:FLAT_LUT_END]):
@@ -507,7 +495,6 @@ def apply_video_module(
     if stock_staging_buf:
         notes.append("Video [DIAG]: kept stock 879 KiB SD staging (--video-stock-buf)")
 
-    labels = bundle["labels"]
     if enable_diag_osd:
         if "diag_osd_enable" not in labels:
             raise SystemExit(f"Missing label 'diag_osd_enable' in {VIDEO_ASM}")
@@ -577,10 +564,6 @@ def apply_video_module(
 
 def verify_video_emulator(patched_fr80: pathlib.Path) -> None:
     """Execute live FrEmulator dynamic instruction verification for `mods/video`."""
-    r = subprocess.run(
-        ["bash", str(BUILD_SH), "--verify-video", str(patched_fr80)],
-        cwd=str(ROOT),
-        check=False,
+    run_fremu_verify(
+        "--verify-video", patched_fr80, "FrEmulator Video Enhancement (`mods/video`) verification gate FAILED"
     )
-    if r.returncode != 0:
-        raise SystemExit("FrEmulator Video Enhancement (`mods/video`) verification gate FAILED")
