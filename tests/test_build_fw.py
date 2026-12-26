@@ -10,7 +10,7 @@ import dump_ui_assets as dua
 import pentax_fw as pfw
 import pytest
 
-from mods import bugfix, build_fw, common, filmsim, video
+from mods import bugfix, build_fw, common, filmsim, tweaks, video
 
 HAS_FW = common.STOCK_ENC.is_file() and common.STOCK_DEC.is_file()
 
@@ -39,6 +39,9 @@ def test_video_module_static_tables_and_flat_log_lut() -> None:
     tweak_sites = (0x69F1D6, 0x62C028, 0x62C328, 0x40AC34, 0x40AD0E, 0x54AE58, 0x54DFA4, 0x54F8E2, 0x54F9C6)
     for lo, hi, desc in video.VIDEO_PROTECTED_WHEN_DISABLED:
         assert not any(lo <= s < hi for s in tweak_sites), desc
+    # 25-minute timer patches must be sourced directly from EXPERIMENTAL_TWEAKS["no_25min"]
+    for entry in tweaks.EXPERIMENTAL_TWEAKS["no_25min"]:
+        assert entry in video.module.VIDEO_INPLACE_PATCHES
 
 
 def test_refuses_writing_inside_fw_or_tracked_files() -> None:
