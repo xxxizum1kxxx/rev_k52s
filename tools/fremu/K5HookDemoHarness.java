@@ -1,10 +1,6 @@
-import com.nikonhacker.disassembly.OutputOption;
 import com.nikonhacker.disassembly.fr.FrCPUState;
 import com.nikonhacker.emu.FrEmulator;
-import com.nikonhacker.emu.MasterClock;
-import com.nikonhacker.emu.Platform;
 import com.nikonhacker.emu.memory.DebuggableMemory;
-import com.nikonhacker.emu.peripherials.interruptController.fr.FrInterruptController;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -64,10 +60,7 @@ public class K5HookDemoHarness {
             System.exit(2);
         }
         File image = new File(args[0]);
-        DebuggableMemory mem = new DebuggableMemory(false);
-        mem.loadFile(image, 0x10000000, false);
-        mem.map(0xC0000000, 0x01000000, true, true, false);
-        mem.setLogMemoryMessages(false);
+        DebuggableMemory mem = K5EmuSupport.loadStandardFirmware(image);
 
         // Verify cave is pristine 0xFF before patching in memory
         for (int i = 0; i < 0x140; i++) {
@@ -142,15 +135,7 @@ public class K5HookDemoHarness {
         cpu.setReg(17, RET_TRAP); // RP
         cpu.setReg(4, HDR_OBJ);
 
-        MasterClock clock = new MasterClock();
-        Platform platform = new Platform(clock);
-        platform.setCpuState(cpu);
-        platform.setMemory(mem);
-        FrInterruptController ic = new FrInterruptController(platform);
-        platform.setInterruptController(ic);
-        FrEmulator emu = new FrEmulator(platform);
-        emu.setOutputOptions(OutputOption.defaultFormatOptions);
-        emu.setContext(mem, cpu, ic);
+        FrEmulator emu = K5EmuSupport.createEmulator(mem, cpu);
 
         int steps = 0;
         while (cpu.pc != RET_TRAP && steps < 50_000) {

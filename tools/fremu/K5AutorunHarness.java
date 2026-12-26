@@ -1,22 +1,13 @@
-import com.nikonhacker.disassembly.OutputOption;
-import com.nikonhacker.disassembly.StatementContext;
 import com.nikonhacker.disassembly.fr.FrCPUState;
-import com.nikonhacker.disassembly.fr.FrInstructionSet;
-import com.nikonhacker.disassembly.fr.FrStatement;
 import com.nikonhacker.emu.FrEmulator;
-import com.nikonhacker.emu.MasterClock;
-import com.nikonhacker.emu.Platform;
 import com.nikonhacker.emu.memory.DebuggableMemory;
-import com.nikonhacker.emu.peripherials.interruptController.fr.FrInterruptController;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.EnumSet;
 import java.util.List;
-import java.util.Set;
 
 /**
  * Emulates K-5 IIs 1.07 AUTORUN.541 BASIC-like interpreter inside nikon-firmware-tools'
@@ -101,14 +92,6 @@ public class K5AutorunHarness {
             sb.append((char) b);
         }
         return sb.toString();
-    }
-
-    static DebuggableMemory createMemory(File image) throws Exception {
-        DebuggableMemory mem = new DebuggableMemory(false);
-        mem.loadFile(image, 0x10000000, false);
-        mem.map(0xC0000000, 0x01000000, true, true, false);
-        mem.setLogMemoryMessages(false);
-        return mem;
     }
 
     static void dumpTables(File image) throws Exception {
@@ -245,7 +228,7 @@ public class K5AutorunHarness {
     }
 
     static RunResult runScript(File image, byte[] scriptBytes, boolean trace) throws Exception {
-        DebuggableMemory mem = createMemory(image);
+        DebuggableMemory mem = K5EmuSupport.loadStandardFirmware(image);
         for (int i = 0; i < 0x100; i++) mem.store8(AUTOTEST_OBJ + i, 0);
         for (int i = 0; i < 0x1000; i++) mem.store8(AUTORUN_OBJ + i, 0);
         for (int i = 0; i < 0x200; i++) mem.store8(CHKDAT_OBJ + i, 0);
@@ -268,15 +251,7 @@ public class K5AutorunHarness {
         mem.store8(SCRIPT_BUF + len, 0);
 
         FrCPUState cpu = new FrCPUState(AUTORUN_SET_BUF);
-        Platform platform = new Platform(new MasterClock());
-        platform.setCpuState(cpu);
-        platform.setMemory(mem);
-        FrInterruptController ic = new FrInterruptController(platform);
-        platform.setInterruptController(ic);
-
-        FrEmulator emu = new FrEmulator(platform);
-        emu.setOutputOptions(OutputOption.defaultFormatOptions);
-        emu.setContext(mem, cpu, ic);
+        FrEmulator emu = K5EmuSupport.createEmulator(mem, cpu);
 
         StubEnv env = new StubEnv();
         env.trace = trace;
@@ -360,7 +335,7 @@ public class K5AutorunHarness {
         final int MGR_OBJ = 0xC0F06000;
         final int SETTINGS_OBJ = 0xC0F07000;
 
-        DebuggableMemory mem = createMemory(image);
+        DebuggableMemory mem = K5EmuSupport.loadStandardFirmware(image);
         mem.store32(HANDLER_OBJ + 0x08, SETTINGS_OBJ);
         mem.store32(HANDLER_OBJ + 0x10, MGR_OBJ);
         // Packet header bytes read by 0x105E101C / 0x105E1590 / 0x105CD3CA:
@@ -381,16 +356,7 @@ public class K5AutorunHarness {
         cpu.setReg(5, REQ_OBJ);
         cpu.setReg(6, BUF_OBJ);
 
-        MasterClock clock = new MasterClock();
-        Platform platform = new Platform(clock);
-        platform.setCpuState(cpu);
-        platform.setMemory(mem);
-        FrInterruptController ic = new FrInterruptController(platform);
-        platform.setInterruptController(ic);
-
-        FrEmulator emu = new FrEmulator(platform);
-        emu.setOutputOptions(OutputOption.defaultFormatOptions);
-        emu.setContext(mem, cpu, ic);
+        FrEmulator emu = K5EmuSupport.createEmulator(mem, cpu);
 
         int writtenParam = -1;
         int writtenVal = -1;

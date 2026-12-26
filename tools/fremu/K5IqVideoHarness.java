@@ -1,10 +1,6 @@
-import com.nikonhacker.disassembly.OutputOption;
 import com.nikonhacker.disassembly.fr.FrCPUState;
 import com.nikonhacker.emu.FrEmulator;
-import com.nikonhacker.emu.MasterClock;
-import com.nikonhacker.emu.Platform;
 import com.nikonhacker.emu.memory.DebuggableMemory;
-import com.nikonhacker.emu.peripherials.interruptController.fr.FrInterruptController;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -13,8 +9,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * FrEmulator verification harness for the unified ML-IQ/Video ROM-cave suite
@@ -39,32 +33,6 @@ public class K5IqVideoHarness {
     static final int MOVIE_OBJ = 0xC0902000;
     static final int STK = 0xC0F80000;
     static final int RET_SENTINEL = 0x10ABFFF0;
-
-    static int parseHexField(String json, String field) {
-        Pattern p = Pattern.compile("\"" + Pattern.quote(field) + "\"\\s*:\\s*\"(0x[0-9a-fA-F]+)\"");
-        Matcher m = p.matcher(json);
-        if (!m.find()) throw new IllegalArgumentException("Missing field: " + field);
-        return (int) Long.parseUnsignedLong(m.group(1).substring(2), 16);
-    }
-
-    static int parseLabel(String json, String label) {
-        Pattern p = Pattern.compile("\"" + Pattern.quote(label) + "\"\\s*:\\s*\"(0x[0-9a-fA-F]+)\"");
-        Matcher m = p.matcher(json);
-        if (!m.find()) throw new IllegalArgumentException("Missing label: " + label);
-        return (int) Long.parseUnsignedLong(m.group(1).substring(2), 16);
-    }
-
-    static byte[] parseBytesHex(String json) {
-        Pattern p = Pattern.compile("\"bytes_hex\"\\s*:\\s*\"([0-9a-fA-F]*)\"");
-        Matcher m = p.matcher(json);
-        if (!m.find()) throw new IllegalArgumentException("Missing bytes_hex");
-        String hex = m.group(1);
-        byte[] out = new byte[hex.length() / 2];
-        for (int i = 0; i < out.length; i++) {
-            out[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
-        }
-        return out;
-    }
 
     static long call(FrEmulator emu, FrCPUState cpu, int entry, int[] args) throws Exception {
         cpu.clear();
@@ -102,21 +70,19 @@ public class K5IqVideoHarness {
         Path outDir = Path.of(args[2]);
         Files.createDirectories(outDir);
 
-        int org = parseHexField(json, "org");
-        byte[] patch = parseBytesHex(json);
-        int fnBayer = parseLabel(json, "iqv_bayer_nr_hook");
-        int fnSpiGuard = parseLabel(json, "iqv_spi_bounds_guard");
-        int fnHdmi = parseLabel(json, "iqv_hdmi_alpha_hook");
-        int fn4gb = parseLabel(json, "iqv_movie_4gb_hook");
-        int fnLvMode = parseLabel(json, "iqv_lv_mode_override");
-        int fnRender = parseLabel(json, "iqv_render_menu");
+        int org = K5EmuSupport.parseHexField(json, "org");
+        byte[] patch = K5EmuSupport.parseBytesHex(json);
+        int fnBayer = K5EmuSupport.parseHexField(json, "iqv_bayer_nr_hook");
+        int fnSpiGuard = K5EmuSupport.parseHexField(json, "iqv_spi_bounds_guard");
+        int fnHdmi = K5EmuSupport.parseHexField(json, "iqv_hdmi_alpha_hook");
+        int fn4gb = K5EmuSupport.parseHexField(json, "iqv_movie_4gb_hook");
+        int fnLvMode = K5EmuSupport.parseHexField(json, "iqv_lv_mode_override");
+        int fnRender = K5EmuSupport.parseHexField(json, "iqv_render_menu");
 
-        DebuggableMemory mem = new DebuggableMemory(false);
-        mem.loadFile(image, 0x10000000, false);
-        mem.map(0xC0000000, 0x01000000, true, true, false);
-        mem.map(0x6A010000, 0x00010000, true, true, false);
-        mem.map(0x40040000, 0x00001000, true, true, false);
-        mem.setLogMemoryMessages(false);
+        DebuggableMemory mem = K5EmuSupport.loadStandardFirmware(
+                image,
+                K5EmuSupport.rw(0x6A010000, 0x00010000),
+                K5EmuSupport.rw(0x40040000, 0x00001000));
 
         // Verify cave is pristine 0xFF before installing patch in memory
         for (int i = 0; i < patch.length; i++) {
@@ -137,15 +103,7 @@ public class K5IqVideoHarness {
         mem.store32(OSD_CTX, 0);
 
         FrCPUState cpu = new FrCPUState();
-        MasterClock clock = new MasterClock();
-        Platform platform = new Platform(clock);
-        platform.setCpuState(cpu);
-        platform.setMemory(mem);
-        FrInterruptController ic = new FrInterruptController(platform);
-        platform.setInterruptController(ic);
-        FrEmulator emu = new FrEmulator(platform);
-        emu.setOutputOptions(OutputOption.defaultFormatOptions);
-        emu.setContext(mem, cpu, ic);
+        FrEmulator emu = K5EmuSupport.createEmulator(mem, cpu);
 
         // 1. True-RAW Bayer NR bypass
         call(emu, cpu, fnBayer, new int[] {});

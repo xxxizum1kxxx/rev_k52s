@@ -1,18 +1,12 @@
-import com.nikonhacker.disassembly.OutputOption;
 import com.nikonhacker.disassembly.fr.FrCPUState;
 import com.nikonhacker.emu.FrEmulator;
-import com.nikonhacker.emu.MasterClock;
-import com.nikonhacker.emu.Platform;
 import com.nikonhacker.emu.memory.DebuggableMemory;
-import com.nikonhacker.emu.peripherials.interruptController.fr.FrInterruptController;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Magic Lantern-style Video Assist HUD PoC inside Nikon FrEmulator (Phase 3 V7).
@@ -41,25 +35,6 @@ public class K5VideoHudHarness {
     static final int OSD_CTX = 0xC004CF2C;
     static final int STACK_TOP = 0xC0F80000;
     static final int RET_SENTINEL = 0x10ABFFF0;
-
-    static int parseHexField(String json, String field) {
-        Pattern p = Pattern.compile("\"" + Pattern.quote(field) + "\"\\s*:\\s*\"(0x[0-9a-fA-F]+)\"");
-        Matcher m = p.matcher(json);
-        if (!m.find()) throw new IllegalArgumentException("Missing field: " + field);
-        return (int) Long.parseUnsignedLong(m.group(1).substring(2), 16);
-    }
-
-    static byte[] parseBytesHex(String json) {
-        Pattern p = Pattern.compile("\"bytes_hex\"\\s*:\\s*\"([0-9a-fA-F]*)\"");
-        Matcher m = p.matcher(json);
-        if (!m.find()) throw new IllegalArgumentException("Missing bytes_hex");
-        String hex = m.group(1);
-        byte[] out = new byte[hex.length() / 2];
-        for (int i = 0; i < out.length; i++) {
-            out[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
-        }
-        return out;
-    }
 
     static int[] palette() {
         return new int[] {
@@ -131,13 +106,10 @@ public class K5VideoHudHarness {
         Path outDir = Path.of(args[2]);
         Files.createDirectories(outDir);
 
-        int org = parseHexField(json, "org");
-        byte[] patch = parseBytesHex(json);
+        int org = K5EmuSupport.parseHexField(json, "org");
+        byte[] patch = K5EmuSupport.parseBytesHex(json);
 
-        DebuggableMemory mem = new DebuggableMemory(false);
-        mem.loadFile(image, 0x10000000, false);
-        mem.map(0xC0000000, 0x01000000, true, true, false);
-        mem.setLogMemoryMessages(false);
+        DebuggableMemory mem = K5EmuSupport.loadStandardFirmware(image);
 
         for (int i = 0; i < patch.length; i++) {
             mem.store8(org + i, patch[i] & 0xFF);
@@ -149,15 +121,7 @@ public class K5VideoHudHarness {
         seedSyntheticInputs(mem);
 
         FrCPUState cpu = new FrCPUState();
-        MasterClock clock = new MasterClock();
-        Platform platform = new Platform(clock);
-        platform.setCpuState(cpu);
-        platform.setMemory(mem);
-        FrInterruptController ic = new FrInterruptController(platform);
-        platform.setInterruptController(ic);
-        FrEmulator emu = new FrEmulator(platform);
-        emu.setOutputOptions(OutputOption.defaultFormatOptions);
-        emu.setContext(mem, cpu, ic);
+        FrEmulator emu = K5EmuSupport.createEmulator(mem, cpu);
 
         cpu.clear();
         cpu.pc = org;
