@@ -39,6 +39,7 @@ from mods.common import (
     apply_checked_patch,
     jump_stub,
 )
+from mods.tweaks import EXPERIMENTAL_TWEAKS
 
 VIDEO_ASM = pathlib.Path(__file__).resolve().parent / "video.s"
 
@@ -127,18 +128,7 @@ VIDEO_INPLACE_PATCHES: tuple[tuple[int, bytes, bytes, str], ...] = (
         "Video: SD staging buffer stream init 879 KiB -> 2.0 MiB",
     ),
     # Raise 25-minute single-clip duration ceiling to 24 hours
-    (
-        0x62C028,
-        bytes.fromhex("9f800016e360"),
-        bytes.fromhex("9f8005265c00"),
-        "Video: raise 25-minute clip timer cap -> 24h (site A)",
-    ),
-    (
-        0x62C328,
-        bytes.fromhex("9f800016e360"),
-        bytes.fromhex("9f8005265c00"),
-        "Video: raise 25-minute clip timer cap -> 24h (site B)",
-    ),
+    *EXPERIMENTAL_TWEAKS["no_25min"],
     # Configure Slot 6 (LV 0x10 / CIS 0x15 2432x912 2:1 HBin) for 16:9 aspect & exact 24.0002 fps
     (
         0x78FF80,
