@@ -2,7 +2,7 @@
 
 # 视频 M-JPEG 编解码、码率量化表与录制上限（V1 & V2）
 
-> 来源说明：基于 `fw/fwdc218b_dec.bin` 的只读静态反汇编与表提取（`tools/inspect_video_tables.py`、`K5SysParamHarness --disasm`）。不修改任何固件文件，也不作实机刷机结论。
+> 来源说明：第 1–4 节基于 `fw/fwdc218b_dec.bin` 的只读静态反汇编与表提取（`tools/inspect_video_tables.py`、`K5SysParamHarness --disasm`）；第 5 节包含经 `tools/verify_video_clips.py` 逐像素复核（`MAD=0.0`）的 K-5 IIs（1.07）实机台架验证结果。原厂固件文件全程只读、绝不修改。
 
 ## 1. 客观硬件边界
 

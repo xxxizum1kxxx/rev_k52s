@@ -21,7 +21,7 @@ import java.util.List;
  * Dynamically executes REAL patched FR80 instructions inside Nikon FrEmulator to verify:
  *   - V0: Cold-boot isolation, Still capture/LV pass-through, and FilmSim ("CISC") coexistence.
  *   - V1: All 3 custom high-IQ video modes (16:9 24p HQ, 3x3 Open-Gate, 2.39:1 Wide),
- *         YUV 4:2:2 planar memory budgets (<= 0x3FC000), LV 0x10 16:9 framing, TimingMgr Row 11
+ *         Slot 6 3:2 PAR fix, YUV 4:2:0 / 4:2:2 planar memory budgets (<= 0x3FC000), LV 0x10 16:9 framing, TimingMgr Row 11
  *         24.0002 fps timing, 2.0 MiB SD write staging immediates, and real OpenDML AVI RIFF
  *         header generation across BOTH Sound=ON (0x106282FE) and Sound=OFF (0x106289BA).
  *   - V2: 3-axis exposure lock (Auto P, Fixed Av, Cinema TAv 180d + Auto-ISO, Manual M) and
@@ -770,7 +770,7 @@ public class K5VideoModHarness {
                 throw new AssertionError("V1 mode " + mode + " JPEG crop flag mismatch");
             }
 
-            // 4) YUV 4:2:2 encoder planar buffer setup (must fit <= 0x3FC000 = 4,177,920 B!)
+            // 4) YUV 4:2:0 / 4:2:2 encoder planar buffer setup (must fit <= 0x3FC000 = 4,177,920 B!)
             //    movie_setup_enc_planes(lv_obj, base, cookie, res_idx) -> lv+0x3724/28/2C (Y/Cb/Cr),
             //    lv+0x3730/32 (W/bufH), lv+0x3734 (stride)
             int planeBase = 0xC0400000;

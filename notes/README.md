@@ -82,7 +82,7 @@ The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at
 - [autorun.md](autorun.md), [fremulator_autorun_probe.txt](fremulator_autorun_probe.txt): all 25 `AUTORUN.541` keywords, error codes, `0x82` handshake root cause, and FrEmulator probe results
 - Tools:
   - Card files and emulation: `tools/make_debug_card.py`, `tools/make_sysparam.py`, `tools/make_autorun.py`, `tools/hw_test.py`, `tools/emulate_parse.py`, `tools/emulate_subcpu.py`
-  - Firmware & logs: `tools/firmware_setup.py`, `tools/pentax_fw.py` (`extract-body`, `extract-sub`), `tools/parse_cam_log.py`, `tools/inspect_blob_101.py`, `tools/inspect_video_tables.py`, `tools/inspect_custom_image.py`, `tools/inspect_imx071_modes.py`, `tools/analyze_imx071_raw.py` (modular firmware patcher lives separately under [`mods/`](../docs/mods/README.md))
+  - Firmware & logs: `tools/firmware_setup.py`, `tools/pentax_fw.py` (`extract-body`, `extract-sub`), `tools/parse_cam_log.py`, `tools/inspect_blob_101.py`, `tools/inspect_video_tables.py`, `tools/inspect_custom_image.py`, `tools/inspect_imx071_modes.py`, `tools/analyze_imx071_raw.py`, `tools/verify_video_clips.py` (modular firmware patcher lives separately under [`mods/`](../docs/mods/README.md))
   - Analysis helpers & stubs: `tools/port_names.py`, `tools/containing.py`, `tools/dump_decomp.py`, `tools/gen_stubs.py`, `tools/ghidra_scripts/SetupK5MemoryAndNames.java`
   - FrEmulator build & PoCs: `tools/fremu/build.sh` (`--autorun --probe-handshake`, `--hook-demo`, `--osd-demo`, `--body-cpu`, `--boot-probe`, `--menu-demo`, `--video-hud`, `--filmsim-demo`, `--imx071-probe`, `--iq-video-demo`)
 

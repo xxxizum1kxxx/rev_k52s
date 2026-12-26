@@ -14,7 +14,7 @@
 | --- | --- | --- | --- |
 | **`bugfix`** | **默认强制启用**（任何自定义构建均必含，不可关闭） | 收官的全部 **20 项原厂固件 Bug 修复**：10 项 FR80 原地字节修复（`18 B`）+ 5 项 FR80 Cave 修复（`0x107D2000..0x107D27FF`，`780 B`）+ 5 项 FM3 副核追星/O-GPS1 修复（Section S `0x016200`） | [bugfix.zh-CN.md](bugfix.zh-CN.md) |
 | **`filmsim`** | **按需启用**（`--enable filmsim`） | **12 槽、20 语种交互式「虚拟胶片仓」**：严格限定在「自定义影像」`Screen 0x0113` 作用域（`0x107CD800..0x107CEFFF` Cave + SRAM `0x6A017800` + 8 处钩子） | [filmsim.zh-CN.md](filmsim.zh-CN.md) |
-| **`video`** | **按需启用**（`--enable video`） | **视频增强套件**：三轴曝光锁定（`P` / `Av` / `电影 TAv` / `M` + 实时 `AE-L`）、4 种新模式（`16:9 24p HQ`、`16:9 48p HQ`、`3x3 全开门`、`2.39:1 宽屏`）、内置 `4:2:2` + `2.0 MiB` SD 缓冲 + 24 小时计时 + `1080p30`，以及「视频 2/2」页面（`0x107CF000..0x107D1FFF` + `0x107D2800` LUT + SRAM `0x6A017900`） | [video.zh-CN.md](video.zh-CN.md) |
+| **`video`** | **按需启用**（`--enable video`） | **视频增强套件**：三轴曝光锁定（`P` / `Av` / `电影 TAv` / `M` + 实时 `AE-L`）、3 种自定义 24p 模式（含 `3:2` PAR 修正的 `16:9 24p HQ`、`3x3 全开门`、`2.39:1 宽屏`）、默认 `YUV 4:2:0` + `2.0 MiB` SD 缓冲 + 24 小时计时，以及「视频 2/2」页面（`0x107CF000..0x107D1FFF` + `0x107D2800` LUT + SRAM `0x6A017900`） | [video.zh-CN.md](video.zh-CN.md) |
 
 当**不传** `--enable filmsim` / `--enable video` 时，构建器默认产出**纯 Bug 修复版固件**，并强制校验胶片模拟的全部 ROM Cave（`0x7CD800..0x7CEFFF`）、多语言表 `STR_ROW_619`、8 处胶片钩子点，以及全部视频 Cave、数据表与钩子点为 **0 字节差异**。
 
@@ -55,12 +55,12 @@ python3 mods/build_fw.py stock --sd-root "/Volumes/K-5 II s"
 
 ## 4. 独立实验性微调开关（CLI Opt-in，默认全关）
 
-在 `bugfix`、`filmsim`、`video` 主模块之外，构建器在命令行中保留了 5 个默认全关的非 Bug 类独立微调参数，可按需叠加。其中 4 个视频类微调已内置于 `--enable video`，启用该模块时会被自动去重：
+在 `bugfix`、`filmsim`、`video` 主模块之外，构建器在命令行中保留了 5 个默认全关的非 Bug 类独立微调参数，可按需叠加。其中 `--clean-hdmi` 与 `--no-25min` 两项已内置于 `--enable video` 并在启用时自动去重；`--unlock-1080p30` 与 `--enable-422` 在高分辨率下超出 PRIME II 实时 M-JPEG 吞吐上限（详见 [video.zh-CN.md](video.zh-CN.md) 第 8 节），因此保留为独立可选实验开关：
 
 | CLI 参数 | 改动字节数 | 作用说明 |
 | --- | --- | --- |
 | `--true-raw` | `4 B` (`0x6A112E`) | 旁路 `ISO > 1600` 强制开启的 `BayerPreFilter`（RAW “食星者”预滤波） |
 | `--clean-hdmi` | `2 B` (`0x69F1D6`) | 强制将低有效 HDMI OSD 叠加寄存器 `0x400408C0` 置为 `0x8000`（关闭外接屏 OSD，机身 LCD 不受影响） |
 | `--no-25min` | `8 B` (`0x62C028/328`) | 将单段视频 `25 分钟`（`0x0016E360` ms）计时上限提升至 `24 小时` |
-| `--unlock-1080p30` | `4 B` (`0x40AC34/AD0E`) | 将菜单 `1080p25` 档位解锁为原生 `TimingMgr` Row 4 `30.00 fps` |
-| `--enable-422` | `8 B` (`0x54AE58..F9C6`) | 利用原厂已预分配的缓冲池，将视频硬件缩放与 M-JPEG 编码从 `4:2:0` 切换为 `4:2:2` |
+| `--unlock-1080p30` | `4 B` (`0x40AC34/AD0E`) | 将菜单 `1080p25` 档位解锁为原生 `TimingMgr` Row 4 `30.00 fps`（超出 PRIME II 实时上限，会丢帧 ~25%） |
+| `--enable-422` | `8 B` (`0x54AE58..F9C6`) | 利用原厂已预分配的缓冲池，将视频硬件缩放与 M-JPEG 编码从 `4:2:0` 切换为 `4:2:2`（高分辨率下超出 PRIME II 实时上限，会丢帧 20–50%） |

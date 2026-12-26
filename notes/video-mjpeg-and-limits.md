@@ -2,7 +2,7 @@ English | [简体中文](video-mjpeg-and-limits.zh-CN.md)
 
 # Video M-JPEG Codec, Bitrate Q-Tables & Recording Limits (V1 & V2)
 
-> Provenance: static disassembly and table extraction on `fw/fwdc218b_dec.bin` (`tools/inspect_video_tables.py`, `K5SysParamHarness --disasm`). No firmware files are modified and no claims are made from physical-camera flashing.
+> Provenance: Sections 1–4 are read-only static disassembly and table extraction on `fw/fwdc218b_dec.bin` (`tools/inspect_video_tables.py`, `K5SysParamHarness --disasm`); Section 5 includes real K-5 IIs (1.07) hardware bench verification via `tools/verify_video_clips.py` (`MAD=0.0` consecutive-frame pixel checks). Stock firmware files remain strictly read-only.
 
 ## 1. Hardware Boundary
 

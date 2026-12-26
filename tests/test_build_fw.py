@@ -176,7 +176,7 @@ def _assert_video_payload(
 
 @pytest.mark.skipif(not HAS_FW, reason="stock firmware files not present in fw/")
 def test_bugfix_plus_video_build_with_live_emulator_gates() -> None:
-    """`--enable video` layers 4 cinema modes + exposure lock onto `bugfix` and passes FrEmulator V0..V3."""
+    """`--enable video` layers 3 custom 24p modes + exposure lock onto `bugfix` and passes FrEmulator V0..V3."""
     res = build_fw.build_firmware(enable_modules=("video",), skip_emu=False)
     assert res["modules"] == ("bugfix", "video")
     assert res["tweaks"] == ()
@@ -195,7 +195,7 @@ def test_bugfix_plus_video_build_with_live_emulator_gates() -> None:
 
 @pytest.mark.skipif(not HAS_FW, reason="stock firmware files not present in fw/")
 def test_all_modules_bugfix_filmsim_video_combined_build() -> None:
-    """All modules + every tweak flag: video tweaks are deduplicated, `true_raw` stays, 0 overlap."""
+    """All modules + every tweak flag: subsumed video tweaks (--clean-hdmi/--no-25min) are deduplicated, `true_raw` stays, 0 overlap."""
     res = build_fw.build_firmware(
         enable_modules=("filmsim", "video"),
         true_raw=True,

@@ -5,8 +5,8 @@ Architecture:
     15 FR80 + 5 FM3 Sub-CPU AstroTracer/O-GPS1 fixes). It cannot be disabled.
   - Optional feature modules (`filmsim`, `video`) are enabled explicitly via `--enable <module>`.
   - Five experimental non-bugfix surgical tweaks remain opt-in CLI flags (default all OFF); when
-    `--enable video` is active, redundant video micro-tweaks (`--clean-hdmi`, `--no-25min`,
-    `--unlock-1080p30`, `--enable-422`) are automatically subsumed and deduplicated.
+    `--enable video` is active, `--clean-hdmi` and `--no-25min` are automatically subsumed and
+    deduplicated (`--unlock-1080p30` and `--enable-422` remain opt-in experimental flags).
   - Unmodified stock 1.07 rollback images are exported via the dedicated `stock` subcommand.
 
 Safety invariants:
@@ -270,7 +270,7 @@ def _cmd_modules(_args: argparse.Namespace) -> None:
     print("  bugfix   [ALWAYS ON]  20 verified stock fixes (15 FR80 + 5 FM3 AstroTracer/O-GPS1)")
     print("  filmsim  [OPTIONAL]   12-slot, 20-language Virtual Film Magazine (--enable filmsim)")
     print(
-        "  video    [OPTIONAL]   3-axis exposure lock, 4 cinema modes, YUV 4:2:2 & 2 MiB SD buffer "
+        "  video    [OPTIONAL]   3-axis exposure lock, 3 custom 24p modes, YUV 4:2:0 & 2 MiB SD buffer "
         "(--enable video)"
     )
     print("\nVirtual Film Magazine Profiles (when `filmsim` is enabled):")
@@ -285,7 +285,7 @@ def _cmd_modules(_args: argparse.Namespace) -> None:
         )
     print(
         "\nExperimental Opt-In CLI Tweaks "
-        "(default all OFF; video tweaks auto-subsumed by `--enable video`):"
+        "(default all OFF; --clean-hdmi & --no-25min auto-subsumed by `--enable video`):"
     )
     for flag, desc in TWEAK_INFO.values():
         print(f"  {flag:<18}  {desc}")
@@ -306,7 +306,7 @@ def _add_build_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--video-420",
         action="store_true",
-        help="Diagnostic (requires --enable video): keep stock YUV 4:2:0 instead of 4:2:2",
+        help="Diagnostic (requires --enable video): legacy no-op alias (YUV 4:2:0 is default; pass --enable-422 for 4:2:2)",
     )
     p.add_argument(
         "--video-stock-buf",

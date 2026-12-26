@@ -79,7 +79,7 @@
 - [autorun.zh-CN.md](autorun.zh-CN.md)、[fremulator_autorun_probe.txt](fremulator_autorun_probe.txt)：经 FrEmulator 验证的全部 25 个 `AUTORUN.541` 关键字、错误码、`0x82` 握手根因与探测输出
 - 工具：
   - 卡文件与模拟：`tools/make_debug_card.py`、`tools/make_sysparam.py`、`tools/make_autorun.py`、`tools/hw_test.py`、`tools/emulate_parse.py`、`tools/emulate_subcpu.py`
-  - 固件与日志：`tools/firmware_setup.py`、`tools/pentax_fw.py`（`extract-body`、`extract-sub`）、`tools/parse_cam_log.py`、`tools/inspect_blob_101.py`、`tools/inspect_video_tables.py`、`tools/inspect_custom_image.py`、`tools/inspect_imx071_modes.py`、`tools/analyze_imx071_raw.py`（模块化固件打包器已独立至 [`mods/`](../docs/mods/README.zh-CN.md)）
+  - 固件与日志：`tools/firmware_setup.py`、`tools/pentax_fw.py`（`extract-body`、`extract-sub`）、`tools/parse_cam_log.py`、`tools/inspect_blob_101.py`、`tools/inspect_video_tables.py`、`tools/inspect_custom_image.py`、`tools/inspect_imx071_modes.py`、`tools/analyze_imx071_raw.py`、`tools/verify_video_clips.py`（模块化固件打包器已独立至 [`mods/`](../docs/mods/README.zh-CN.md)）
   - 分析辅助与桩生成：`tools/port_names.py`、`tools/containing.py`、`tools/dump_decomp.py`、`tools/gen_stubs.py`、`tools/ghidra_scripts/SetupK5MemoryAndNames.java`
   - FrEmulator 构建与 PoC：`tools/fremu/build.sh`（`--autorun --probe-handshake`、`--hook-demo`、`--osd-demo`、`--body-cpu`、`--boot-probe`、`--menu-demo`、`--video-hud`、`--filmsim-demo`、`--imx071-probe`、`--iq-video-demo`）
 

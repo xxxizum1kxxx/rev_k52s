@@ -226,7 +226,7 @@ VIDEO_CAVE_HOOKS: tuple[tuple[int, bytes, str, str], ...] = (
         0x4FBE8A,
         bytes.fromhex("1781c10d00449f8c1048e68a"),
         "video_cam_param_get_hook",
-        "Video: cam_param_get (1080p30 + Av lock 0x010F + DF 0x0113 lockout on Log gamma)",
+        "Video: cam_param_get (Mode 0 1080p30->25p self-heal + Av lock 0x010F + DF 0x0113 lockout on Log gamma)",
     ),
     (
         0x4FF9EA,
@@ -238,13 +238,13 @@ VIDEO_CAVE_HOOKS: tuple[tuple[int, bytes, str, str], ...] = (
         0x4FFDEC,
         bytes.fromhex("17810f038fc0a835"),
         "video_calc_target_bytes_hook",
-        "Video: per-frame M-JPEG target byte budget (~81-96 Mbps)",
+        "Video: per-frame M-JPEG target byte budget (~51-84 Mbps)",
     ),
     (
         0x52B96A,
         bytes.fromhex("3fc02b903ffa3fd0"),
         "video_start_cfg_fps_hook",
-        "Video: CaptureController::start_movie fps_int (24 / 48 fps)",
+        "Video: CaptureController::start_movie fps_int (24 fps)",
     ),
     (
         0x5440A2,

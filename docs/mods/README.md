@@ -14,7 +14,7 @@ Custom firmware builds are composed of orthogonal, byte-disjoint modules managed
 | --- | --- | --- | --- |
 | **`bugfix`** | **Always Enabled** (mandatory core base on every custom build) | All **20 verified stock firmware fixes**: 10 FR80 in-place surgical fixes (`18 B`), 5 FR80 cave-assisted fixes (`0x107D2000..0x107D27FF`, `780 B`), and 5 FM3 Sub-CPU AstroTracer & O-GPS1 fixes (`0x016200` in Section S) | [bugfix.md](bugfix.md) |
 | **`filmsim`** | **Optional** (`--enable filmsim`) | **12-slot, 20-language Interactive Virtual Film Magazine** scoped strictly to Custom Image `Screen 0x0113` (`0x107CD800..0x107CEFFF` ROM cave + SRAM `0x6A017800` + 8 hooks) | [filmsim.md](filmsim.md) |
-| **`video`** | **Optional** (`--enable video`) | **Video Enhancement Suite**: 3-axis exposure lock (`P` / `Av` / `Cinema TAv` / `M` + live `AE-L`), 4 new modes (`16:9 24p HQ`, `16:9 48p HQ`, `3x3 Open-Gate`, `2.39:1 Wide`), built-in `4:2:2` + `2.0 MiB` SD buffer + 24 h timer + `1080p30`, and a `Movie 2/2` page (`0x107CF000..0x107D1FFF` + `0x107D2800` LUT + SRAM `0x6A017900`) | [video.md](video.md) |
+| **`video`** | **Optional** (`--enable video`) | **Video Enhancement Suite**: 3-axis exposure lock (`P` / `Av` / `Cinema TAv` / `M` + live `AE-L`), 3 custom 24p modes (`16:9 24p HQ` with `3:2` PAR fix, `3x3 Open-Gate`, `2.39:1 Wide`), default `YUV 4:2:0` + `2.0 MiB` SD buffer + 24 h timer, and a `Movie 2/2` page (`0x107CF000..0x107D1FFF` + `0x107D2800` LUT + SRAM `0x6A017900`) | [video.md](video.md) |
 
 When `--enable filmsim` / `--enable video` are **omitted**, the builder produces a **pure `bugfix` firmware** and enforces **0 byte diffs** across the entire FilmSim ROM cave (`0x7CD800..0x7CEFFF`), `STR_ROW_619`, all 8 FilmSim hook sites, and every video cave, table, and hook site.
 
@@ -55,12 +55,12 @@ To flash on camera: copy/write `FWDC218B.BIN` to a camera-formatted SD card, ins
 
 ## 4. Experimental Opt-In CLI Tweaks (Default All OFF)
 
-Separate from the main modules (`bugfix`, `filmsim`, `video`), `mods/build_fw.py` keeps five surgical non-bugfix micro-tweaks available as opt-in CLI flags (all disabled by default). The four video tweaks are built into `--enable video` and are automatically deduplicated when that module is enabled:
+Separate from the main modules (`bugfix`, `filmsim`, `video`), `mods/build_fw.py` keeps five surgical non-bugfix micro-tweaks available as opt-in CLI flags (all disabled by default). Two of the video tweaks (`--clean-hdmi` and `--no-25min`) are built into `--enable video` and are automatically deduplicated when that module is enabled; `--unlock-1080p30` and `--enable-422` remain opt-in experimental tweaks because they exceed PRIME II's real-time M-JPEG ceiling on high-resolution modes (see [video.md](video.md) Section 8):
 
 | CLI Flag | Changed Bytes | Description |
 | --- | --- | --- |
 | `--true-raw` | `4 B` (`0x6A112E`) | Bypasses forced `ISO > 1600` `BayerPreFilter` ("Star Eater") in `isp_bayer_prefilter_eval` |
 | `--clean-hdmi` | `2 B` (`0x69F1D6`) | Forces active-low HDMI OSD alpha register `0x400408C0 = 0x8000` (OFF); rear LCD OSD untouched |
 | `--no-25min` | `8 B` (`0x62C028/328`) | Raises the `25 min` (`0x0016E360` ms) movie clip timer cap to `24 h` (`0x05265C00` ms) |
-| `--unlock-1080p30` | `4 B` (`0x40AC34/AD0E`) | Replaces the `1080p25` Movie menu gate with native `TimingMgr` Row 4 `30.00 fps` |
-| `--enable-422` | `8 B` (`0x54AE58..F9C6`) | Switches movie hardware resize & M-JPEG encoder from `4:2:0` to `4:2:2` using pre-allocated pools |
+| `--unlock-1080p30` | `4 B` (`0x40AC34/AD0E`) | Replaces the `1080p25` Movie menu gate with native `TimingMgr` Row 4 `30.00 fps` (exceeds PRIME II ceiling; drops ~25% frames) |
+| `--enable-422` | `8 B` (`0x54AE58..F9C6`) | Switches movie hardware resize & M-JPEG encoder from `4:2:0` to `4:2:2` using pre-allocated pools (exceeds PRIME II ceiling on high-res modes; drops 20–50% frames) |

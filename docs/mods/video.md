@@ -99,7 +99,7 @@ Open the stock Movie settings sub-screen (`Screen 0x0117` — shows `[ERS:STOCK]
 
 ## 8. Real-Hardware Verification & K-5 IIs Body Limitations
 
-Pixel-verified duplicate-frame audits (`tools/verify_video_clips.py`, `MAD=0.0` verification on consecutive equal-size OpenDML packets) on real K-5 IIs (1.07) hardware established the following verified performance and physical body boundaries:
+Pixel-verified duplicate-frame audits ([`tools/verify_video_clips.py`](../../tools/verify_video_clips.py), `MAD=0.0` verification on consecutive equal-size OpenDML packets) on real K-5 IIs (1.07) hardware established the following verified performance and physical body boundaries:
 
 ### Verified Mode Results (`YUV 4:2:0`, `2.0 MiB` staging)
 
@@ -107,11 +107,11 @@ Pixel-verified duplicate-frame audits (`tools/verify_video_clips.py`, `MAD=0.0` 
 | --- | --- | ---: | --- | --- |
 | `Mode 0 Stock 1080p25` | `1920×1080 @ 25.00` | **`0.0%`** (350 f) | `1:1`, `Δt = 0.0 ms` | **PASS** |
 | `Mode 0 Stock 720p30` | `1280×720 @ 30.00` | **`0.3%`** (330 f) | `1:1`, `Δt = -0.1 ms` | **PASS** |
-| `Mode 1 16:9 24p HQ` | `1920×1080 @ 24.00` | ~`1–2.4%` rare 1 Hz dup* | Full width, `PAR ≈ 0.994×` | **PASS** (1.5× H-bin detail) |
+| `Mode 1 16:9 24p HQ` | `1920×1080 @ 24.00` | `2.4–3.2%` rare 1 Hz dup* | Full width, `PAR ≈ 0.994×` | **PASS** (1.5× H-bin detail) |
 | `Mode 2 3x3 Open-Gate` | `1616×1072 @ 24.00` | **`0.0%`** (408/408) | Full 3:2, `PAR ≈ 0.994×` | **PASS** |
 | `Mode 3 2.39:1 Wide` | `2176×912 @ 24.00` | **`0.7%`** (408 f, `CLEAN`) | Full width, `PAR ≈ 0.973×` | **PASS** |
 
-*\*Slot 6 (`2432×912`) reads 50% more pixels than Slot 1 and upscales vertically to `1080`, so rare 1 Hz SD-flush duplicates remain even at low bitrate (`2.4%` at `186 KB/f` under `879 KiB` staging; `2.0 MiB` staging reduces 1 Hz stalls further). Use `Mode 0 1080p24`/`1080p25` if strict `0.0%` duplicate frames are required.*
+*\*Slot 6 (`2432×912`) reads 50% more pixels than Slot 1 and upscales vertically to `1080`, so rare 1 Hz SD-flush duplicates remain: `3.2%` (10/312, slots `1..10`, `23.23 fps` effective) on the final release at `★★★` (`262 KB/f`, `2.0 MiB` staging) and `2.4%` at `★` (`186 KB/f`). Use `Mode 0 1080p24`/`1080p25` if strict `0.0%` duplicate frames are required.*
 
 ### Confirmed K-5 IIs Hardware Limitations
 

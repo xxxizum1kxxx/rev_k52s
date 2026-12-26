@@ -97,7 +97,7 @@ python3 mods/build_fw.py stock --out /tmp/FWDC218B.BIN                    # 导�
 | [`docs/re/`](docs/re/debug-mode-guide.zh-CN.md) | 逆向与免刷机 | 工厂调试模式实机指南、免刷机 `SYSPARAM.TXT` 与 RAW 诊断指南、三核逆向路线图 |
 | [`notes/`](notes/README.zh-CN.md) | 逆向与免刷机 | 27 篇双语深度逆向笔记、三核符号表（`*.tsv`）、47 项原厂 Bug 审计报告与 C 桩头文件（`k5iis_107_stubs.h`） |
 | `sdcard/` | 逆向与免刷机 | 现成的免刷机 SD 卡脚本预置（`devmenu`、`enable`、`disable`、`backup-*`、`sysparam-laptime`） |
-| `tools/` | 逆向与免刷机 | 官方固件校验导入（`firmware_setup.py`）、容器编解码（`pentax_fw.py`）、调试卡生成与备份（`make_*.py`、`hw_test.py`）、只读二进制与 RAW 检查器（`inspect_*.py`、`analyze_imx071_raw.py`、`dump_ui_assets.py`）、FR80 微汇编器（`fr80_asm.py`）、Ghidra 辅助脚本、FrEmulator 仿真套件（`tools/fremu/`）及 Unicorn 副核模拟器（`emulate_subcpu.py`） |
+| `tools/` | 逆向与免刷机 | 官方固件校验导入（`firmware_setup.py`）、容器编解码（`pentax_fw.py`）、调试卡生成与备份（`make_*.py`、`hw_test.py`）、只读二进制/RAW/视频检查器（`inspect_*.py`、`analyze_imx071_raw.py`、`verify_video_clips.py`、`dump_ui_assets.py`）、FR80 微汇编器（`fr80_asm.py`）、Ghidra 辅助脚本、FrEmulator 仿真套件（`tools/fremu/`）及 Unicorn 副核模拟器（`emulate_subcpu.py`） |
 | [`mods/`](mods/build_fw.py) | 模块化固件改进 | 统一模块化固件打包与安全写卡器（`mods/build_fw.py`）、默认必开的 `mods/bugfix/`（20 项修复）、可选模块 `mods/filmsim/`（12 槽虚拟胶片仓）、可选模块 `mods/video/`（视频增强）及独立 CLI 微调 `mods/tweaks.py` |
 | [`docs/mods/`](docs/mods/README.zh-CN.md) | 模块化固件改进 | 模块化固件总指南、Bug 修复模块说明（[`bugfix.zh-CN.md`](docs/mods/bugfix.zh-CN.md)）、虚拟胶片仓操作手册（[`filmsim.zh-CN.md`](docs/mods/filmsim.zh-CN.md)）与视频增强手册（[`video.zh-CN.md`](docs/mods/video.zh-CN.md)） |
 | `tests/` | 自动化验证 | 单元测试、全仓双语成对与死链扫描、以及 FrEmulator + Unicorn 实跑门禁测试 |

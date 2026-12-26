@@ -2,7 +2,7 @@
 
 # PENTAX K-5 IIs 1.07 逆向工程路线图与完成状态
 
-> 本文件专用于跟踪 PENTAX K-5 IIs（固件 1.07）三核逆向工程各阶段的完成状态与开放线索：FR80 主 SoC（**`804`** 个已验证符号）+ 富士通 FR `MB91Fxxx` 机身控制 CPU（**`128`** 个符号）+ 富士通 FM3 ARM Cortex-M3 防抖副核（**`57`** 个符号），合计 **`989` 个唯一已验证符号**。基于上述逆向成果构建的模块化固件改进（Bug 修复与胶片模拟）已独立归口至 [../mods/README.zh-CN.md](../mods/README.zh-CN.md)。
+> 本文件专用于跟踪 PENTAX K-5 IIs（固件 1.07）三核逆向工程各阶段的完成状态与开放线索：FR80 主 SoC（**`804`** 个已验证符号）+ 富士通 FR `MB91Fxxx` 机身控制 CPU（**`128`** 个符号）+ 富士通 FM3 ARM Cortex-M3 防抖副核（**`57`** 个符号），合计 **`989` 个唯一已验证符号**。基于上述逆向成果构建的模块化固件改进（Bug 修复、胶片模拟与视频增强）已独立归口至 [../mods/README.zh-CN.md](../mods/README.zh-CN.md)。
 
 ---
 
@@ -53,6 +53,6 @@
 ## 5. 剩余开放逆向方向
 
 1. **K-5 1.16 跨代移植（P2-6）**：本地导入 `k5_v116m.zip` 后执行 `tools/port_names.py`。
-2. **实机台架测量项**：`WM8978` 从机 48 kHz 对应的 `0x5C009000/04` 分频位（需示波器/逻辑分析仪；`1080p30` + 真 `YUV 4:2:2` SDHC 吞吐、`WM8978` 手动 PGA + `R0x2F/30=0x100` ALC-OFF、`LV_SVR_SHR_SETTING` IMX071 硅片边界与 `AUTORUN.541` 无数据线 `boot_class` 路径均已**完成实机验证**，详见 [video-mjpeg-and-limits.zh-CN.md](../../notes/video-mjpeg-and-limits.zh-CN.md)、[video-audio-hdmi-isp.zh-CN.md](../../notes/video-audio-hdmi-isp.zh-CN.md)、[video-sensor-and-raw.zh-CN.md](../../notes/video-sensor-and-raw.zh-CN.md) 与 [autorun.zh-CN.md](../../notes/autorun.zh-CN.md)）。
+2. **实机台架测量项**：`WM8978` 从机 48 kHz 对应的 `0x5C009000/04` 分频位（需示波器/逻辑分析仪；`1080p30 / YUV 4:2:2 / 48p` 的 PRIME II 与 SDHC 吞吐极限、`WM8978` 手动 PGA + `R0x2F/30=0x100` ALC-OFF、`LV_SVR_SHR_SETTING` IMX071 硅片边界与 `AUTORUN.541` 无数据线 `boot_class` 路径均已**完成实机验证**，详见 [video-mjpeg-and-limits.zh-CN.md](../../notes/video-mjpeg-and-limits.zh-CN.md)、[video-audio-hdmi-isp.zh-CN.md](../../notes/video-audio-hdmi-isp.zh-CN.md)、[video-sensor-and-raw.zh-CN.md](../../notes/video-sensor-and-raw.zh-CN.md) 与 [autorun.zh-CN.md](../../notes/autorun.zh-CN.md)）。
 3. **机身 CPU 底层线圈驱动**：物理螺杆/SDM/光圈拨杆/EFCS 线圈例程及间隔拍摄/多重曝光（`2..9`）运行时钳位。
 4. **低优先级静态余项**：`*(lens_obj)->vtable+0x18`（参数 `0x09`）具体镜头 ID 畸变/色差表实现与 `store` 级 `14b` DNG/PEF 打包循环。
