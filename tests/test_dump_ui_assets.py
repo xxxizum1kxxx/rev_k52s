@@ -3,15 +3,12 @@
 from __future__ import annotations
 
 import struct
-import sys
 from pathlib import Path
 
+import dump_ui_assets as dua
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tools"))
-
-import dump_ui_assets as dua  # noqa: E402
 
 
 def _encode_minus9(text: str) -> bytes:

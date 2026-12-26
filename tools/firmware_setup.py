@@ -20,10 +20,10 @@ import sys
 import webbrowser
 import zipfile
 
+import pentax_fw
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FW = ROOT / "fw"
-sys.path.insert(0, str(ROOT / "tools"))
-import pentax_fw
 
 MAIN_SEC2_END = 0xA80000
 

@@ -7,12 +7,10 @@ import struct
 import subprocess
 import sys
 
+import inspect_custom_image as ici
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tools"))
-
-import inspect_custom_image as ici  # noqa: E402
 
 FW = ROOT / "fw" / "fwdc218b_dec.bin"
 FREMU_BUILD = ROOT / "tools" / "fremu" / "build.sh"

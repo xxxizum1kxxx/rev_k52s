@@ -179,7 +179,6 @@ def extract_subcpu_image(raw: bytes) -> bytes:
     """Accept either a 256 KiB raw subcpu_arm.bin or a 0xAC0000 FWDC218B container."""
     if len(raw) == FLASH_SIZE:
         return raw
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import pentax_fw as pfw
 
     if len(raw) == pfw.SIZE:

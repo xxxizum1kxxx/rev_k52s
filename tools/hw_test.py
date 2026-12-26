@@ -14,11 +14,8 @@ import pathlib
 import re
 import shutil
 import stat
-import sys
 from dataclasses import dataclass
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tools"))
 import make_autorun as mar
 import make_debug_card as mdc
 import make_sysparam as msp

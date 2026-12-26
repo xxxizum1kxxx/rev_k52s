@@ -8,9 +8,9 @@ Usage: mkfunc.py <addr> [...]
 import pathlib
 import sys
 
-HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
 import gh
+
+HERE = pathlib.Path(__file__).resolve().parent
 
 BASE = 0x10000000
 IMG = HERE.parent / "fw" / "fwdc218b_dec.bin"
