@@ -1,10 +1,6 @@
-import com.nikonhacker.disassembly.OutputOption;
 import com.nikonhacker.disassembly.fr.FrCPUState;
 import com.nikonhacker.emu.FrEmulator;
-import com.nikonhacker.emu.MasterClock;
-import com.nikonhacker.emu.Platform;
 import com.nikonhacker.emu.memory.DebuggableMemory;
-import com.nikonhacker.emu.peripherials.interruptController.fr.FrInterruptController;
 
 import java.io.File;
 
@@ -30,10 +26,7 @@ public class K5ParseHarness {
     }
 
     static void run(File image, String token) throws Exception {
-        DebuggableMemory mem = new DebuggableMemory(false);
-        mem.loadFile(image, 0x10000000, false);
-        mem.map(0xC0000000, 0x01000000, true, true, false);
-        mem.setLogMemoryMessages(false);
+        DebuggableMemory mem = K5EmuSupport.loadStandardFirmware(image);
 
         byte[] tb = (token + "\0").getBytes("ASCII");
         for (int i = 0; i < tb.length; i++) mem.store8(TOK + i, tb[i]);
@@ -47,15 +40,7 @@ public class K5ParseHarness {
         cpu.setReg(FrCPUState.RP, RET);
         cpu.pc = PARSE;
 
-        Platform platform = new Platform(new MasterClock());
-        platform.setCpuState(cpu);
-        platform.setMemory(mem);
-        FrInterruptController ic = new FrInterruptController(platform);
-        platform.setInterruptController(ic);
-
-        FrEmulator emu = new FrEmulator(platform);
-        emu.setOutputOptions(OutputOption.defaultFormatOptions);
-        emu.setContext(mem, cpu, ic);
+        FrEmulator emu = K5EmuSupport.createEmulator(mem, cpu);
 
         String err = "";
         long steps = 0;

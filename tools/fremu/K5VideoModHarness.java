@@ -1,13 +1,8 @@
-import com.nikonhacker.disassembly.OutputOption;
 import com.nikonhacker.disassembly.fr.FrCPUState;
 import com.nikonhacker.emu.FrEmulator;
-import com.nikonhacker.emu.MasterClock;
-import com.nikonhacker.emu.Platform;
 import com.nikonhacker.emu.memory.DebuggableMemory;
-import com.nikonhacker.emu.peripherials.interruptController.fr.FrInterruptController;
 
 import javax.imageio.ImageIO;
-import java.awt.image.BufferedImage;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -195,80 +190,14 @@ public class K5VideoModHarness {
         mem.store32(UI_CTRL_OBJ + 0x9C, activeScreen);
     }
 
-    static void clearKeys(DebuggableMemory mem) {
-        for (int i = 0; i < 0x48; i++) {
-            // Bytes 0..8 at +0x04 are active-low GPIO ports (0xFF = idle);
-            // bytes 9..10 (+0x0D, +0x0E) are active-high FDL/RDL dial pulse counters (0x00 = idle).
-            int v = (i >= 0x04 && i < 0x0D) ? 0xFF : 0x00;
-            mem.store8(KEYOBJ_ADDR + i, v);
-        }
-    }
-
-    static void setButtonState(DebuggableMemory mem, int byteIdx, int mask, boolean down) {
-        int p = mem.loadUnsigned8(KEYOBJ_ADDR + 0x04 + byteIdx);
-        mem.store8(KEYOBJ_ADDR + 0x04 + byteIdx, down ? (p & ~mask) : (p | mask));
-        int r = mem.loadUnsigned8(KEYOBJ_ADDR + 0x15 + byteIdx);
-        int f = mem.loadUnsigned8(KEYOBJ_ADDR + 0x26 + byteIdx);
-        int rp = mem.loadUnsigned8(KEYOBJ_ADDR + 0x37 + byteIdx);
-        mem.store8(KEYOBJ_ADDR + 0x15 + byteIdx, down ? (r | mask) : (r & ~mask));
-        mem.store8(KEYOBJ_ADDR + 0x26 + byteIdx, down ? (f | mask) : (f & ~mask));
-        mem.store8(KEYOBJ_ADDR + 0x37 + byteIdx, down ? (rp | mask) : (rp & ~mask));
-    }
-
-    static void setDialDelta(DebuggableMemory mem, int byteIdx, int signedDelta) {
-        int raw = signedDelta & 0xFF;
-        int flag = (signedDelta != 0) ? 0x01 : 0x00;
-        mem.store8(KEYOBJ_ADDR + 0x04 + byteIdx, raw);
-        mem.store8(KEYOBJ_ADDR + 0x15 + byteIdx, flag);
-        mem.store8(KEYOBJ_ADDR + 0x26 + byteIdx, flag);
-        mem.store8(KEYOBJ_ADDR + 0x37 + byteIdx, flag);
-    }
-
-    static void setDialState(DebuggableMemory mem, int byteIdx, boolean active) {
-        setDialDelta(mem, byteIdx, active ? 1 : 0);
-    }
-
-    static void pressKey(DebuggableMemory mem, int keyCode, boolean down) {
-        switch (keyCode) {
-            case KEY_SWS: setButtonState(mem, 0, 0x01, down); break;
-            case KEY_SWR: setButtonState(mem, 0, 0x02, down); break;
-            case KEY_OK: setButtonState(mem, 0, 0x40, down); break;
-            case KEY_MENU: setButtonState(mem, 0, 0x80, down); break;
-            case KEY_INFO: setButtonState(mem, 2, 0x01, down); break;
-            case KEY_4WU: setButtonState(mem, 3, 0x01, down); break;
-            case KEY_4WD: setButtonState(mem, 3, 0x02, down); break;
-            case KEY_4WR: setButtonState(mem, 3, 0x04, down); break;
-            case KEY_4WL: setButtonState(mem, 3, 0x08, down); break;
-            case KEY_AEL: setButtonState(mem, 3, 0x10, down); break;
-            case KEY_GREEN: setButtonState(mem, 3, 0x20, down); break;
-            case KEY_ISO: setButtonState(mem, 5, 0x20, down); break;
-            case KEY_ERASE: setButtonState(mem, 6, 0x08, down); break;
-            case KEY_FDL: setDialState(mem, 9, down); break;
-            case KEY_RDL: setDialState(mem, 10, down); break;
-            default: throw new IllegalArgumentException("Unsupported key: 0x" + Integer.toHexString(keyCode));
-        }
-    }
-
-    static void fillFb(DebuggableMemory mem, int val) {
-        for (int i = 0; i < FB_SIZE; i++) mem.store8(FB_ADDR + i, val & 0xFF);
-    }
-
-    static int countNotEqual(DebuggableMemory mem, int val) {
-        int bad = 0;
-        for (int i = 0; i < FB_SIZE; i++) {
-            if (mem.loadUnsigned8(FB_ADDR + i) != (val & 0xFF)) bad++;
-        }
-        return bad;
-    }
-
+    // Bytes 0..8 at +0x04 are active-low GPIO ports (0xFF = idle);
+    // bytes 9..10 (+0x0D, +0x0E) are active-high FDL/RDL dial pulse counters (0x00 = idle).
+    static void clearKeys(DebuggableMemory mem) { K5EmuSupport.clearKeys(mem, KEYOBJ_ADDR, 0x0D); }
+    static void pressKey(DebuggableMemory mem, int keyCode, boolean down) { K5EmuSupport.pressKey(mem, KEYOBJ_ADDR, keyCode, down); }
+    static void fillFb(DebuggableMemory mem, int val) { K5EmuSupport.fillFb(mem, FB_ADDR, FB_SIZE, val); }
+    static int countNotEqual(DebuggableMemory mem, int val) { return K5EmuSupport.countNotEqual(mem, FB_ADDR, FB_SIZE, val); }
     static int countNonZeroPixels(DebuggableMemory mem, int y0, int y1, int x0, int x1) {
-        int nz = 0;
-        for (int y = y0; y < y1; y++) {
-            for (int x = x0; x < x1; x++) {
-                if (mem.loadUnsigned8(FB_ADDR + y * FB_W + x) != 0) nz++;
-            }
-        }
-        return nz;
+        return K5EmuSupport.countNonZeroPixels(mem, FB_ADDR, FB_W, y0, y1, x0, x1);
     }
 
     static boolean handleTraps(FrCPUState cpu, DebuggableMemory mem) {
@@ -394,7 +323,7 @@ public class K5VideoModHarness {
                               int keyCode, int signedDelta) throws Exception {
         clearKeys(mem);
         int byteIdx = (keyCode == KEY_FDL) ? 9 : 10;
-        setDialDelta(mem, byteIdx, signedDelta);
+        K5EmuSupport.setDialDelta(mem, KEYOBJ_ADDR, byteIdx, signedDelta);
         int val = call(emu, cpu, mem, KEY_GET_VALUE, KEYOBJ_ADDR, keyCode, 0, 0);
         call(emu, cpu, mem, KEY_IS_RISING, KEYOBJ_ADDR, keyCode, 0, 0);
         clearKeys(mem);
@@ -403,12 +332,8 @@ public class K5VideoModHarness {
     }
 
     static int tapKeyNative(FrEmulator emu, FrCPUState cpu, DebuggableMemory mem, int keyCode) throws Exception {
-        clearKeys(mem);
-        pressKey(mem, keyCode, true);
-        int riseRet = call(emu, cpu, mem, KEY_IS_RISING, KEYOBJ_ADDR, keyCode, 0, 0);
-        clearKeys(mem);
-        call(emu, cpu, mem, KEY_IS_RISING, KEYOBJ_ADDR, keyCode, 0, 0);
-        return riseRet;
+        return K5EmuSupport.tapKeyNative(mem, KEYOBJ_ADDR, 0x0D, keyCode,
+                kc -> call(emu, cpu, mem, KEY_IS_RISING, KEYOBJ_ADDR, kc, 0, 0));
     }
 
     static int loadLe32(DebuggableMemory mem, int addr) {
@@ -433,24 +358,7 @@ public class K5VideoModHarness {
     }
 
     static void saveFbPng(DebuggableMemory mem, Path outPng) throws Exception {
-        BufferedImage img = new BufferedImage(FB_W, FB_H, BufferedImage.TYPE_INT_ARGB);
-        for (int y = 0; y < FB_H; y++) {
-            for (int x = 0; x < FB_W; x++) {
-                int v = mem.loadUnsigned8(FB_ADDR + y * FB_W + x);
-                int argb;
-                switch (v) {
-                    case 0x00: argb = 0xFF0F172A; break;
-                    case 0x02: argb = 0xFF000000; break;
-                    case 0x7F: argb = 0xFF1E293B; break;
-                    case 0x2E: argb = 0xFF0B1120; break;
-                    case 0xFF: argb = 0xFFF8FAFC; break;
-                    case 0x14: argb = 0xFFFACC15; break;
-                    default:   argb = 0xFF475569; break;
-                }
-                img.setRGB(x, y, argb);
-            }
-        }
-        ImageIO.write(img, "png", outPng.toFile());
+        ImageIO.write(K5EmuSupport.renderOsdFb(mem, FB_ADDR, FB_W, FB_H, 0, true), "png", outPng.toFile());
     }
 
     public static void main(String[] args) throws Exception {
@@ -462,12 +370,12 @@ public class K5VideoModHarness {
         Path outDir = args.length >= 2 ? Path.of(args[1]) : null;
         if (outDir != null) Files.createDirectories(outDir);
 
-        DebuggableMemory mem = new DebuggableMemory(false);
-        mem.loadFile(image, 0x10000000, false);
-        mem.map(0x6A000000, 0x00018000, true, true, false);
-        mem.map(0xC0000000, 0x01000000, true, true, false);
-        mem.map(LCD_MMIO_BASE, 0x00001000, true, true, false);
-        mem.setLogMemoryMessages(false);
+        DebuggableMemory mem = K5EmuSupport.loadFirmware(
+                image,
+                K5EmuSupport.FW_BASE,
+                K5EmuSupport.rw(0x6A000000, 0x00018000),
+                K5EmuSupport.rw(0xC0000000, 0x01000000),
+                K5EmuSupport.rw(LCD_MMIO_BASE, 0x00001000));
 
         // ---------------------------------------------------------------------
         // Static In-Place & Cave Assertions on Pre-Patched FR80 Image
@@ -575,15 +483,7 @@ public class K5VideoModHarness {
         clearKeys(mem);
 
         FrCPUState cpu = new FrCPUState();
-        MasterClock clock = new MasterClock();
-        Platform platform = new Platform(clock);
-        platform.setCpuState(cpu);
-        platform.setMemory(mem);
-        FrInterruptController ic = new FrInterruptController(platform);
-        platform.setInterruptController(ic);
-        FrEmulator emu = new FrEmulator(platform);
-        emu.setOutputOptions(OutputOption.defaultFormatOptions);
-        emu.setContext(mem, cpu, ic);
+        FrEmulator emu = K5EmuSupport.createEmulator(mem, cpu);
 
         // =====================================================================
         // V0: Cold-Boot Isolation, Still Mode Pass-Through, Playback Safety & FilmSim Coexistence

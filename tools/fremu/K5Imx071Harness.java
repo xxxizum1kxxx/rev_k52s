@@ -1,10 +1,6 @@
-import com.nikonhacker.disassembly.OutputOption;
 import com.nikonhacker.disassembly.fr.FrCPUState;
 import com.nikonhacker.emu.FrEmulator;
-import com.nikonhacker.emu.MasterClock;
-import com.nikonhacker.emu.Platform;
 import com.nikonhacker.emu.memory.DebuggableMemory;
-import com.nikonhacker.emu.peripherials.interruptController.fr.FrInterruptController;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -59,28 +55,6 @@ public class K5Imx071Harness {
     static final int RET_SENTINEL = 0x10ABFFF0;
     static final int TRAP_VTABLE_SV8 = 0x10ABFFC0;
     static final int TRAP_HL_PARAM = 0x10ABFFC4;
-
-    static FrEmulator newEmu(DebuggableMemory mem, FrCPUState cpu) {
-        MasterClock clock = new MasterClock();
-        Platform platform = new Platform(clock);
-        platform.setCpuState(cpu);
-        platform.setMemory(mem);
-        FrInterruptController ic = new FrInterruptController(platform);
-        platform.setInterruptController(ic);
-        FrEmulator emu = new FrEmulator(platform);
-        emu.setOutputOptions(OutputOption.defaultFormatOptions);
-        emu.setContext(mem, cpu, ic);
-        return emu;
-    }
-
-    static DebuggableMemory loadFw(File image) throws Exception {
-        DebuggableMemory mem = new DebuggableMemory(false);
-        mem.loadFile(image, 0x10000000, false);
-        mem.map(0xC0000000, 0x01000000, true, true, false);
-        mem.map(0x40040000, 0x00001000, true, true, false);
-        mem.setLogMemoryMessages(false);
-        return mem;
-    }
 
     static long callFunc(FrEmulator emu, FrCPUState cpu, int entry, int[] args, List<String> spiLog, DebuggableMemory mem)
             throws Exception {
@@ -673,9 +647,10 @@ public class K5Imx071Harness {
             if ("--verify-cave-bugfixes".equals(args[i]) || "--verify-s5".equals(args[i])) verifyS5 = true;
             if ("--verify-true-raw".equals(args[i])) verifyTrueRaw = true;
         }
-        DebuggableMemory mem = loadFw(image);
+        DebuggableMemory mem = K5EmuSupport.loadStandardFirmware(
+                image, K5EmuSupport.rw(0x40040000, 0x00001000));
         FrCPUState cpu = new FrCPUState();
-        FrEmulator emu = newEmu(mem, cpu);
+        FrEmulator emu = K5EmuSupport.createEmulator(mem, cpu);
         List<String> spiLog = new ArrayList<>();
         if (verifyPatched) {
             runVerifyPatched(emu, cpu, mem, spiLog, verifyTrueRaw);
