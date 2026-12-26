@@ -8,10 +8,8 @@ P-code emulator for each token and report which cmd[] slot it sets.
 Requires the GhidraMCP headless server with GHIDRA_MCP_ALLOW_SCRIPTS=1.
 """
 import json
-import pathlib
 import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import gh
 
 PARSE = 0x1060F950

@@ -17,7 +17,6 @@ import math
 import pathlib
 import statistics
 import subprocess
-import sys
 import tempfile
 from collections import Counter
 from fractions import Fraction

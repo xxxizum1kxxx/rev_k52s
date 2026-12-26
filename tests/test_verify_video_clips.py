@@ -1,12 +1,6 @@
 """Unit tests for tools/verify_video_clips.py (offline, no SD card required)."""
 from __future__ import annotations
 
-import pathlib
-import sys
-
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tools"))
-
 import verify_video_clips as vvc
 
 

@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import pathlib
-import sys
+
+import gen_stubs
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tools"))
-
-import gen_stubs  # noqa: E402
 
 
 def test_load_and_verify_real_names_tsv():

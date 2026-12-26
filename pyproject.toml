@@ -22,5 +22,4 @@ extend-exclude = [
 select = ["E", "F", "W", "I", "UP", "SIM", "EXE", "FURB", "RUF"]
 
 [tool.ruff.lint.per-file-ignores]
-"mods/**/*.py" = ["E402"]
-"tools/*.py" = ["E402"]
+"mods/build_fw.py" = ["E402"]

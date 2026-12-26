@@ -10,12 +10,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-TOOLS_DIR = ROOT / "tools"
-if str(TOOLS_DIR) not in sys.path:
-    sys.path.insert(0, str(TOOLS_DIR))
-
 import pentax_fw as pfw
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 STOCK_ENC = ROOT / "fw" / "fwdc218b.bin"
 STOCK_DEC = ROOT / "fw" / "fwdc218b_dec.bin"

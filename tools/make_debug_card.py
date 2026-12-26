@@ -288,7 +288,6 @@ def _emulate_fremu(tokens: list[str]) -> list[dict]:
 
 
 def _emulate_ghidra(tokens: list[str]) -> list[dict]:
-    sys.path.insert(0, str(ROOT / "tools"))
     import emulate_parse
 
     try:
