@@ -24,6 +24,11 @@ from collections.abc import Iterator
 from fractions import Fraction
 from typing import Any
 
+if __package__:
+    from .verified_io import write_verified
+else:
+    from verified_io import write_verified
+
 
 def parse_frame_rate(rate_str: str) -> float:
     """Parse ffprobe rational frame rate string (e.g. '500000/20833', '25/1')."""
@@ -494,7 +499,11 @@ def calibrate_geometry(
 
     sw, sh = int(sv["width"]), int(sv["height"])
     vw, vh = int(vv["width"]), int(vv["height"])
+    if min(sw, sh, vw, vh) <= 0:
+        raise ValueError("Invalid image/video dimensions in calibration inputs")
     dur = float(v_info.get("format", {}).get("duration", 0.0) or 0.0)
+    if not math.isfinite(dur) or dur < 0:
+        raise ValueError("Invalid video duration in calibration input")
     mid_t = max(0.0, dur / 2.0)
 
     target_dir = out_dir or pathlib.Path(tempfile.mkdtemp(prefix="k5iis_calib_"))
@@ -504,13 +513,14 @@ def calibrate_geometry(
         raise ValueError("Calibration output would overwrite an input or symbolic link")
     if mid_png.exists() and any(mid_png.samefile(p) for p in (still_path, video_path)):
         raise ValueError("Calibration output would overwrite an input")
-    subprocess.run(
+    # Seeking past the last decodable frame can return success with no output.
+    # Read this invocation's bytes before touching any earlier calibration.
+    frame = subprocess.run(
         [
             "ffmpeg",
             "-v",
             "error",
             "-threads", "1", "-filter_threads", "1",
-            "-y",
             "-ss",
             f"{mid_t:.3f}",
             "-i",
@@ -518,18 +528,24 @@ def calibrate_geometry(
             "-map", "0:v:0",
             "-frames:v",
             "1",
-            str(mid_png),
+            "-threads:v", "1",
+            "-c:v", "png",
+            "-f", "image2pipe", "-",
         ],
         check=True,
-    )
+        stdout=subprocess.PIPE,
+    ).stdout
+    if not frame.startswith(b"\x89PNG\r\n\x1a\n") or not frame.endswith(b"IEND\xae\x42\x60\x82"):
+        raise ValueError(f"Could not extract a complete calibration frame from {video_path}")
+    write_verified(mid_png, frame)
 
     result: dict[str, Any] = {
         "still": str(still_path),
         "still_size": [sw, sh],
-        "still_aspect": round(sw / sh, 4) if sh > 0 else 0.0,
+        "still_aspect": round(sw / sh, 4),
         "video": str(video_path),
         "video_size": [vw, vh],
-        "video_aspect": round(vw / vh, 4) if vh > 0 else 0.0,
+        "video_aspect": round(vw / vh, 4),
         "mid_frame_png": str(mid_png),
     }
 

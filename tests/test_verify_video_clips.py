@@ -151,3 +151,23 @@ def test_calibration_never_overwrites_source(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="overwrite"):
         vvc.calibrate_geometry(still, tmp_path / "test.avi", out_dir=tmp_path)
     assert still.read_bytes() == b"original"
+
+
+def test_empty_ffmpeg_result_cannot_reuse_an_old_calibration(tmp_path, monkeypatch):
+    import subprocess
+
+    import pytest
+
+    still = tmp_path / "reference.jpg"
+    video = tmp_path / "test.avi"
+    previous = tmp_path / "test_mid.png"
+    for path in (still, video, previous):
+        path.write_bytes(b"prior")
+    streams = [{"codec_type": "video", "width": 16, "height": 16}]
+    monkeypatch.setattr(vvc, "probe_media_info", lambda path: {"streams": streams})
+    for data in (b"", b"\x89PNG\r\n\x1a\ntruncated"):
+        result = subprocess.CompletedProcess([], 0, stdout=data)
+        monkeypatch.setattr(vvc.subprocess, "run", lambda *args, result=result, **kw: result)
+        with pytest.raises(ValueError, match="complete calibration frame"):
+            vvc.calibrate_geometry(still, video, out_dir=tmp_path)
+        assert previous.read_bytes() == b"prior"

@@ -119,3 +119,12 @@ def test_invalid_asset_ranges_do_not_wrap():
         dua.parse_string_table(b"1234", 0, 4, num_langs=2, base=0)
     with pytest.raises(ValueError):
         dua.inspect_sprite_table(b"", 0, -1, 0, base=0)
+
+
+def test_truncated_sprite_is_never_exported(tmp_path):
+    fw = struct.pack(">IIIIHH", 0, 4, 4, 0, 2, 2) + b"abc"
+    report = dua.inspect_sprite_table(fw, 0, 1, 20, base=0)
+    assert report["nonzero"] == 1 and report["stage1_exact_len"] == 0
+    with pytest.raises(ValueError, match="Truncated sprite"):
+        dua.inspect_sprite_table(fw, 0, 1, 20, base=0, export_dir=tmp_path)
+    assert not list(tmp_path.iterdir())

@@ -33,6 +33,18 @@ def _make_synthetic_fw() -> bytes:
     return bytes(buf)
 
 
+def test_invalid_inputs_do_not_wrap_or_replace_preview(tmp_path):
+    with pytest.raises(ValueError, match="bounds"):
+        ici.read_matrix_q13(bytes(40), -24)
+    with pytest.raises(ValueError, match="Truncated"):
+        ici.build_summary(b"")
+    preview = tmp_path / "preview.png"
+    preview.write_bytes(b"previous")
+    with pytest.raises(ValueError, match="RGB"):
+        ici.write_png(preview, 10, 10, bytes(299))
+    assert preview.read_bytes() == b"previous"
+
+
 def test_all_film_profiles_preserve_white_point() -> None:
     assert len(ici.FILM_PROFILES) == 11
     for prof in ici.FILM_PROFILES:

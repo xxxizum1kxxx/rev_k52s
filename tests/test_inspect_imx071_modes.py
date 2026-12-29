@@ -97,3 +97,14 @@ def test_static_reports_do_not_read_unused_firmware(tmp_path, capsys):
     for command in ("bayer-nr", "bugs-summary", "summary"):
         assert iim.main([command, "--image", missing, "--subcpu", missing, "--json"]) == 0
         assert json.loads(capsys.readouterr().out)
+
+
+def test_truncated_tables_and_invalid_sr_constants():
+    for parse in (
+        iim.parse_spi_defaults, iim.parse_timing_table, iim.parse_lv_modes, iim.parse_gain_stages,
+        iim.parse_clamp_table, iim.parse_subcpu_sr, iim.parse_prime2_huffman,
+    ):
+        with pytest.raises(ValueError, match="Truncated"):
+            parse(b"")
+    with pytest.raises(ValueError, match="Invalid"):
+        iim.parse_subcpu_sr(bytes(0x40000))

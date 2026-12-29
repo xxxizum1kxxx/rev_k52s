@@ -679,6 +679,8 @@ def parse_spi_defaults(fw_bytes: bytes) -> dict[str, Any]:
     reg_vals: dict[str, int] = {}
     off = CIS_CTOR_START_VA - BASE
     end = CIS_CTOR_END_VA - BASE
+    if end > len(fw_bytes):
+        raise ValueError("Truncated IMX071 constructor")
     i = off
     # Track simple FR80 immediate loads in R0..R7, R13
     while i < end:
@@ -689,6 +691,8 @@ def parse_spi_defaults(fw_bytes: bytes) -> dict[str, Any]:
             reg_vals[f"R{rn}"] = imm
             i += 2
         elif (w & 0xFF00) == 0x9B00:  # LDI:20 #imm20, Rn
+            if i + 4 > end:
+                raise ValueError("Truncated LDI:20 in IMX071 constructor")
             imm20 = ((w & 0x00F0) << 12) | struct.unpack_from(">H", fw_bytes, i + 2)[0]
             rn = w & 0xF
             reg_vals[f"R{rn}"] = imm20
@@ -734,6 +738,8 @@ def parse_timing_table(fw_bytes: bytes) -> dict[str, Any]:
     hd_off = HD_TABLE_VA - BASE
     vd_off = VD_TABLE_VA - BASE
     vl_off = VLINES_TABLE_VA - BASE
+    if max(hd_off + TIMING_ROWS * 8, vd_off + TIMING_ROWS * 8, vl_off + TIMING_ROWS * 2) > len(fw_bytes):
+        raise ValueError("Truncated IMX071 timing tables")
     for idx in range(TIMING_ROWS):
         _, hd_div_raw, hd, hd_w3 = struct.unpack_from(">4H", fw_bytes, hd_off + idx * 8)
         _, vd_div_raw, vd, vd_w3 = struct.unpack_from(">4H", fw_bytes, vd_off + idx * 8)
@@ -772,6 +778,8 @@ def parse_timing_table(fw_bytes: bytes) -> dict[str, Any]:
 
 def parse_lv_modes(fw_bytes: bytes) -> dict[str, Any]:
     jtbl_off = LV_MODE_JTBL_VA - BASE
+    if jtbl_off + 18 * 4 > len(fw_bytes):
+        raise ValueError("Truncated Live View jump table")
     target_to_slot = {
         0x10552392: 0,
         0x1055239A: 1,
@@ -830,6 +838,8 @@ def parse_lv_modes(fw_bytes: bytes) -> dict[str, Any]:
 
 def parse_gain_stages(fw_bytes: bytes) -> dict[str, Any]:
     off = SVD_GAIN_TABLE_VA - BASE
+    if off + SVD_GAIN_COUNT * 4 > len(fw_bytes):
+        raise ValueError("Truncated gain table")
     entries = []
     for sv8 in range(SVD_GAIN_COUNT):
         raw = struct.unpack_from(">I", fw_bytes, off + sv8 * 4)[0]
@@ -860,6 +870,8 @@ def parse_gain_stages(fw_bytes: bytes) -> dict[str, Any]:
 
 def parse_clamp_table(fw_bytes: bytes) -> dict[str, Any]:
     off = CLAMP_TABLE_VA - BASE
+    if off + CLAMP_TABLE_LEN > len(fw_bytes):
+        raise ValueError("Truncated clamp table")
     raw = list(struct.unpack_from(f">{CLAMP_TABLE_LEN // 2}H", fw_bytes, off))
     return {
         "table_va": f"0x{CLAMP_TABLE_VA:08X}",
@@ -872,9 +884,13 @@ def parse_clamp_table(fw_bytes: bytes) -> dict[str, Any]:
 
 
 def parse_subcpu_sr(sub_bytes: bytes) -> dict[str, Any]:
+    if max(SUB_ASTRO_X_UM_OFF, SUB_ASTRO_Y_UM_OFF, SUB_ASTRO_RATE_OFF) + 4 > len(sub_bytes):
+        raise ValueError("Truncated Sub-CPU SR constants")
     x_um = struct.unpack_from("<f", sub_bytes, SUB_ASTRO_X_UM_OFF)[0]
     y_um = struct.unpack_from("<f", sub_bytes, SUB_ASTRO_Y_UM_OFF)[0]
     rate_rad_s = struct.unpack_from("<f", sub_bytes, SUB_ASTRO_RATE_OFF)[0]
+    if not all(math.isfinite(x) and x > 0 for x in (x_um, y_um, rate_rad_s)):
+        raise ValueError("Invalid Sub-CPU SR scaling or angular rate")
     solar_rad_s = 2.0 * math.pi / 86400.0
     sidereal_rad_s = 2.0 * math.pi / 86164.0905
     drift_pct = (rate_rad_s - sidereal_rad_s) / sidereal_rad_s * 100.0
@@ -901,6 +917,8 @@ def parse_prime2_huffman(fw_bytes: bytes) -> dict[str, Any]:
     # Verify default 15-symbol canonical table constants in 0x10524820..0x105248AA
     # (0x0000 is emitted as LDI:8 #0, R0 = C0 00; non-zero 12-bit codes use LDI:20 = 9B 00 xx xx)
     region = fw_bytes[0x524820:0x5248B0]
+    if len(region) != 0x90:
+        raise ValueError("Truncated PRIME II Huffman table")
     found_codes = [
         c
         for c in PRIME2_HUFF_CODES_EXPECTED

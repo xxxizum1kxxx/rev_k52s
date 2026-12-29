@@ -14,6 +14,11 @@ import struct
 import zlib
 from typing import Any
 
+if __package__:
+    from .verified_io import write_verified
+else:
+    from verified_io import write_verified
+
 BASE = 0x10000000
 BT601_OFF = 0x7AE87E
 MATRIX_TABLE_OFF = 0x7AE890
@@ -219,7 +224,7 @@ FONT_5X7: dict[str, tuple[str, ...]] = {
 
 
 def read_matrix_q13(fw: bytes, off: int) -> tuple[int, ...]:
-    if off + 18 > len(fw):
+    if off < 0 or off + 18 > len(fw):
         raise ValueError(f"Matrix offset 0x{off:X} out of bounds for len={len(fw)}")
     return struct.unpack(">9h", fw[off : off + 18])
 
@@ -334,6 +339,9 @@ def apply_profile_srgb(
 
 
 def write_png(path: pathlib.Path, width: int, height: int, rgb_bytes: bytes) -> None:
+    if min(width, height) <= 0 or len(rgb_bytes) != width * height * 3:
+        raise ValueError("Invalid RGB image dimensions or byte count")
+
     def chunk(tag: bytes, payload: bytes) -> bytes:
         crc = zlib.crc32(tag + payload) & 0xFFFFFFFF
         return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", crc)
@@ -351,7 +359,7 @@ def write_png(path: pathlib.Path, width: int, height: int, rgb_bytes: bytes) -> 
         + chunk(b"IEND", b"")
     )
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(png)
+    write_verified(path, png)
 
 
 def _draw_rect(
@@ -386,6 +394,8 @@ def _draw_text(
 
 
 def build_summary(fw: bytes) -> dict[str, Any]:
+    if len(fw) < BT601_OFF + 6:
+        raise ValueError("Truncated BT.601 weights")
     bt601 = struct.unpack(">3h", fw[BT601_OFF : BT601_OFF + 6])
     m0 = read_matrix_q13(fw, MATRIX_TABLE_OFF)
     stock = []
@@ -549,7 +559,7 @@ def render_preview_png(fw: bytes, out_path: pathlib.Path) -> dict[str, Any]:
     pad = 12
     w = cols * tile_w + (cols + 1) * pad
     h = rows * tile_h + (rows + 1) * pad
-    buf = bytearray([0x11, 0x16, 0x20] * (w * h))
+    buf = bytearray(b"\x11\x16\x20") * (w * h)
 
     tiles: list[tuple[str, str, tuple[int, ...], list[int]]] = [
         ("00 NATIVE", "STOCK NATURAL", (Q13, 0, 0, 0, Q13, 0, 0, 0, Q13), make_tone_lut("identity")),
