@@ -8,14 +8,12 @@ from __future__ import annotations
 
 import pathlib
 import struct
-import subprocess
 from typing import Any
 
 import dump_ui_assets as dua
-import fr80_asm as fasm
 import inspect_custom_image as ici
 
-from mods.common import BASE, BUILD_SH, ROOT, STUBS_H, PatchArtifact, jump_stub
+from mods.common import BASE, PatchArtifact, assemble_fr80_cave, jump_stub, run_fremu_verify
 
 FILMSIM_ASM = pathlib.Path(__file__).resolve().parent / "filmsim.s"
 
@@ -79,21 +77,13 @@ def list_film_profiles() -> list[dict[str, Any]]:
 
 def apply_filmsim_module(dec: bytearray, stock_dec: bytes) -> PatchArtifact:
     """Install the 12-slot 20-language Virtual Film Magazine into dec."""
-    syms = fasm.load_symbols_from_stubs(STUBS_H)
-    bundle = fasm.assemble(FILMSIM_ASM.read_text(encoding="utf-8"), syms)
-    org = int(bundle["org"], 16)
-    blob = bytes.fromhex(bundle["bytes_hex"])
-    cave_off = org - BASE
-    if cave_off != CAVE_START or cave_off + len(blob) > CAVE_END:
+    org, blob, cave_off, cave_end, labels = assemble_fr80_cave(
+        FILMSIM_ASM, stock_dec, CAVE_START, CAVE_END,
+        label="FilmSim", non_empty_msg="FilmSim ROM cave slice is not all 0xFF in stock firmware",
+    )
+    if cave_end > I18N_CAVE_OFF:
         raise SystemExit(
-            f"FilmSim blob [{cave_off:#x}, {cave_off + len(blob):#x}) outside cave "
-            f"[{CAVE_START:#x}, {CAVE_END:#x})"
-        )
-    if not all(b == 0xFF for b in stock_dec[cave_off : cave_off + len(blob)]):
-        raise SystemExit("FilmSim ROM cave slice is not all 0xFF in stock firmware")
-    if cave_off + len(blob) > I18N_CAVE_OFF:
-        raise SystemExit(
-            f"FilmSim blob end {cave_off + len(blob):#x} overlaps i18n cave {I18N_CAVE_OFF:#x}"
+            f"FilmSim blob end {cave_end:#x} overlaps i18n cave {I18N_CAVE_OFF:#x}"
         )
 
     orig_en_ptr = struct.unpack_from(">I", stock_dec, STR_ROW_619_OFF + 0 * 4)[0]
@@ -137,7 +127,6 @@ def apply_filmsim_module(dec: bytearray, stock_dec: bytes) -> PatchArtifact:
                 f"{stock_dec[off : off + 8].hex()}"
             )
 
-    labels = bundle["labels"]
     ci_enter_hook = int(labels["filmsim_ci_enter_hook"], 16)
     ci_exit_hook = int(labels["filmsim_ci_exit_hook"], 16)
     key_hook = int(labels["filmsim_key_hook"], 16)
@@ -148,7 +137,7 @@ def apply_filmsim_module(dec: bytearray, stock_dec: bytes) -> PatchArtifact:
     osd_hook = int(labels["filmsim_osd_commit_hook"], 16)
     nvram_hook = int(labels["filmsim_nvram_save_hook"], 16)
 
-    dec[cave_off : cave_off + len(blob)] = blob
+    dec[cave_off:cave_end] = blob
 
     # Write 20-language "Film"/"FILM" strings into I18N_CAVE_OFF and redirect ID=619 pointers
     i18n_cur = I18N_CAVE_OFF
@@ -185,7 +174,7 @@ def apply_filmsim_module(dec: bytearray, stock_dec: bytes) -> PatchArtifact:
         (HOOK_CI_ENTER_PTR_OFF, HOOK_CI_ENTER_PTR_OFF + 4),
         (HOOK_CI_EXIT_PTR_OFF, HOOK_CI_EXIT_PTR_OFF + 4),
         (HOOK_NVRAM_PTR_OFF, HOOK_NVRAM_PTR_OFF + 4),
-        (cave_off, cave_off + len(blob)),
+        (cave_off, cave_end),
         (I18N_CAVE_OFF, i18n_cur),
     ]
     notes = [
@@ -218,10 +207,6 @@ def apply_filmsim_module(dec: bytearray, stock_dec: bytes) -> PatchArtifact:
 
 def verify_filmsim_emulator(patched_fr80: pathlib.Path) -> None:
     """Execute full T0-T6 FilmSim 9-hook verification in FrEmulator on pre-patched binary."""
-    r = subprocess.run(
-        ["bash", str(BUILD_SH), "--verify-filmsim", str(patched_fr80)],
-        cwd=str(ROOT),
-        check=False,
+    run_fremu_verify(
+        "--verify-filmsim", patched_fr80, "FrEmulator FilmSim 9-hook T0-T6 verification gate FAILED"
     )
-    if r.returncode != 0:
-        raise SystemExit("FrEmulator FilmSim 9-hook T0-T6 verification gate FAILED")

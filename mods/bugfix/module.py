@@ -9,19 +9,16 @@ import pathlib
 import struct
 import subprocess
 
-import fr80_asm as fasm
-
 from mods.common import (
-    BASE,
-    BUILD_SH,
     EMULATE_SUBCPU,
     ROOT,
-    STUBS_H,
     SUB_BASE_OFF,
     PatchArtifact,
     apply_checked_patch,
+    assemble_fr80_cave,
     jump_stub,
     resolve_python,
+    run_fremu_verify,
 )
 
 BUGFIX_CAVE_ASM = pathlib.Path(__file__).resolve().parent / "fr80_cave.s"
@@ -329,21 +326,9 @@ def apply_fr80_cave_bugfixes(
     dec: bytearray, stock_dec: bytes
 ) -> tuple[list[tuple[int, int]], list[str]]:
     """Apply the 5 cave-assisted FR80 stock fixes (W3C-B1, W3B-B2, W3B-B1, W3A-B5, W3A-B6)."""
-    syms = fasm.load_symbols_from_stubs(STUBS_H)
-    bundle = fasm.assemble(BUGFIX_CAVE_ASM.read_text(encoding="utf-8"), syms)
-    org = int(bundle["org"], 16)
-    blob = bytes.fromhex(bundle["bytes_hex"])
-    cave_off = org - BASE
-    cave_end = cave_off + len(blob)
-    if cave_off != FINAL_CAVE_START or cave_end > FINAL_CAVE_END:
-        raise SystemExit(
-            f"FR80 bugfix blob [{cave_off:#x}, {cave_end:#x}) outside cave "
-            f"[{FINAL_CAVE_START:#x}, {FINAL_CAVE_END:#x})"
-        )
-    if not all(b == 0xFF for b in stock_dec[cave_off:cave_end]):
-        raise SystemExit(
-            f"FR80 bugfix cave [{cave_off:#x}, {cave_end:#x}) is not all 0xFF in stock image"
-        )
+    org, blob, cave_off, cave_end, labels = assemble_fr80_cave(
+        BUGFIX_CAVE_ASM, stock_dec, FINAL_CAVE_START, FINAL_CAVE_END, label="FR80 bugfix"
+    )
     dec[cave_off:cave_end] = blob
     wl: list[tuple[int, int]] = [(cave_off, cave_end)]
     notes: list[str] = [f"FR80 bugfix cave @ 0x{org:08X} ({len(blob)} B)"]
@@ -352,7 +337,6 @@ def apply_fr80_cave_bugfixes(
         wl.append(apply_checked_patch(dec, off, exp, rep, desc))
         notes.append(desc)
 
-    labels = bundle["labels"]
     for off, exp, label, desc in FR80_CAVE_HOOKS:
         if label not in labels:
             raise SystemExit(f"Missing label {label!r} in {BUGFIX_CAVE_ASM}")
@@ -402,12 +386,10 @@ def verify_bugfix_emulators(
     true_raw: bool = False,
 ) -> None:
     """Execute live FrEmulator (15 FR80 fixes) and Unicorn Cortex-M3 (5 FM3 fixes) gates."""
-    fremu_cmd = ["bash", str(BUILD_SH), "--verify-bugfix", str(patched_fr80)]
-    if true_raw:
-        fremu_cmd.append("--verify-true-raw")
-    r_fr = subprocess.run(fremu_cmd, cwd=str(ROOT), check=False)
-    if r_fr.returncode != 0:
-        raise SystemExit("FrEmulator FR80 bugfix verification gate FAILED")
+    run_fremu_verify(
+        "--verify-bugfix", patched_fr80, "FrEmulator FR80 bugfix verification gate FAILED",
+        extra_args=("--verify-true-raw",) if true_raw else (),
+    )
 
     r_sub = subprocess.run(
         [resolve_python(), str(EMULATE_SUBCPU), "--verify-astro-patched", str(patched_sub)],
