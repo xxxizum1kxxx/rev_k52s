@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
 /**
  * Shared stateless utility helpers for all FR80 FrEmulator verification harnesses in tools/fremu/.
  */
-public final class K5EmuSupport {
+final class K5EmuSupport {
     static final int FW_BASE = 0x10000000;
     static final int SDRAM_BASE = 0xC0000000;
     static final int SDRAM_SIZE = 0x01000000;
