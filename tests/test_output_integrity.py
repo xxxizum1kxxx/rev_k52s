@@ -10,6 +10,20 @@ import verified_io
 from mods import build_fw, common
 
 
+def test_camera_dumps_are_ignored_on_case_sensitive_checkouts():
+    names = [
+        "card/kb541cpu.bin", "KB541DSP.BIN", "Kb541.ADJ", "kb541.adj", "Kb541Cam.Log",
+        "Lens001.lns", "kb541.csv", "KB541.Usr", "chkdat.541", "._FWDC218B.BIN", "FWDC218B.bin",
+        "K5_2S107.ZIP", "k5-v116-fwdc209b.bin", "subcpu_arm.bin", "bodycpu_fr.bin",
+    ]
+    result = subprocess.run(
+        ["git", "-c", "core.ignorecase=false", "check-ignore", "--no-index", "--stdin"],
+        cwd=common.ROOT, input="\n".join([*names, "sdcard/autorun-hello/AUTORUN.541"]) + "\n",
+        text=True, capture_output=True, check=True,
+    )
+    assert result.stdout.splitlines() == names
+
+
 def test_both_stock_files_are_pinned(tmp_path, monkeypatch):
     enc = tmp_path / "fwdc218b.bin"
     dec = tmp_path / "fwdc218b_dec.bin"
