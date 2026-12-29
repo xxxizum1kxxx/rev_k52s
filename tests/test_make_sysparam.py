@@ -100,3 +100,10 @@ def test_all_safe_presets_build_cleanly():
         raw = msp.build_sysparam(items, allow_dangerous=False)
         _entries, errors, _warnings = msp.parse_sysparam(raw)
         assert errors == [], f"preset {name} failed validation: {errors}"
+
+
+def test_unterminated_entry_before_next_key_is_not_silently_dropped():
+    _, errors, _ = msp.parse_sysparam(b"[LV_MODE]1,2[STOREGEN]@#")
+    assert any("missing '@'" in err for err in errors)
+    with pytest.raises(SystemExit, match="signed 32-bit"):
+        msp.build_sysparam([("LV_MODE", [1, 2**31])])

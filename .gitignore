@@ -20,5 +20,7 @@ KB[0-9]*.CSV
 *.USR
 *.LNS
 *CAM.LOG
+CHKDAT.[0-9][0-9][0-9]
+._*
 *FWDC218B*.BIN
 *fwdc218b*.bin

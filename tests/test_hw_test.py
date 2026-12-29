@@ -96,3 +96,67 @@ def test_inspect_archives_readonly_and_refuses_overwrite(tmp_path):
     (sd / "KB541.ADJ").write_bytes(b"NEWADJ")
     with pytest.raises(SystemExit, match="refusing to overwrite"):
         hw_test.inspect_sd(sd, bdir)
+
+
+def test_failed_emulation_leaves_card_untouched(tmp_path, monkeypatch):
+    root = tmp_path / "sd"
+    root.mkdir()
+    script = root / "00077681.541"
+    script.write_bytes(b"prior")
+    chkdat = root / "CHKDAT.541"
+    chkdat.write_bytes(b"prior log")
+    monkeypatch.setattr(hw_test.mdc, "DEC_FW", script)
+    monkeypatch.setattr(hw_test.mdc, "FREMU_DIR", tmp_path)
+    monkeypatch.setattr(hw_test.mdc, "run_emulation", lambda *args: ("fremu", []))
+    monkeypatch.setattr(hw_test.mar, "emulate_autorun", lambda path: (1, "FAIL"))
+    monkeypatch.setattr(hw_test.msp, "emulate_sysparam", lambda path: (1, "FAIL"))
+    for step in ("1", "7", "11b"):
+        with pytest.raises(SystemExit, match="FrEmulator"):
+            hw_test.stage_step(root, step, clean_chkdat=True)
+        assert {f.name: f.read_bytes() for f in root.iterdir()} == {
+            script.name: b"prior", chkdat.name: b"prior log"
+        }
+
+
+def test_lens_backup_ignores_sidecars_and_never_follows_links(tmp_path):
+    root = tmp_path / "sd"
+    root.mkdir()
+    lens = root / "Lens001.lns"
+    lens.write_bytes(b"lens")
+    (root / "._Lens001.lns").write_bytes(b"metadata")
+    (root / "KB541.ADJ").symlink_to(lens)
+    backup = tmp_path / "backup"
+    backup.mkdir()
+    destination = backup / lens.name
+    destination.symlink_to(tmp_path / "outside")
+    with pytest.raises(SystemExit, match="independent"):
+        hw_test.inspect_sd(root, backup)
+    assert not (tmp_path / "outside").exists()
+    destination.unlink()
+    result = hw_test.inspect_sd(root, backup)
+    assert result["dumps"] == [(lens.name, 4)]
+    assert destination.read_bytes() == b"lens"
+    with pytest.raises(SystemExit, match="independent"):
+        hw_test.inspect_sd(root, root)
+
+
+def test_incomplete_copy_never_appears_archived(tmp_path, monkeypatch):
+    root = tmp_path / "sd"
+    root.mkdir()
+    backup = tmp_path / "backup"
+    (root / "KB541CPU.BIN").write_bytes(b"cpu")
+    monkeypatch.setattr(hw_test.shutil, "copyfileobj", lambda src, dst, length: dst.write(b"bad"))
+    with pytest.raises(SystemExit, match="read-back"):
+        hw_test.inspect_sd(root, backup)
+    assert list(backup.iterdir()) == []
+
+
+def test_all_staged_presets_are_byte_identical_to_repository(tmp_path):
+    for key, step in hw_test.STEPS.items():
+        if step.label in ("normal-boot", "clean", "sysparam-laptime-burst"):
+            continue
+        hw_test.stage_step(tmp_path, key, emulate=False)
+        preset = hw_test.mdc.ROOT / "sdcard" / step.label
+        assert {p.name: p.read_bytes() for p in tmp_path.iterdir()} == {
+            p.name: p.read_bytes() for p in preset.iterdir() if p.name in hw_test.MANAGED_FILES
+        }

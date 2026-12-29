@@ -121,3 +121,8 @@ def test_fremu_osd_bodycpu_and_boot_probe(tmp_path):
     assert (menu_dir / "ml_menu_page0.png").exists()
     assert (menu_dir / "ml_menu_page1.png").exists()
     assert "PASS: symbolic FR80 ML OSD menu responded" in r4.stdout
+
+
+def test_reject_nul_and_missing_final_crlf():
+    for raw in (b"END", b"END\x00\r\n"):
+        assert mar.parse_autorun(raw)[1]

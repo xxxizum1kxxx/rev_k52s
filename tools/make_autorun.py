@@ -18,10 +18,15 @@ import re
 import subprocess
 import sys
 
+if __package__:
+    from .verified_io import write_verified
+else:
+    from verified_io import write_verified
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEC_FW = ROOT / "fw" / "fwdc218b_dec.bin"
-FREMU_DIR = ROOT / "tools" / "fremu"
-FREMU_BUILD = FREMU_DIR / "build.sh"
+FREMU_DIR = ROOT / "tools" / "nikon-firmware-tools" / "Java" / "Emulator"
+FREMU_BUILD = ROOT / "tools" / "fremu" / "build.sh"
 
 AUTORUN_FILE = "AUTORUN.541"
 MAX_FILE_BYTES = 0x4E20  # 20,000 bytes (0x1060943A)
@@ -89,6 +94,10 @@ def parse_autorun(data: bytes) -> tuple[list[dict], list[str], list[str]]:
         return parsed, errors, warnings
     if len(data) > MAX_FILE_BYTES:
         errors.append(f"file size {len(data)} exceeds firmware limit {MAX_FILE_BYTES} bytes")
+    if b"\x00" in data:
+        errors.append("script contains NUL byte(s)")
+    if not data.endswith(b"\r\n"):
+        errors.append("final line does not end with CRLF")
     if b"\n" in data.replace(b"\r\n", b""):
         errors.append("contains bare LF; K-5 IIs AUTORUN parser (0x1060B138) requires CRLF")
     if b"\r" in data.replace(b"\r\n", b""):
@@ -179,7 +188,7 @@ def cmd_write(a):
     out_dir = pathlib.Path(a.outdir)
     out_dir.mkdir(parents=True, exist_ok=True)
     dst = out_dir / AUTORUN_FILE
-    dst.write_bytes(data)
+    write_verified(dst, data)
     print(f"wrote {dst} ({len(data)} bytes)")
 
 

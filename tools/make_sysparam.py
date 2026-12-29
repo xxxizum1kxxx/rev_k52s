@@ -21,6 +21,11 @@ import subprocess
 import sys
 from dataclasses import dataclass
 
+if __package__:
+    from .verified_io import write_verified
+else:
+    from verified_io import write_verified
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEC_FW = ROOT / "fw" / "fwdc218b_dec.bin"
 FREMU_BUILD = ROOT / "tools" / "fremu" / "build.sh"
@@ -247,6 +252,8 @@ def parse_sysparam(data: bytes) -> tuple[list[tuple[str, list[str]]], list[str],
         if b == 0x5B:  # '['
             if in_key:
                 errors.append(f"nested '[' at byte {i}")
+            if in_val:
+                errors.append(f"entry [{key_buf.decode('ascii', 'replace')}] missing '@' before byte {i}")
             in_key = True
             in_val = False
             key_buf = bytearray()
@@ -345,6 +352,8 @@ def build_sysparam(entries: list[tuple[str, list[int]]], allow_dangerous: bool =
             raise SystemExit(f"{key!r} takes 0 arguments")
         if len(vals) != spec.argc:
             raise SystemExit(f"{key!r} requires {spec.argc} arg(s), got {len(vals)}")
+        if any(type(v) is not int or not -(1 << 31) <= v < (1 << 31) for v in vals):
+            raise SystemExit(f"{key!r} requires signed 32-bit integers")
         joined = ",".join(str(v) for v in vals)
         lines.append(f"[{key}]{joined}@")
     lines.append("#")
@@ -368,7 +377,10 @@ def _parse_set_arg(text: str) -> tuple[str, list[int]]:
     for p in parts:
         if not _ATOI_RE.match(p):
             raise SystemExit(f"invalid integer {p!r} in --set {text!r}")
-        out.append(int(p))
+        try:
+            out.append(int(p))
+        except ValueError as exc:
+            raise SystemExit("invalid or excessively long integer in --set") from exc
     return k, out
 
 
@@ -400,7 +412,7 @@ def cmd_write(a):
     else:
         target.parent.mkdir(parents=True, exist_ok=True)
         out = target
-    out.write_bytes(data)
+    write_verified(out, data)
     print(f"wrote {out} ({len(data)} bytes)")
     for k, vs in entries:
         print(f"  [{k}]{','.join(str(v) for v in vs)}@  ({SPECS[k].risk})")
