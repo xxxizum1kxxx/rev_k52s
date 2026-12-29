@@ -123,6 +123,52 @@ def test_all_markdown_relative_links_and_bilingual_pairs_exist():
             assert resolved.exists(), f"broken link {raw_target!r} in {md.relative_to(ROOT)}"
 
 
+def test_bilingual_indexes_follow_symbol_tables_and_notes():
+    import fr80_asm
+
+    counts = [
+        len(set(fr80_asm.load_symbols_from_tsv(ROOT / path).values()))
+        for path in ("tools/names.tsv", "notes/bodycpu-names.tsv", "notes/subcpu-names.tsv")
+    ]
+    for suffix in (".md", ".zh-CN.md"):
+        readme = (ROOT / f"README{suffix}").read_text(encoding="utf-8")
+        roadmap = (ROOT / f"docs/re/roadmap{suffix}").read_text(encoding="utf-8")
+        index = (ROOT / f"notes/README{suffix}").read_text(encoding="utf-8")
+        for text in (readme, roadmap):
+            assert all(f"`{count}`" in text for count in counts)
+            assert re.search(rf"\b{sum(counts)}\b", text)
+        assert f"**{counts[0]}**" in index and f"**{sum(counts)}**" in index
+        for note in (ROOT / "notes").glob("*.md"):
+            if note.name.startswith("README") or note.name.endswith(".zh-CN.md"):
+                continue
+            assert f"({note.stem}{suffix})" in index
+
+
+def test_bilingual_firmware_audit_matches_catalog():
+    from inspect_imx071_modes import CONFIRMED_BUGS
+
+    issues = {issue["id"]: issue for issue in CONFIRMED_BUGS}
+    for doc in (ROOT / "notes").glob("firmware-bugs-and-audit*.md"):
+        seen = set()
+        for line in doc.read_text(encoding="utf-8").splitlines():
+            if not line.startswith("| **"):
+                continue
+            cells = [cell.strip().strip("*") for cell in line.split("|")]
+            key = cells[1]
+            if key not in issues:
+                continue
+            assert key not in seen
+            seen.add(key)
+            issue = issues[key]
+            assert cells[2] == issue["cpu"].split("-")[0]
+            if issue["severity"] != "FALSE_POSITIVE":
+                assert cells[3] == issue["severity"]
+            addresses = re.compile(r"0x[0-9a-f]+", re.IGNORECASE)
+            assert addresses.findall(cells[4]) == addresses.findall(issue["va"])
+            assert issue["status"] in cells[5].replace("已修复", "FIXED")
+        assert seen == set(issues)
+
+
 def test_imports_outside_pytest():
     """Exercise package imports and file entry points without pytest's tools/ path."""
     import subprocess

@@ -13,7 +13,7 @@ python3 mods/build_fw.py write-sd --enable video --sd-root "/Volumes/K-5 II s"
 > Background on the M-JPEG pipeline, bitrate tables, `4:2:2` pools, and `TimingMgr` rows is documented in [../../notes/video-mjpeg-and-limits.md](../../notes/video-mjpeg-and-limits.md) and [../../notes/imx071-sensor-modes.md](../../notes/imx071-sensor-modes.md).
 
 > [!NOTE]
-> Verified in Nikon FrEmulator (`tools/fremu/K5VideoModHarness.java`) and on **real PENTAX K-5 IIs (1.07) hardware** using pixel-verified duplicate-frame checks (`tools/verify_video_clips.py`). `Mode 0 1080p25` (`0.0%` dup), `Mode 0 720p30` (`0.3%` dup), `Mode 2 3x3 Open-Gate 1616×1072` (`0.0%` dup, 408/408), and `Mode 3 2.39:1 Wide 2176×912` (`0.7%` real dup, `CLEAN`) pass cleanly with `PAR ≈ 1.00`. See **Section 8** below for exact measured limits (`YUV 4:2:0` default, `1080p30` and `48p` hardware walls). Always keep a `stock` rollback image ready (`MENU + Power-ON`).
+> Verified in Nikon FrEmulator (`tools/fremu/K5VideoModHarness.java`) and on **real PENTAX K-5 IIs (1.07) hardware** using duplicate-frame checks with sampled pixel comparisons (`tools/verify_video_clips.py`). `Mode 0 1080p25` (`0.0%` dup), `Mode 0 720p30` (`0.3%` dup), `Mode 2 3x3 Open-Gate 1616×1072` (`0.0%` dup, 408/408), and `Mode 3 2.39:1 Wide 2176×912` (`0.7%` real dup, `CLEAN`) pass cleanly with `PAR ≈ 1.00`. See **Section 8** below for exact measured limits (`YUV 4:2:0` default, `1080p30` and `48p` hardware walls). Always keep a `stock` rollback image ready (`MENU + Power-ON`).
 
 ## 1. Architecture & Isolation
 
@@ -99,7 +99,7 @@ Open the stock Movie settings sub-screen (`Screen 0x0117` — shows `[ERS:STOCK]
 
 ## 8. Real-Hardware Verification & K-5 IIs Body Limitations
 
-Pixel-verified duplicate-frame audits ([`tools/verify_video_clips.py`](../../tools/verify_video_clips.py), `MAD=0.0` verification on consecutive equal-size OpenDML packets) on real K-5 IIs (1.07) hardware established the following verified performance and physical body boundaries:
+The table records measurements from K-5 IIs (1.07) clips. The [clip verifier](../../tools/verify_video_clips.py) counts adjacent video packets of equal size as suspected duplicates and divides by the number of adjacent frame pairs. `--strict` returns 1 when the unrounded rate reaches 1%. By default the tool samples up to three pairs. A zero MAD means their downscaled grayscale images match. Full-resolution color differences and unsampled pairs remain unchecked.
 
 ### Verified Mode Results (`YUV 4:2:0`, `2.0 MiB` staging)
 
