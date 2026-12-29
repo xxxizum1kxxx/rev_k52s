@@ -38,6 +38,7 @@ for _p in (str(_REPO_ROOT), str(_REPO_ROOT / "tools")):
         sys.path.insert(0, _p)
 
 import pentax_fw as pfw
+from verified_io import write_verified
 
 from mods.bugfix import apply_bugfix_module, verify_bugfix_emulators
 from mods.common import (
@@ -51,6 +52,7 @@ from mods.common import (
     PatchArtifact,
     check_safe_output_path,
     fix_section_sum_in_memory,
+    read_verified_stock,
     sha256_hex,
     verify_container_checksum,
     verify_disjoint_artifacts,
@@ -96,18 +98,9 @@ def normalize_enabled_modules(enable_modules: Sequence[str] = ()) -> tuple[str, 
 def build_stock_firmware() -> dict[str, Any]:
     """Return verified, unmodified stock 1.07 container bytes (0 byte diffs) for rollback."""
     stock_enc, stock_dec = verify_stock_files()
-    rt_dec = pfw.transform(stock_enc)
-    diffs = verify_whitelist_and_protected(
-        label="stock",
-        stock_dec=stock_dec,
-        patched_dec=rt_dec,
-        whitelist=(),
-        extra_protected=(*FILMSIM_PROTECTED_WHEN_DISABLED, *VIDEO_PROTECTED_WHEN_DISABLED),
-    )
-    if diffs:
-        raise SystemExit(f"SAFETY GATE FAILED (stock): expected 0 diffs, got {len(diffs)}")
-    verify_container_checksum(stock_enc)
-    verify_stock_files()
+    if pfw.transform(stock_dec) != stock_enc:
+        raise SystemExit("SAFETY GATE FAILED (stock): container round-trip mismatch")
+    read_verified_stock()
     return {
         "mode": "stock",
         "modules": (),
@@ -135,7 +128,9 @@ def build_firmware(
 ) -> dict[str, Any]:
     """Build modular K-5 IIs 1.07 firmware (`bugfix` always active + optional modules/tweaks)."""
     modules = normalize_enabled_modules(enable_modules)
-    _stock_enc, stock_dec = verify_stock_files()
+    if (video_420 or video_stock_buf or video_diag) and "video" not in modules:
+        raise SystemExit("--video-420 / --video-stock-buf / --video-diag require --enable video")
+    stock_dec = verify_stock_files()[1]
     dec = bytearray(stock_dec)
 
     artifacts: list[PatchArtifact] = [apply_bugfix_module(dec, stock_dec)]
@@ -147,8 +142,6 @@ def build_firmware(
         extra_protected.extend(FILMSIM_PROTECTED_WHEN_DISABLED)
 
     subsumed_tweaks: list[str] = []
-    if (video_420 or video_stock_buf or video_diag) and "video" not in modules:
-        raise SystemExit("--video-420 / --video-stock-buf / --video-diag require --enable video")
     if "video" in modules:
         artifacts.append(
             apply_video_module(
@@ -206,6 +199,13 @@ def build_firmware(
     fix_section_sum_in_memory(dec, "main")
 
     label = "+".join(modules)
+    diffs = verify_whitelist_and_protected(
+        label=label,
+        stock_dec=stock_dec,
+        patched_dec=dec,
+        whitelist=whitelist,
+        extra_protected=extra_protected,
+    )
     if not skip_emu:
         with tempfile.TemporaryDirectory(prefix="k5iis_mod_verify_") as td:
             td_path = pathlib.Path(td)
@@ -219,17 +219,12 @@ def build_firmware(
             if "video" in modules:
                 verify_video_emulator(patched_fr80)
 
-    out_enc = pfw.transform(bytes(dec))
+    out_enc = pfw.transform(dec)
     rt_dec = pfw.transform(out_enc)
-    diffs = verify_whitelist_and_protected(
-        label=label,
-        stock_dec=stock_dec,
-        patched_dec=rt_dec,
-        whitelist=whitelist,
-        extra_protected=extra_protected,
-    )
-    verify_container_checksum(out_enc)
-    verify_stock_files()
+    if rt_dec != dec:
+        raise SystemExit("SAFETY GATE FAILED: container round-trip differs from verified image")
+    verify_container_checksum(rt_dec)
+    read_verified_stock()
 
     active_tweaks = tuple(art.name.removeprefix("tweak:") for art in tweak_artifacts)
     return {
@@ -251,8 +246,11 @@ def write_to_sd_root(sd_root: pathlib.Path, res: dict[str, Any]) -> pathlib.Path
     if not sd_root.is_dir():
         raise SystemExit(f"SD card root not found: {sd_root}")
     target = check_safe_output_path(sd_root / SD_FW_NAME)
-    target.write_bytes(res["bytes"])
     sidecar = sd_root / f"._{SD_FW_NAME}"
+    check_safe_output_path(sidecar)
+    if sha256_hex(res["bytes"]) != res["sha256"]:
+        raise SystemExit("SD image SHA-256 mismatch before write")
+    write_verified(target, res["bytes"])
     if sidecar.exists() or sidecar.is_symlink():
         sidecar.unlink()
     readback = target.read_bytes()
@@ -306,7 +304,8 @@ def _add_build_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--video-420",
         action="store_true",
-        help="Diagnostic (requires --enable video): legacy no-op alias (YUV 4:2:0 is default; pass --enable-422 for 4:2:2)",
+        help="Diagnostic (requires --enable video): legacy no-op alias "
+        "(YUV 4:2:0 is default; pass --enable-422 for 4:2:2)",
     )
     p.add_argument(
         "--video-stock-buf",
@@ -356,7 +355,7 @@ def _cmd_build(args: argparse.Namespace) -> None:
     out_path = check_safe_output_path(pathlib.Path(args.out))
     res = build_firmware(**_opts_from_args(args))
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_bytes(res["bytes"])
+    write_verified(out_path, res["bytes"])
     print(
         f"BUILT {_format_label(res)} -> {out_path} ({len(res['bytes'])} B, "
         f"diff={res['diff_bytes']} B, sha256={res['sha256']})"
@@ -377,7 +376,7 @@ def _cmd_stock(args: argparse.Namespace) -> None:
     if args.out is not None:
         out_path = check_safe_output_path(pathlib.Path(args.out))
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_bytes(res["bytes"])
+        write_verified(out_path, res["bytes"])
         print(
             f"STAGED stock 1.07 -> {out_path} ({len(res['bytes'])} B, "
             f"diff=0 B, sha256={res['sha256']})"

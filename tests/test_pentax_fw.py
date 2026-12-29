@@ -149,3 +149,28 @@ def test_cli_help_invalid_container_and_extract_sub(tmp_path, capsys, synthetic_
     k5_path.write_bytes(enc_505)
     with pytest.raises(SystemExit, match="no sub-CPU section"):
         pfw.main(["extract-sub", str(k5_path), str(sub_path)])
+
+
+def test_word_sum_spans_blocks_and_rejects_partial_words():
+    words = [0xFFFFFFFF, *range(8193)]
+    buf = struct.pack(f">{len(words)}I", *words)
+    assert pfw.word_sum(buf, 0, len(buf)) == sum(words) & pfw.M
+    assert pfw.word_sum(buf, 4, len(buf)) == sum(words[1:]) & pfw.M
+    with pytest.raises(ValueError):
+        pfw.word_sum(buf, 0, len(buf) - 1)
+    with pytest.raises(SystemExit, match="unexpected container"):
+        pfw.cmd_checksum(b"too short")
+
+
+def test_fix_refuses_model_code_and_malformed_offsets(tmp_path, synthetic_k5iis):
+    dec, _ = synthetic_k5iis
+    dest = tmp_path / "out.bin"
+    with pytest.raises(SystemExit, match="model code"):
+        pfw.cmd_fix(dec, dest, "main", pfw.MARKERS["main"][0])
+    src = tmp_path / "in.bin"
+    src.write_bytes(b"input")
+    for opts in (["--at"], ["--at", "bad"], ["--sectoin", "sub"]):
+        with pytest.raises(SystemExit) as err:
+            pfw.main(["fix", str(src), str(dest), *opts])
+        assert err.value.code == 2
+    assert not dest.exists()

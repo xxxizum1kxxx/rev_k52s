@@ -6,6 +6,7 @@ Zero byte overlap with `bugfix` or `video`.
 """
 from __future__ import annotations
 
+import copy
 import pathlib
 import struct
 from typing import Any
@@ -72,7 +73,7 @@ FILMSIM_PROTECTED_WHEN_DISABLED: tuple[tuple[int, int, str], ...] = (
 
 
 def list_film_profiles() -> list[dict[str, Any]]:
-    return list(ici.FILM_PROFILES)
+    return copy.deepcopy(list(ici.FILM_PROFILES))
 
 
 def apply_filmsim_module(dec: bytearray, stock_dec: bytes) -> PatchArtifact:
@@ -116,12 +117,14 @@ def apply_filmsim_module(dec: bytearray, stock_dec: bytes) -> PatchArtifact:
             f"Unexpected NVRAM save pointer at {BASE + HOOK_NVRAM_PTR_OFF:#x}: "
             f"{orig_nvram_ptr:#x} != {EXPECTED_NVRAM_PTR:#x}"
         )
-    for off, label in (
-        (HOOK_RISING_OFF, "key_is_rising"),
-        (HOOK_FALLING_OFF, "key_is_falling"),
-        (HOOK_REPEAT_OFF, "key_is_repeat"),
+    for off, label, expected in (
+        (HOOK_KEY_OFF, "key_is_pressed", bytes.fromhex("17818fc08b488b59")),
+        (HOOK_CCM_OFF, "custom_image_get_ccm_desc", bytes.fromhex("a895e5269f8d1078")),
+        (HOOK_RISING_OFF, "key_is_rising", EXPECTED_KEY_PROLOGUE),
+        (HOOK_FALLING_OFF, "key_is_falling", EXPECTED_KEY_PROLOGUE),
+        (HOOK_REPEAT_OFF, "key_is_repeat", EXPECTED_KEY_PROLOGUE),
     ):
-        if stock_dec[off : off + 8] != EXPECTED_KEY_PROLOGUE:
+        if stock_dec[off : off + 8] != expected:
             raise SystemExit(
                 f"Unexpected prologue at {label} ({BASE + off:#x}): "
                 f"{stock_dec[off : off + 8].hex()}"
@@ -137,19 +140,25 @@ def apply_filmsim_module(dec: bytearray, stock_dec: bytes) -> PatchArtifact:
     osd_hook = int(labels["filmsim_osd_commit_hook"], 16)
     nvram_hook = int(labels["filmsim_nvram_save_hook"], 16)
 
-    dec[cave_off:cave_end] = blob
-
-    # Write 20-language "Film"/"FILM" strings into I18N_CAVE_OFF and redirect ID=619 pointers
+    # Validate the complete translation table before writing any part of the module.
     i18n_cur = I18N_CAVE_OFF
     i18n_ptrs: dict[int, int] = {}
+    translations = []
     for _tag, (cols, raw) in I18N_FILM_STRINGS.items():
         end_cur = i18n_cur + len(raw)
-        if end_cur > CAVE_END or not all(b == 0xFF for b in stock_dec[i18n_cur:end_cur]):
+        if end_cur > min(CAVE_END, len(stock_dec)) or not all(b == 0xFF for b in stock_dec[i18n_cur:end_cur]):
             raise SystemExit(f"i18n cave slice [{i18n_cur:#x}, {end_cur:#x}) not empty 0xFF")
-        dec[i18n_cur:end_cur] = raw
+        translations.append((i18n_cur, raw))
         for col in cols:
+            if col in i18n_ptrs:
+                raise SystemExit(f"Duplicate FilmSim language column {col}")
             i18n_ptrs[col] = BASE + i18n_cur
         i18n_cur = (end_cur + 3) & ~3
+    if set(i18n_ptrs) != set(range(dua.NUM_LANGS)) - {9}:
+        raise SystemExit("Unexpected FilmSim language columns")
+    dec[cave_off:cave_end] = blob
+    for off, raw in translations:
+        dec[off : off + len(raw)] = raw
     for col, ptr in i18n_ptrs.items():
         struct.pack_into(">I", dec, STR_ROW_619_OFF + col * 4, ptr)
 
@@ -164,7 +173,9 @@ def apply_filmsim_module(dec: bytearray, stock_dec: bytes) -> PatchArtifact:
     struct.pack_into(">I", dec, HOOK_NVRAM_PTR_OFF, nvram_hook)
 
     ranges = [
-        (STR_ROW_619_OFF, STR_ROW_619_OFF + STR_ROW_619_LEN),
+        # Column 9 must remain exactly as shipped.
+        (STR_ROW_619_OFF, STR_ROW_619_OFF + 9 * 4),
+        (STR_ROW_619_OFF + 10 * 4, STR_ROW_619_OFF + STR_ROW_619_LEN),
         (HOOK_KEY_OFF, HOOK_KEY_OFF + 8),
         (HOOK_RISING_OFF, HOOK_RISING_OFF + 8),
         (HOOK_FALLING_OFF, HOOK_FALLING_OFF + 8),

@@ -25,13 +25,13 @@ EXPERIMENTAL_TWEAKS: dict[str, tuple[tuple[int, bytes, bytes, str], ...]] = {
             0x62C028,
             b"\x9F\x80\x00\x16\xE3\x60",
             b"\x9F\x80\x05\x26\x5C\x00",
-            "Tweak --no-25min: LDI:32 #25min -> #24h, R0 site A",
+            "Movie timer: LDI:32 #25min -> #24h, R0 site A",
         ),
         (
             0x62C328,
             b"\x9F\x80\x00\x16\xE3\x60",
             b"\x9F\x80\x05\x26\x5C\x00",
-            "Tweak --no-25min: LDI:32 #25min -> #24h, R0 site B",
+            "Movie timer: LDI:32 #25min -> #24h, R0 site B",
         ),
     ),
     "unlock_1080p30": (
@@ -50,8 +50,14 @@ TWEAK_INFO: dict[str, tuple[str, str]] = {
     "true_raw": ("--true-raw", "Disable forced ISO > 1600 BayerPreFilter ('Star Eater') (4 B)"),
     "clean_hdmi": ("--clean-hdmi", "Force HDMI OSD alpha OFF (0x400408C0=0x8000, LCD untouched) (2 B)"),
     "no_25min": ("--no-25min", "Raise 25-minute movie clip timer cap to 24 hours (8 B)"),
-    "unlock_1080p30": ("--unlock-1080p30", "Replace 1080p25 menu slot with native 30.00 fps Row 4 (4 B; exceeds PRIME II ceiling, ~25% drops)"),
-    "enable_422": ("--enable-422", "Switch movie resize + M-JPEG YUV 4:2:0 -> 4:2:2 (8 B; exceeds PRIME II ceiling on high-res)"),
+    "unlock_1080p30": (
+        "--unlock-1080p30",
+        "Replace 1080p25 menu slot with native 30.00 fps Row 4 (4 B; exceeds PRIME II ceiling, ~25% drops)",
+    ),
+    "enable_422": (
+        "--enable-422",
+        "Switch movie resize + M-JPEG YUV 4:2:0 -> 4:2:2 (8 B; exceeds PRIME II ceiling on high-res)",
+    ),
 }
 
 # Video micro-tweaks that are built into (or upgraded to runtime toggles by) `--enable video`.

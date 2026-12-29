@@ -24,6 +24,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 FW = ROOT / "fw"
 sys.path.insert(0, str(ROOT / "tools"))
 import pentax_fw
+from verified_io import write_verified
 
 MAIN_SEC2_END = 0xA80000
 
@@ -111,15 +112,13 @@ def cmd_import(path):
             "other versions will not line up with the addresses in notes/.")
     t = TARGETS[key]
     print(f"identified: {t['camera']}")
+    outputs = derive(key, data)
+    if {name: sha256(blob) for name, blob in outputs.items()} != t["outputs"]:
+        raise SystemExit("derived files do not match the reference hashes; nothing written")
     FW.mkdir(exist_ok=True)
-    ok = True
-    for name, blob in derive(key, data).items():
-        good = sha256(blob) == t["outputs"][name]
-        ok &= good
-        (FW / name).write_bytes(blob)
-        print(f"  fw/{name:24} {len(blob):#9x}  {'OK' if good else 'HASH MISMATCH'}")
-    if not ok:
-        raise SystemExit("some derived files do not match the reference hashes")
+    for name, blob in outputs.items():
+        write_verified(FW / name, blob)
+        print(f"  fw/{name:24} {len(blob):#9x}  OK")
     print("done. fw/ is git-ignored; keep it out of commits.")
 
 

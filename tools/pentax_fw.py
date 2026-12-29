@@ -32,6 +32,11 @@ import pathlib
 import struct
 import sys
 
+if __package__:
+    from .verified_io import write_verified
+else:
+    from verified_io import write_verified
+
 M = 0xFFFFFFFF
 SIZE = 0xAC0000
 SECTIONS = [
@@ -98,14 +103,22 @@ def transform(data):
 
 
 def is_decoded(data):
+    if len(data) not in LAYOUTS or data[0x24:0x2D] != b"Copyright":
+        raise SystemExit(f"unexpected container (size {len(data):#x})")
     model_off, offs = MARKERS["main"]
     model = struct.unpack_from(">I", data, model_off)[0]
     return struct.unpack_from(">2I", data, offs[0]) == ((model * 0x10001) & M, MARKER_TAG)
 
 
 def word_sum(data, start, end):
-    count = (end - start) // 4
-    return sum(struct.unpack_from(f">{count}I", data, start)) & M
+    if not 0 <= start <= end <= len(data) or (end - start) % 4:
+        raise ValueError(f"Invalid word range [{start:#x}, {end:#x})")
+    # Bound the number of live Python integers even for the 10 MiB main section.
+    total = 0
+    for off in range(start, end, 16384):
+        count = min(16384, end - off) // 4
+        total += sum(struct.unpack_from(f">{count}I", data, off))
+    return total & M
 
 
 def check_markers(data, name):
@@ -152,15 +165,18 @@ def cmd_fix(data, out, section, at):
     if at % 4 or not start <= at < end:
         raise SystemExit(f"offset {at:#x} is not a 4-byte-aligned word inside {section}")
     for name in sections_present(dec):
+        if at == MARKERS[name][0]:
+            raise SystemExit(f"offset {at:#x} overlaps a model code")
         for o in MARKERS[name][1]:
             if o <= at < o + 8:
                 raise SystemExit(f"offset {at:#x} overlaps a model marker")
     old = struct.unpack_from(">I", dec, at)[0]
     struct.pack_into(">I", dec, at, (old - word_sum(dec, start, end)) & M)
     new = struct.unpack_from(">I", dec, at)[0]
-    assert word_sum(dec, start, end) == 0
+    if word_sum(dec, start, end) != 0:
+        raise SystemExit(f"failed to balance {section} word sum")
     out_bytes = transform(bytes(dec)) if encoded else bytes(dec)
-    pathlib.Path(out).write_bytes(out_bytes)
+    write_verified(pathlib.Path(out), out_bytes)
     mode = "encoded" if encoded else "decoded"
     print(f"{section}: word {at:#x} {old:#010x} -> {new:#010x}, wrote {mode} output")
 
@@ -178,16 +194,20 @@ def main(argv=None):
         if not rest:
             raise SystemExit("usage: pentax_fw.py fix IN OUT [--section main|sub] [--at OFFSET]")
         out, opts = rest[0], rest[1:]
-        section = opts[opts.index("--section") + 1] if "--section" in opts else "main"
-        at = int(opts[opts.index("--at") + 1], 0) if "--at" in opts else None
-        cmd_fix(data, out, section, at)
+        import argparse
+
+        options = argparse.ArgumentParser(prog="pentax_fw.py fix IN OUT", allow_abbrev=False)
+        options.add_argument("--section", default="main", choices=SUMS)
+        options.add_argument("--at", type=lambda value: int(value, 0))
+        parsed = options.parse_args(opts)
+        cmd_fix(data, out, parsed.section, parsed.at)
         return
     if cmd == "checksum":
         sys.exit(0 if cmd_checksum(data) else 1)
     if cmd in ("decode", "encode"):
         if not rest:
             raise SystemExit(f"usage: pentax_fw.py {cmd} IN OUT")
-        pathlib.Path(rest[0]).write_bytes(transform(data))
+        write_verified(pathlib.Path(rest[0]), transform(data))
     elif cmd == "selftest":
         dec = transform(data)
         enc = transform(dec)
@@ -197,13 +217,13 @@ def main(argv=None):
     elif cmd == "extract-body":
         if not rest:
             raise SystemExit("usage: pentax_fw.py extract-body IN OUT")
-        pathlib.Path(rest[0]).write_bytes(transform(data)[0xA00000:0xA80000])
+        write_verified(pathlib.Path(rest[0]), transform(data)[0xA00000:0xA80000])
     elif cmd == "extract-sub":
         if not rest:
             raise SystemExit("usage: pentax_fw.py extract-sub IN OUT")
         if len(data) != SIZE:
             raise SystemExit(f"container has no sub-CPU section (size {len(data):#x})")
-        pathlib.Path(rest[0]).write_bytes(transform(data)[0xA80000:0xAC0000])
+        write_verified(pathlib.Path(rest[0]), transform(data)[0xA80000:0xAC0000])
     else:
         raise SystemExit(__doc__)
 

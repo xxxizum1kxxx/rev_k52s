@@ -310,7 +310,7 @@ def apply_fm3_astro_patches(
     cave_blob = assemble_fm3_astro_q8_cave(FM3_ASTRO_CAVE_RVA)
     cave_off = base_offset + FM3_ASTRO_CAVE_RVA
     cave_end = cave_off + len(cave_blob)
-    if not all(b == 0xFF for b in buf[cave_off:cave_end]):
+    if not 0 <= cave_off < cave_end <= len(buf) or not all(b == 0xFF for b in buf[cave_off:cave_end]):
         raise SystemExit(
             f"FM3 Sub-CPU flash cave [{cave_off:#x}, {cave_end:#x}) is not all 0xFF in stock image"
         )

@@ -212,7 +212,8 @@ VIDEO_CAVE_HOOKS: tuple[tuple[int, bytes, str, str], ...] = (
         0x4FBE8A,
         bytes.fromhex("1781c10d00449f8c1048e68a"),
         "video_cam_param_get_hook",
-        "Video: cam_param_get (Mode 0 1080p30->25p self-heal + Av lock 0x010F + DF 0x0113 lockout on Log gamma)",
+        "Video: cam_param_get (Mode 0 1080p30->25p self-heal + Av lock 0x010F "
+        "+ DF 0x0113 lockout on Log gamma)",
     ),
     (
         0x4FF9EA,
@@ -395,6 +396,8 @@ VIDEO_PROTECTED_WHEN_DISABLED: tuple[tuple[int, int, str], ...] = (
     (0x7C3338, 0x7C333C, "CIS 0x11 Row 3 route (video disabled)"),
     (0x7A2598, 0x7A259C, "AVI dwScale[3] (video disabled)"),
     (0x7A25C0, 0x7A25C4, "AVI dwMicroSecPerFrame[3] (video disabled)"),
+    (0x69F1D4, 0x69F1D6, "HDMI hook before --clean-hdmi (video disabled)"),
+    (0x69F1D8, 0x69F1DE, "HDMI hook after --clean-hdmi (video disabled)"),
     *(
         (off, off + len(exp), f"{desc} (video disabled)")
         for off, exp, _lbl, desc in VIDEO_CAVE_HOOKS
@@ -411,7 +414,7 @@ def build_flat_log_gamma_lut() -> bytes:
     """Build monotonic 4096-entry 12-bit -> 8-bit Flat-Log high-DR grading curve.
 
     Lifts deep shadows cleanly (pedestal-aware log2 knee) while preserving smooth
-    highlight rolloff up to 4095 without S-curve midtone clipping (`mid_2048 = 198`).
+    highlight rolloff up to 4095 without S-curve midtone clipping (`mid_2048 = 203`).
     """
     k = 24.0
     denom = math.log2(1.0 + k)
@@ -445,7 +448,7 @@ def apply_video_module(
     )
 
     flat_lut = build_flat_log_gamma_lut()
-    if not all(b == 0xFF for b in stock_dec[FLAT_LUT_START:FLAT_LUT_END]):
+    if stock_dec[FLAT_LUT_START:FLAT_LUT_END] != b"\xff" * FLAT_LUT_LEN:
         raise SystemExit("Video Flat-Log LUT cave slice is not all 0xFF in stock firmware")
 
     orig_show = struct.unpack_from(">I", stock_dec, HOOK_S117_SHOW_PTR_OFF)[0]
