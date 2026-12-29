@@ -67,11 +67,18 @@ def listing(addr, n):
 
 
 def _kv(args):
+    if any("=" not in arg or arg.startswith("=") for arg in args):
+        raise SystemExit("Expected key=value arguments")
     return dict(a.split("=", 1) for a in args)
 
 
 def main():
+    if len(sys.argv) == 1 or sys.argv[1] in ("-h", "--help"):
+        print(__doc__)
+        return
     cmd, *a = sys.argv[1:]
+    if not a or (cmd == "mem" and len(a) < 2):
+        raise SystemExit(__doc__)
     if cmd == "dec":
         out = json.loads(get("force_decompile", function=a[0]))
         print(out.get("decompiled", out))
@@ -89,6 +96,8 @@ def main():
         print(get(a[0], **_kv(a[1:])))
     elif cmd == "post":
         print(post(a[0], **_kv(a[1:])))
+    else:
+        raise SystemExit(__doc__)
 
 
 if __name__ == "__main__":

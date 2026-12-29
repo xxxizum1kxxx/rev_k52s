@@ -12,6 +12,13 @@ def write_verified(path: pathlib.Path, data: bytes) -> None:
     write_verified_files({path: data})
 
 
+def write_derived_text(path: pathlib.Path, text: str, *inputs: pathlib.Path | None) -> None:
+    """Never let a generated listing, header or bundle replace one of its inputs."""
+    if path.exists() and any(src is not None and path.samefile(src) for src in inputs):
+        raise SystemExit(f"Refusing to overwrite an input file: {path}")
+    write_verified(path, text.encode("utf-8"))
+
+
 def write_verified_files(outputs: Mapping[pathlib.Path, bytes]) -> None:
     """Check every destination and staged file before publishing any of them.
 
@@ -31,6 +38,10 @@ def write_verified_files(outputs: Mapping[pathlib.Path, bytes]) -> None:
                 cleanup.callback(temp.unlink, missing_ok=True)
                 stream.write(data)
                 stream.flush()
+                if path.is_file() and os.name == "posix":
+                    mode = path.stat().st_mode & 0o777
+                    if mode != temp.stat().st_mode & 0o777:
+                        os.fchmod(stream.fileno(), mode)
                 os.fsync(stream.fileno())
             if temp.read_bytes() != data:
                 raise SystemExit(f"Read-back mismatch before replacing {path}")

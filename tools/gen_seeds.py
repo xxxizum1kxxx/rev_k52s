@@ -12,6 +12,11 @@ import re
 import struct
 import sys
 
+if __package__:
+    from .verified_io import write_derived_text
+else:
+    from verified_io import write_derived_text
+
 BASE = 0x10000000
 
 
@@ -36,7 +41,7 @@ def extract_seeds(d: bytes) -> list[int]:
 def main(path, out):
     d = pathlib.Path(path).read_bytes()
     ordered = extract_seeds(d)
-    pathlib.Path(out).write_text("".join(f"{s:08x}\n" for s in ordered), encoding="ascii")
+    write_derived_text(pathlib.Path(out), "".join(f"{s:08x}\n" for s in ordered), pathlib.Path(path))
     print(f"{len(ordered)} seeds -> {out}")
 
 

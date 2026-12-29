@@ -148,7 +148,9 @@ def test_bilingual_firmware_audit_matches_catalog():
     from inspect_imx071_modes import CONFIRMED_BUGS
 
     issues = {issue["id"]: issue for issue in CONFIRMED_BUGS}
-    for doc in (ROOT / "notes").glob("firmware-bugs-and-audit*.md"):
+    addresses = re.compile(r"0x[0-9a-f]+", re.IGNORECASE)
+    for suffix in (".md", ".zh-CN.md"):
+        doc = ROOT / f"notes/firmware-bugs-and-audit{suffix}"
         seen = set()
         for line in doc.read_text(encoding="utf-8").splitlines():
             if not line.startswith("| **"):
@@ -163,7 +165,6 @@ def test_bilingual_firmware_audit_matches_catalog():
             assert cells[2] == issue["cpu"].split("-")[0]
             if issue["severity"] != "FALSE_POSITIVE":
                 assert cells[3] == issue["severity"]
-            addresses = re.compile(r"0x[0-9a-f]+", re.IGNORECASE)
             assert addresses.findall(cells[4]) == addresses.findall(issue["va"])
             assert issue["status"] in cells[5].replace("已修复", "FIXED")
         assert seen == set(issues)
@@ -189,10 +190,37 @@ assert common.ROOT == Path.cwd()
         ["-m", "tools.hw_test", "steps"],
         ["tools/hw_test.py", "steps"],
         ["tools/firmware_setup.py", "info"],
+        ["tools/containing.py", "--help"],
+        ["tools/emulate_parse.py", "--help"],
+        ["tools/dump_decomp.py", "--help"],
+        ["tools/gh.py", "--help"],
         ["-m", "mods.build_fw", "modules"],
         ["mods/build_fw.py", "modules"],
     ):
         subprocess.run([sys.executable, "-E", *args], cwd=ROOT, check=True, capture_output=True)
+
+
+def test_failed_ghidra_response_preserves_previous_dump(tmp_path, monkeypatch):
+    import json
+    import sys
+
+    import dump_decomp
+    import pytest
+
+    monkeypatch.setattr(dump_decomp, "NOTES", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["dump_decomp.py", "sysparam", "switch_test"])
+    first = tmp_path / "dec_sysparam.c"
+    first.write_text("previous")
+    responses = iter([{"decompiled": "one"}, {"error": "no program"}])
+    monkeypatch.setattr(dump_decomp.gh, "get", lambda *a, **kw: json.dumps(next(responses)))
+    with pytest.raises(SystemExit, match="no decompilation"):
+        dump_decomp.main()
+    assert first.read_text() == "previous"
+    assert not (tmp_path / "dec_switch_test.c").exists()
+    responses = iter([{"decompiled": "one"}, {"decompiled": "two"}])
+    dump_decomp.main()
+    assert first.read_text() == "one"
+    assert (tmp_path / "dec_switch_test.c").read_text() == "two"
 
 
 def test_analysis_helpers_handle_boundaries_and_absent_matches(tmp_path):
@@ -211,9 +239,10 @@ def test_analysis_helpers_handle_boundaries_and_absent_matches(tmp_path):
     src, dst, names, out = (tmp_path / name for name in ("a.bin", "b.bin", "a.tsv", "b.tsv"))
     src.write_bytes(bytes.fromhex("17819720"))
     dst.write_bytes(bytes(4))
-    names.write_text("10000000\talpha\n")
+    names.write_text("10000000\talpha\n-\tpreviously_unmatched\n")
     port_names.main(src, dst, names, out)
     assert "-\talpha\t10000000\tnone(no anchors)" in out.read_text()
+    assert "previously_unmatched" not in out.read_text()
     with pytest.raises(ValueError, match="Truncated"):
         port_names.tokens(bytes.fromhex("9f840000"), 0, 8)
 

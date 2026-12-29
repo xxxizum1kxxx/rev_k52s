@@ -28,6 +28,11 @@ import re
 import struct
 import sys
 
+if __package__:
+    from .verified_io import write_derived_text
+else:
+    from verified_io import write_derived_text
+
 BASE = 0x10000000
 WINDOW = 48
 MAX_WINDOW = 192
@@ -123,6 +128,8 @@ def main(src_path, dst_path, names_path, out_path):
         line = line.strip()
         if line and not line.startswith("#"):
             a, n = line.split("\t")[:2]
+            if a == "-":  # Preserve compatibility with previous port_names output.
+                continue
             names.append((int(a, 16), n))
 
     found, method, cand, toks_of = {}, {}, {}, {}
@@ -203,7 +210,10 @@ def main(src_path, dst_path, names_path, out_path):
         rows.append(f"{dst_addr}\t{name}\t{addr:08x}\t{method.get(name, '-')}\t{used}\t{ok}/{tot}")
 
     header = "# dst_addr\tname\tsrc_addr\tmethod\twindow\tptr_check\n"
-    pathlib.Path(out_path).write_text(header + "\n".join(rows) + "\n", encoding="utf-8")
+    write_derived_text(
+        pathlib.Path(out_path), header + "\n".join(rows) + "\n",
+        pathlib.Path(src_path), pathlib.Path(dst_path), pathlib.Path(names_path),
+    )
     counts = {}
     for n in found:
         counts[method[n].split("score")[0]] = counts.get(method[n].split("score")[0], 0) + 1

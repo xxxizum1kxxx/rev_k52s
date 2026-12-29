@@ -14,6 +14,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import gh
+from verified_io import write_verified_files
 
 NOTES = pathlib.Path(__file__).resolve().parent.parent / "notes"
 
@@ -31,16 +32,27 @@ DUMPS = {
 
 def decompile(addr):
     out = json.loads(gh.get("force_decompile", function=addr))
-    return out.get("decompiled", str(out))
+    source = out.get("decompiled") if isinstance(out, dict) else None
+    if not isinstance(source, str) or not source.strip():
+        raise SystemExit(f"Ghidra returned no decompilation for {addr}")
+    return source
 
 
 def main():
     names = sys.argv[1:] or list(DUMPS)
+    if names[0] in ("-h", "--help"):
+        print(__doc__)
+        return
+    if any(name not in DUMPS for name in names):
+        raise SystemExit(f"Expected dump names from: {', '.join(DUMPS)}")
+    outputs = {}
     for name in names:
         addrs = DUMPS[name]
         parts = [decompile(a) if len(addrs) == 1 else f"######## {a}\n{decompile(a)}" for a in addrs]
         path = NOTES / f"dec_{name}.c"
-        path.write_text("\n".join(parts))
+        outputs[path] = "\n".join(parts).encode("utf-8")
+    write_verified_files(outputs)
+    for path in outputs:
         print(f"wrote {path.relative_to(NOTES.parent)}")
 
 

@@ -19,6 +19,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+if __package__:
+    from .verified_io import write_derived_text
+else:
+    from verified_io import write_derived_text
+
 NSTUB_RE = re.compile(r"NSTUB\s*\(\s*(0x[0-9a-fA-F]+)\s*,\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)")
 REG_RE = re.compile(r"^R(1[0-5]|[0-9])$", re.IGNORECASE)
 
@@ -535,7 +540,7 @@ def main(argv: list[str] | None = None) -> int:
         syms.update(load_symbols_from_tsv(args.tsv))
     bundle = assemble(args.src.read_text(encoding="utf-8"), symbols=syms)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(bundle, indent=2) + "\n", encoding="utf-8")
+    write_derived_text(args.out, json.dumps(bundle, indent=2) + "\n", args.src, args.stubs, args.tsv)
     print(f"Assembled {args.src} -> {args.out} (org={bundle['org']}, size={bundle['size']} B)")
     return 0
 

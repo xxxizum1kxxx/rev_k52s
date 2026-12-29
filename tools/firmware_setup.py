@@ -159,6 +159,8 @@ def main():
     elif a[0] == "info":
         cmd_info()
     elif a[0] == "open":
+        if len(a) > 2 or (len(a) == 2 and a[1] not in TARGETS):
+            raise SystemExit("usage: firmware_setup.py open [k5iis|k5]")
         t = TARGETS[a[1] if len(a) > 1 else "k5iis"]
         print(f"opening {t['page_en']}\nRead and accept Ricoh's license agreement there, "
               f"download {t['archive']}, then run: firmware_setup.py import <path>")

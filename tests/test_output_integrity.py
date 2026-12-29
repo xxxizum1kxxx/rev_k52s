@@ -72,6 +72,27 @@ def test_read_only_output_blocks_entire_batch(tmp_path):
     assert list(tmp_path.iterdir()) == [old]
 
 
+def test_generated_text_cannot_replace_its_inputs(tmp_path):
+    import fr80_asm
+    import gen_seeds
+    import gen_stubs
+
+    src = tmp_path / "script.s"
+    src.write_text("NOP\n")
+    alias = tmp_path / "bundle.json"
+    alias.hardlink_to(src)
+    with pytest.raises(SystemExit, match="input file"):
+        fr80_asm.main(["assemble", str(src), "--out", str(alias)])
+    with pytest.raises(SystemExit, match="input file"):
+        gen_seeds.main(src, src)
+    assert src.read_text() == "NOP\n"
+    names = tmp_path / "names.tsv"
+    names.write_text("101f5510\talpha\n")
+    with pytest.raises(SystemExit, match="input file"):
+        gen_stubs.main(["--names", str(names), "--out", str(names)])
+    assert names.read_text() == "101f5510\talpha\n"
+
+
 def test_output_aliases_and_git_failure(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="Git metadata"):
         common.check_safe_output_path(common.ROOT / ".git" / "config")
