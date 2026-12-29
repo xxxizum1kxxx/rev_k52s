@@ -39,6 +39,7 @@ fi
 
 mkdir -p "$out/harness"
 "$JAVAC" -nowarn -cp "$out/classes:$emu/lib/*" -d "$out/harness" \
+    "$here/K5EmuSupport.java" \
     "$here/K5ParseHarness.java" "$here/K5SysParamHarness.java" "$here/K5AutorunHarness.java" \
     "$here/K5HookDemoHarness.java" "$here/K5OsdRenderHarness.java" "$here/K5BodyCpuHarness.java" \
     "$here/K5BootProbeHarness.java" "$here/K5MenuDemoHarness.java" "$here/K5VideoHudHarness.java" \

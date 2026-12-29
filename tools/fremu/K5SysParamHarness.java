@@ -1,20 +1,12 @@
-import com.nikonhacker.disassembly.OutputOption;
-import com.nikonhacker.disassembly.StatementContext;
 import com.nikonhacker.disassembly.fr.FrCPUState;
-import com.nikonhacker.disassembly.fr.FrInstructionSet;
-import com.nikonhacker.disassembly.fr.FrStatement;
 import com.nikonhacker.emu.FrEmulator;
-import com.nikonhacker.emu.MasterClock;
-import com.nikonhacker.emu.Platform;
 import com.nikonhacker.emu.memory.DebuggableMemory;
-import com.nikonhacker.emu.peripherials.interruptController.fr.FrInterruptController;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -81,7 +73,7 @@ public class K5SysParamHarness {
         if ("--disasm".equals(mode)) {
             int start = (int) Long.parseUnsignedLong(args[2].replaceFirst("^0[xX]", ""), 16);
             int end = (int) Long.parseUnsignedLong(args[3].replaceFirst("^0[xX]", ""), 16);
-            disasm(image, start, end);
+            K5EmuSupport.disassemble(K5EmuSupport.loadStandardFirmware(image), start, end, false, true);
             return;
         }
         if ("--run".equals(mode)) {
@@ -107,46 +99,6 @@ public class K5SysParamHarness {
             return;
         }
         throw new IllegalArgumentException("unknown mode: " + mode);
-    }
-
-    static DebuggableMemory createMemory(File image) throws Exception {
-        DebuggableMemory mem = new DebuggableMemory(false);
-        mem.loadFile(image, 0x10000000, false);
-        mem.map(0xC0000000, 0x01000000, true, true, false);
-        mem.setLogMemoryMessages(false);
-        return mem;
-    }
-
-    static void disasm(File image, int start, int end) throws Exception {
-        DebuggableMemory mem = createMemory(image);
-        Set<OutputOption> opts = EnumSet.noneOf(OutputOption.class);
-        FrInstructionSet.init(opts);
-        FrStatement.initFormatChars(opts);
-        FrCPUState.initRegisterLabels(opts);
-        FrStatement st = new FrStatement(start);
-        StatementContext ctx = new StatementContext();
-        ctx.cpuState = new FrCPUState(start);
-        int pc = start;
-        while (pc < end) {
-            st.reset();
-            st.getNextStatement(mem, pc);
-            st.fillInstruction();
-            if (st.getInstruction() == null) {
-                System.out.printf("%08x  %04x  <unknown>%n", pc, st.data[0]);
-                pc += 2;
-                continue;
-            }
-            st.decodeOperands(pc, mem);
-            ctx.cpuState.pc = pc;
-            st.formatOperandsAndComment(ctx, false, opts);
-            StringBuilder raw = new StringBuilder();
-            for (int i = 0; i < st.numData; i++) {
-                raw.append(String.format("%04x ", st.data[i]));
-            }
-            System.out.printf("%08x  %-15s %s %s%n", pc, raw.toString().trim(),
-                    st.getInstruction().getName(), st.getOperandString());
-            pc += st.numData << 1;
-        }
     }
 
     static class RunResult {
@@ -224,7 +176,7 @@ public class K5SysParamHarness {
     }
 
     static RunResult runLoad(File image, byte[] fileData, boolean trace, boolean fillAA) throws Exception {
-        DebuggableMemory mem = createMemory(image);
+        DebuggableMemory mem = K5EmuSupport.loadStandardFirmware(image);
         byte[] objInit = new byte[OBJ_SIZE];
         for (int i = 0; i < OBJ_SIZE; i++) {
             objInit[i] = fillAA ? (byte) 0xAA : 0;
@@ -252,15 +204,7 @@ public class K5SysParamHarness {
         cpu.setReg(FrCPUState.RP, RET);
         cpu.pc = SYSPARAM_LOAD;
 
-        Platform platform = new Platform(new MasterClock());
-        platform.setCpuState(cpu);
-        platform.setMemory(mem);
-        FrInterruptController ic = new FrInterruptController(platform);
-        platform.setInterruptController(ic);
-
-        FrEmulator emu = new FrEmulator(platform);
-        emu.setOutputOptions(OutputOption.defaultFormatOptions);
-        emu.setContext(mem, cpu, ic);
+        FrEmulator emu = K5EmuSupport.createEmulator(mem, cpu);
 
         RunResult res = new RunResult();
         try {
@@ -421,25 +365,19 @@ public class K5SysParamHarness {
     }
 
     static void probeGetters(File image) throws Exception {
-        DebuggableMemory mem = createMemory(image);
-        Platform platform = new Platform(new MasterClock());
-        platform.setMemory(mem);
-        FrInterruptController ic = new FrInterruptController(platform);
-        platform.setInterruptController(ic);
-        FrEmulator emu = new FrEmulator(platform);
-        emu.setOutputOptions(OutputOption.defaultFormatOptions);
+        DebuggableMemory mem = K5EmuSupport.loadStandardFirmware(image);
+        FrCPUState cpu = new FrCPUState(SYSPARAM_GET);
+        FrEmulator emu = K5EmuSupport.createEmulator(mem, cpu);
         for (int idx = 0; idx < 0x80; idx++) {
             for (int i = 0; i < OBJ_SIZE; i++) mem.store8(OBJ + i, 0x00);
             // Put unique byte per word index inside OBJ.
             for (int off = 0; off < OBJ_SIZE; off += 4) mem.store32(OBJ + off, 0xF0000000 | off);
-            FrCPUState cpu = new FrCPUState(SYSPARAM_GET);
+            cpu.reset();
+            cpu.pc = SYSPARAM_GET;
             cpu.setReg(4, OBJ);
             cpu.setReg(5, idx);
             cpu.setReg(FrCPUState.SP, STK);
             cpu.setReg(FrCPUState.RP, RET);
-            cpu.pc = SYSPARAM_GET;
-            platform.setCpuState(cpu);
-            emu.setContext(mem, cpu, ic);
             long steps = 0;
             while (cpu.pc != RET && steps < 200) {
                 emu.onClockTick();

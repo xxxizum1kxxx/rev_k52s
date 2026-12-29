@@ -1,10 +1,6 @@
-import com.nikonhacker.disassembly.OutputOption;
 import com.nikonhacker.disassembly.fr.FrCPUState;
 import com.nikonhacker.emu.FrEmulator;
-import com.nikonhacker.emu.MasterClock;
-import com.nikonhacker.emu.Platform;
 import com.nikonhacker.emu.memory.DebuggableMemory;
-import com.nikonhacker.emu.peripherials.interruptController.fr.FrInterruptController;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
@@ -50,44 +46,13 @@ public class K5BodyCpuHarness {
             System.exit(2);
         }
         File image = new File(args[0]);
-        DebuggableMemory mem = new DebuggableMemory(false);
-        mem.loadFile(image, BASE, false);
-        mem.map(RAM_BASE, RAM_SIZE, true, true, true);
-        mem.setLogMemoryMessages(false);
+        DebuggableMemory mem = K5EmuSupport.loadFirmware(
+                image, BASE, K5EmuSupport.rwx(RAM_BASE, RAM_SIZE));
 
         if (args.length >= 4 && "--disasm".equals(args[1])) {
             int start = (int) Long.parseUnsignedLong(args[2].replaceFirst("^0[xX]", ""), 16);
             int end = (int) Long.parseUnsignedLong(args[3].replaceFirst("^0[xX]", ""), 16);
-            java.util.Set<OutputOption> opts = java.util.EnumSet.noneOf(OutputOption.class);
-            com.nikonhacker.disassembly.fr.FrInstructionSet.init(opts);
-            com.nikonhacker.disassembly.fr.FrStatement.initFormatChars(opts);
-            FrCPUState.initRegisterLabels(opts);
-            com.nikonhacker.disassembly.fr.FrStatement st =
-                    new com.nikonhacker.disassembly.fr.FrStatement(start);
-            com.nikonhacker.disassembly.StatementContext ctx =
-                    new com.nikonhacker.disassembly.StatementContext();
-            ctx.cpuState = new FrCPUState(start);
-            int pc = start;
-            while (pc < end) {
-                st.reset();
-                st.getNextStatement(mem, pc);
-                st.fillInstruction();
-                if (st.getInstruction() == null) {
-                    System.out.printf("%08x  %04x  <unknown>%n", pc, st.data[0]);
-                    pc += 2;
-                    continue;
-                }
-                st.decodeOperands(pc, mem);
-                ctx.cpuState.pc = pc;
-                st.formatOperandsAndComment(ctx, false, opts);
-                StringBuilder raw = new StringBuilder();
-                for (int i = 0; i < st.numData; i++) {
-                    raw.append(String.format("%04x ", st.data[i]));
-                }
-                System.out.printf("%08x  %-15s %s %s%n", pc, raw,
-                        st.getInstruction().getName(), st.getOperandString());
-                pc += Math.max(2, st.numData * 2);
-            }
+            K5EmuSupport.disassemble(mem, start, end, true, false);
             return;
         }
 
@@ -122,15 +87,7 @@ public class K5BodyCpuHarness {
         cpu.pc = resetVec;
         cpu.setReg(15, 0x0003FFFC);
 
-        MasterClock clock = new MasterClock();
-        Platform platform = new Platform(clock);
-        platform.setCpuState(cpu);
-        platform.setMemory(mem);
-        FrInterruptController ic = new FrInterruptController(platform);
-        platform.setInterruptController(ic);
-        FrEmulator emu = new FrEmulator(platform);
-        emu.setOutputOptions(OutputOption.defaultFormatOptions);
-        emu.setContext(mem, cpu, ic);
+        FrEmulator emu = K5EmuSupport.createEmulator(mem, cpu);
 
         int steps = 0;
         int stopPc = cpu.pc;
