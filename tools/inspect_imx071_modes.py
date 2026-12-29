@@ -940,8 +940,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
 
-    fw_bytes = args.image.read_bytes()
-    sub_bytes = args.subcpu.read_bytes() if args.subcpu.exists() else b""
+    needs_main = args.command not in ("summary", "subcpu-sr", "bayer-nr", "bugs-summary")
+    needs_sub = args.command in ("summary", "subcpu-sr")
+    fw_bytes = args.image.read_bytes() if needs_main else b""
+    sub_bytes = args.subcpu.read_bytes() if needs_sub and args.subcpu.is_file() else b""
 
     if args.command == "spi-defaults":
         out: Any = parse_spi_defaults(fw_bytes)
@@ -994,10 +996,7 @@ def main(argv: list[str] | None = None) -> int:
             "subcpu_sr": parse_subcpu_sr(sub_bytes) if sub_bytes else None,
         }
 
-    if args.json:
-        print(json.dumps(out, indent=2))
-    else:
-        print(json.dumps(out, indent=2))
+    print(json.dumps(out, indent=2))
     return 0
 
 

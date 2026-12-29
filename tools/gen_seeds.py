@@ -19,13 +19,13 @@ def extract_seeds(d: bytes) -> list[int]:
     seeds = set()
     for m in re.finditer(rb"\x9f([\x80-\x8f])(....)([\x97\x9f])", d, re.DOTALL):
         o = m.start()
-        if o % 2:
+        if o % 2 or o + 8 > len(d):
             continue
         reg = m.group(1)[0] & 0xF
         if d[o + 7] != (0x10 | reg):
             continue
         t = struct.unpack(">I", m.group(2))[0] - BASE
-        if not (0 <= t < len(d) - 2) or t % 2:
+        if not (0 <= t <= len(d) - 2) or t % 2:
             continue
         b = d[t:t + 2]
         if b == b"\x17\x81" or b[0] in (0x0F, 0x8F):

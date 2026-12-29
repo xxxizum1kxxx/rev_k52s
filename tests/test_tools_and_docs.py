@@ -121,3 +121,69 @@ def test_all_markdown_relative_links_and_bilingual_pairs_exist():
             rel_path = target.split("#", 1)[0]
             resolved = (md.parent / rel_path).resolve()
             assert resolved.exists(), f"broken link {raw_target!r} in {md.relative_to(ROOT)}"
+
+
+def test_imports_outside_pytest():
+    """Exercise package imports and file entry points without pytest's tools/ path."""
+    import subprocess
+    import sys
+
+    check = """
+from pathlib import Path
+from tools import containing, dump_decomp, emulate_parse, firmware_setup, hw_test, make_debug_card, mkfunc
+from mods import build_fw, common, filmsim
+assert Path(hw_test.mdc.__file__).samefile(make_debug_card.__file__)
+assert Path(common.pfw.__file__).samefile(firmware_setup.pentax_fw.__file__)
+assert common.pfw is build_fw.pfw
+assert common.TARGETS == firmware_setup.TARGETS
+assert common.ROOT == Path.cwd()
+"""
+    for args in (
+        ["-c", check],
+        ["-m", "tools.hw_test", "steps"],
+        ["tools/hw_test.py", "steps"],
+        ["tools/firmware_setup.py", "info"],
+        ["-m", "mods.build_fw", "modules"],
+        ["mods/build_fw.py", "modules"],
+    ):
+        subprocess.run([sys.executable, "-E", *args], cwd=ROOT, check=True, capture_output=True)
+
+
+def test_analysis_helpers_handle_boundaries_and_absent_matches(tmp_path):
+    import gh
+    import pytest
+
+    assert callers.find_callers(b"\x01", callers.BASE) == ([], [])
+    assert not gen_seeds.extract_seeds(bytes.fromhex("9f841000000097"))
+    assert mkfunc.find_start(bytes.fromhex("97201781"), mkfunc.BASE + 2) == mkfunc.BASE + 2
+    assert mkfunc.find_start(b"", mkfunc.BASE + 100) is None
+    assert gh.hex_address("0XABCD") == "abcd"
+    with pytest.raises(ValueError):
+        gh.hex_address("1234,5678")
+
+    assert port_names.find_all(b"aa", b"baaaaa") == [2, 4]
+    src, dst, names, out = (tmp_path / name for name in ("a.bin", "b.bin", "a.tsv", "b.tsv"))
+    src.write_bytes(bytes.fromhex("17819720"))
+    dst.write_bytes(bytes(4))
+    names.write_text("10000000\talpha\n")
+    port_names.main(src, dst, names, out)
+    assert "-\talpha\t10000000\tnone(no anchors)" in out.read_text()
+    with pytest.raises(ValueError, match="Truncated"):
+        port_names.tokens(bytes.fromhex("9f840000"), 0, 8)
+
+
+def test_checked_in_seed_lists_and_symbol_tables():
+    import fr80_asm
+
+    for filename in ("seed_functions.txt", "k5-v116-seeds.txt"):
+        entries = [int(v, 16) for v in (ROOT / "notes" / filename).read_text().splitlines()]
+        assert entries == sorted(set(entries))
+        assert all(gen_seeds.BASE <= v < gen_seeds.BASE + 0xAC0000 and not v % 2 for v in entries)
+    mapped = fr80_asm.load_symbols_from_tsv(ROOT / "notes" / "k5-v116-names.tsv")
+    assert "op_new" in mapped and "SysParam_load" not in mapped
+    body = fr80_asm.load_symbols_from_tsv(ROOT / "notes" / "bodycpu-names.tsv")
+    sub = fr80_asm.load_symbols_from_tsv(ROOT / "notes" / "subcpu-names.tsv")
+    # The Body-CPU jumps to a copied RAM stub at reset. All other symbols are in ROM.
+    assert body.pop("ram_boot_stub") == 0x3E30A
+    assert all(0x80000 <= addr < 0x100000 for addr in body.values())
+    assert sub and all(0 <= addr < 0x40000 for addr in sub.values())

@@ -41,7 +41,7 @@ public class McpContaining extends GhidraScript {
 
 
 def containing(addrs, create=False):
-    hexes = ",".join(a.lower().removeprefix("0x") for a in addrs)
+    hexes = ",".join(gh.hex_address(a) for a in addrs)
     out = json.loads(gh.post("run_script_inline", code=JAVA % ("true" if create else "false", hexes)))
     text = out.get("console_output", str(out))
     text = text.split("--- SCRIPT OUTPUT ---\n", 1)[-1].split("\n\n=== SCRIPT", 1)[0]

@@ -108,3 +108,45 @@ def test_final_bugfix_mnemonics_match_fr80_spec() -> None:
     assert raw[6:8] == bytes.fromhex("b8cc")  # ASR #12, R12
     assert raw[8:10] == bytes.fromhex("b565")  # LSL2 #6, R5
     assert raw[10:12] == bytes.fromhex("60f0")  # LDUB @(R14, 0x0F), R0
+
+
+@pytest.mark.parametrize("source", [
+    "NOP R0", "LD R1", "ADD R0, R1, R2", "MOV R0,",
+    "LD @(R15,0x40),R0", "CALL 3", "CALL:D 3", "BRA 3",
+    ".align 0", ".align -4", "again: NOP\nagain: RET", ".byte 0\nNOP",
+])
+def test_reject_silent_encoding_errors(source):
+    with pytest.raises(asm.AsmError, match="Line"):
+        asm.assemble(source)
+    assert asm.assemble("LD @(R15,0x3C),R0")["bytes_hex"] == "03f0"
+
+
+def test_all_shipped_sources_and_film_table_match_cli():
+    import struct
+
+    from mods import common, filmsim
+
+    syms = asm.load_symbols_from_stubs(common.STUBS_H)
+    assert syms == asm.load_symbols_from_tsv(common.ROOT / "tools" / "names.tsv")
+    sources = [*(common.ROOT / "mods").rglob("*.s"), *(common.ROOT / "tools" / "fremu").glob("*.s")]
+    assert len(sources) == 6
+    for path in sources:
+        bundle = asm.assemble(path.read_text(), syms)
+        raw = bytes.fromhex(bundle["bytes_hex"])
+        assert len(raw) == bundle["size"] > 0
+        if path != filmsim.FILMSIM_ASM:
+            continue
+        start = int(bundle["labels"]["film_table"], 16) - int(bundle["org"], 16)
+        assert raw[start:start + 7] == b"NATIVE\0"
+        for profile in filmsim.list_film_profiles():
+            off = start + profile["id"] * 48
+            assert raw[off:off + 20].rstrip(b"\0").decode("ascii") == profile["name"]
+            assert struct.unpack_from(">9h", raw, off + 20) == profile["r_style"]
+            assert raw[off + 38] == profile["mode_id"]
+            sliders = profile["default_sliders"]
+            fields = (
+                "sat", "hue", "contrast", "sharp", "key", "sharp_mode", "hi_sh_en", "hi_cont", "sh_cont"
+            )
+            assert raw[off + 39:off + 48] == bytes(
+                sliders[key] + (0 if key in ("sharp_mode", "hi_sh_en") else 4) for key in fields
+            )

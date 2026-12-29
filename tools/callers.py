@@ -15,8 +15,8 @@ IMG = pathlib.Path(__file__).resolve().parent.parent / "fw" / "fwdc218b_dec.bin"
 def find_callers(d: bytes, target: int) -> tuple[list[str], list[str]]:
     imm = [hex(BASE + m.start()) for m in re.finditer(re.escape(struct.pack(">I", target)), d)]
     rel = []
-    lo = max(0, target - BASE - 0x1000)
-    hi = min(len(d), target - BASE + 0x1000)
+    lo = max(0, target - BASE - 0x1000) & ~1
+    hi = min(len(d) & ~1, target - BASE + 0x1000)
     for o in range(lo, hi, 2):
         w = struct.unpack(">H", d[o:o + 2])[0]
         if (w >> 12) == 0xD:

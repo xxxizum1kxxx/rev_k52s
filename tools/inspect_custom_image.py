@@ -42,6 +42,11 @@ STOCK_CCM_SLOTS: list[tuple[int, int, str]] = [
     (8, 7, "Monotone"),
 ]
 
+_NEUTRAL_SLIDERS = {
+    "sat": 0, "hue": 0, "contrast": 0, "sharp": 0, "key": 0,
+    "sharp_mode": 0, "hi_sh_en": 0, "hi_cont": 0, "sh_cont": 0,
+}
+
 # Calibrated K-5 IIs Q13 R_style matrices (every row sums to exact 8192).
 # Pentax 4-Seasons & Extended entries match KimHoLau/PDCU-MOD KF->K5IIs pure style.
 FILM_PROFILES: list[dict[str, Any]] = [
@@ -52,7 +57,7 @@ FILM_PROFILES: list[dict[str, Any]] = [
         "mode_id": 28,
         "source": "PDCU-MOD (KF->K-5 IIs Q13)",
         "r_style": (7198, 1159, -165, 1119, 6130, 943, 810, 1588, 5794),
-        "default_sliders": {"sat": 0, "hue": 0, "contrast": 2, "sharp": 0, "key": 0, "sharp_mode": 0, "hi_sh_en": 0, "hi_cont": 0, "sh_cont": 0},
+        "default_sliders": _NEUTRAL_SLIDERS | {"contrast": 2},
         "curve": ("s_curve", 0.16, 0.02, -0.04),
     },
     {
@@ -62,7 +67,7 @@ FILM_PROFILES: list[dict[str, Any]] = [
         "mode_id": 27,
         "source": "PDCU-MOD (KF->K-5 IIs Q13)",
         "r_style": (8224, 67, -99, 620, 7664, -92, 268, 194, 7730),
-        "default_sliders": {"sat": 0, "hue": 0, "contrast": -4, "sharp": 0, "key": 0, "sharp_mode": 0, "hi_sh_en": 0, "hi_cont": 0, "sh_cont": 0},
+        "default_sliders": _NEUTRAL_SLIDERS | {"contrast": -4},
         "curve": ("s_curve", -0.22, 0.05, -0.04),
     },
     {
@@ -72,7 +77,7 @@ FILM_PROFILES: list[dict[str, Any]] = [
         "mode_id": 33,
         "source": "PDCU-MOD (KF->K-5 IIs Q13)",
         "r_style": (7736, 385, 71, -118, 8011, 299, -186, 175, 8203),
-        "default_sliders": {"sat": 0, "hue": 0, "contrast": 0, "sharp": -3, "key": 0, "sharp_mode": 0, "hi_sh_en": 0, "hi_cont": 0, "sh_cont": 0},
+        "default_sliders": _NEUTRAL_SLIDERS | {"sharp": -3},
         "curve": ("s_curve", 0.12, 0.02, -0.02),
     },
     {
@@ -82,7 +87,7 @@ FILM_PROFILES: list[dict[str, Any]] = [
         "mode_id": 29,
         "source": "PDCU-MOD (KF->K-5 IIs Q13)",
         "r_style": (8969, 1010, -1787, -735, 10060, -1133, -1238, 2711, 6719),
-        "default_sliders": {"sat": 0, "hue": 0, "contrast": 2, "sharp": -1, "key": 0, "sharp_mode": 0, "hi_sh_en": 1, "hi_cont": 0, "sh_cont": -2},
+        "default_sliders": _NEUTRAL_SLIDERS | {"contrast": 2, "sharp": -1, "hi_sh_en": 1, "sh_cont": -2},
         "curve": ("s_curve", 0.14, 0.02, -0.02),
     },
     {
@@ -92,7 +97,9 @@ FILM_PROFILES: list[dict[str, Any]] = [
         "mode_id": 30,
         "source": "PDCU-MOD (KF->K-5 IIs Q13)",
         "r_style": (9436, -894, -350, 154, 9509, -1471, 442, -821, 8571),
-        "default_sliders": {"sat": 0, "hue": 0, "contrast": 4, "sharp": 1, "key": 0, "sharp_mode": 0, "hi_sh_en": 1, "hi_cont": 3, "sh_cont": -3},
+        "default_sliders": _NEUTRAL_SLIDERS | {
+            "contrast": 4, "sharp": 1, "hi_sh_en": 1, "hi_cont": 3, "sh_cont": -3,
+        },
         "curve": ("s_curve", 0.18, 0.0, 0.0),
     },
     {
@@ -102,7 +109,7 @@ FILM_PROFILES: list[dict[str, Any]] = [
         "mode_id": 31,
         "source": "PDCU-MOD (KF->K-5 IIs Q13)",
         "r_style": (8939, -1642, 895, 1247, 5915, 1030, 57, 2165, 5970),
-        "default_sliders": {"sat": 0, "hue": 0, "contrast": 1, "sharp": 0, "key": -1, "sharp_mode": 0, "hi_sh_en": 1, "hi_cont": 0, "sh_cont": -1},
+        "default_sliders": _NEUTRAL_SLIDERS | {"contrast": 1, "key": -1, "hi_sh_en": 1, "sh_cont": -1},
         "curve": ("s_curve", 0.12, -0.02, -0.03),
     },
     {
@@ -112,7 +119,9 @@ FILM_PROFILES: list[dict[str, Any]] = [
         "mode_id": 32,
         "source": "PDCU-MOD (KF->K-5 IIs Q13)",
         "r_style": (5924, 2000, 268, 325, 7046, 821, 401, 2237, 5554),
-        "default_sliders": {"sat": 0, "hue": 0, "contrast": 4, "sharp": 1, "key": 3, "sharp_mode": 0, "hi_sh_en": 1, "hi_cont": -4, "sh_cont": 4},
+        "default_sliders": _NEUTRAL_SLIDERS | {
+            "contrast": 4, "sharp": 1, "key": 3, "hi_sh_en": 1, "hi_cont": -4, "sh_cont": 4,
+        },
         "curve": ("s_curve", 0.08, 0.03, -0.02),
     },
     {
@@ -122,7 +131,7 @@ FILM_PROFILES: list[dict[str, Any]] = [
         "mode_id": 100,
         "source": "Design Q13 (white-point locked)",
         "r_style": (7600, 900, -308, 420, 6950, 822, 320, 1750, 6122),
-        "default_sliders": {"sat": 0, "hue": 0, "contrast": 0, "sharp": 0, "key": 0, "sharp_mode": 0, "hi_sh_en": 0, "hi_cont": 0, "sh_cont": 0},
+        "default_sliders": _NEUTRAL_SLIDERS.copy(),
         "curve": ("s_curve", 0.24, 0.04, -0.06),
     },
     {
@@ -132,7 +141,7 @@ FILM_PROFILES: list[dict[str, Any]] = [
         "mode_id": 101,
         "source": "Design Q13 (white-point locked)",
         "r_style": (10650, -1420, -1038, -680, 10820, -1948, -900, -820, 9912),
-        "default_sliders": {"sat": 0, "hue": 0, "contrast": 0, "sharp": 0, "key": 0, "sharp_mode": 0, "hi_sh_en": 0, "hi_cont": 0, "sh_cont": 0},
+        "default_sliders": _NEUTRAL_SLIDERS.copy(),
         "curve": ("s_curve", 0.34, -0.03, 0.01),
     },
     {
@@ -142,7 +151,7 @@ FILM_PROFILES: list[dict[str, Any]] = [
         "mode_id": 102,
         "source": "Design Q13 (white-point locked)",
         "r_style": (9350, -250, -908, 520, 8250, -578, 350, 1450, 6392),
-        "default_sliders": {"sat": 0, "hue": 0, "contrast": 0, "sharp": 0, "key": 0, "sharp_mode": 0, "hi_sh_en": 0, "hi_cont": 0, "sh_cont": 0},
+        "default_sliders": _NEUTRAL_SLIDERS.copy(),
         "curve": ("s_curve", 0.28, -0.02, -0.04),
     },
     {
@@ -152,7 +161,7 @@ FILM_PROFILES: list[dict[str, Any]] = [
         "mode_id": 103,
         "source": "Design Q13 (white-point locked)",
         "r_style": (8680, 320, -808, -120, 8620, -308, -180, 920, 7452),
-        "default_sliders": {"sat": 0, "hue": 0, "contrast": 0, "sharp": 0, "key": 0, "sharp_mode": 0, "hi_sh_en": 0, "hi_cont": 0, "sh_cont": 0},
+        "default_sliders": _NEUTRAL_SLIDERS.copy(),
         "curve": ("s_curve", -0.08, 0.06, -0.05),
     },
 ]
@@ -620,6 +629,8 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "fit-sliders":
         data = build_fit_sliders(fw)
     else:
+        if args.out.is_symlink() or (args.out.exists() and args.out.samefile(args.fw)):
+            ap.error("preview output cannot overwrite firmware or follow a symbolic link")
         data = render_preview_png(fw, args.out)
 
     if args.json:

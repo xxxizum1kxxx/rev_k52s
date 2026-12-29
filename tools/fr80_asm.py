@@ -78,7 +78,7 @@ def load_symbols_from_tsv(path: Path) -> dict[str, int]:
         if not line or line.startswith("#"):
             continue
         parts = line.split("\t")
-        if len(parts) >= 2:
+        if len(parts) >= 2 and parts[0] != "-":
             syms[parts[1].strip()] = int(parts[0].strip(), 16)
     return syms
 
@@ -134,12 +134,18 @@ def _split_args(arg_str: str) -> list[str]:
                 depth += 1
             elif ch == ")":
                 depth -= 1
+                if depth < 0:
+                    raise AsmError("Unexpected closing parenthesis")
             elif ch == "," and depth == 0:
                 args.append("".join(cur).strip())
                 cur = []
                 continue
         cur.append(ch)
+    if depth or in_str:
+        raise AsmError("Unclosed parenthesis or string")
     tail = "".join(cur).strip()
+    if args and (not tail or not all(args)):
+        raise AsmError("Missing operand")
     if tail:
         args.append(tail)
     return args
@@ -207,6 +213,19 @@ def _encode_insn(
     mnemonic: str, args: list[str], pc: int, syms: dict[str, int], pass2: bool
 ) -> bytes:
     op = mnemonic.upper()
+    if pc & 1:
+        raise AsmError(f"Instruction at unaligned address {pc:#x}")
+    if op in ("NOP", "RET", "RET:D", "LEAVE"):
+        arity = 0
+    elif op in BRANCH_OPCODES or op in (
+        "ENTER", "ADDSP", "EXTSB", "EXTUB", "EXTSH", "EXTUH", "STM1", "LDM1",
+        "CALL", "CALL:D", "JMP", "JMP:D",
+    ):
+        arity = 1
+    else:
+        arity = 2
+    if len(args) != arity:
+        raise AsmError(f"{op} expects {arity} operands, got {len(args)}")
 
     def hw(*words: int) -> bytes:
         return b"".join(struct.pack(">H", w & 0xFFFF) for w in words)
@@ -329,30 +348,25 @@ def _encode_insn(
         return hw(0x8F00 | _parse_reglist(args[0], high=True))
     if op == "LDM1":
         return hw(0x8D00 | _parse_reglist_ldm1(args[0]))
-    if op == "CALL":
+    if op in ("CALL", "CALL:D"):
         a0 = args[0].strip()
         if a0.startswith("@"):
-            return hw(0x9710 | _parse_reg(a0[1:]))
+            return hw((0x9710 if op == "CALL" else 0x9F10) | _parse_reg(a0[1:]))
         tgt = resolve(a0)
+        if tgt & 1:
+            raise AsmError(f"Unaligned {op} target: {tgt:#x}")
         disp = (tgt - (pc + 2)) >> 1
         if pass2 and not (-0x400 <= disp <= 0x3FF):
-            raise AsmError(f"CALL disp12 out of range: {disp} ({a0})")
-        return hw(0xD000 | (disp & 0x7FF))
-    if op == "CALL:D":
-        a0 = args[0].strip()
-        if a0.startswith("@"):
-            return hw(0x9F10 | _parse_reg(a0[1:]))
-        tgt = resolve(a0)
-        disp = (tgt - (pc + 2)) >> 1
-        if pass2 and not (-0x400 <= disp <= 0x3FF):
-            raise AsmError(f"CALL:D disp12 out of range: {disp} ({a0})")
-        return hw(0xD800 | (disp & 0x7FF))
+            raise AsmError(f"{op} disp12 out of range: {disp} ({a0})")
+        return hw((0xD000 if op == "CALL" else 0xD800) | (disp & 0x7FF))
     if op == "JMP":
         return hw(0x9700 | _parse_reg(args[0].strip().lstrip("@")))
     if op == "JMP:D":
         return hw(0x9F00 | _parse_reg(args[0].strip().lstrip("@")))
     if op in BRANCH_OPCODES:
         tgt = resolve(args[0])
+        if tgt & 1:
+            raise AsmError(f"Unaligned {op} target: {tgt:#x}")
         disp = (tgt - (pc + 2)) >> 1
         if pass2 and not (-128 <= disp <= 127):
             raise AsmError(f"{op} disp9 out of range: {disp} ({args[0]})")
@@ -370,7 +384,7 @@ def _encode_insn(
             return hw(base_op | (rj << 4) | _parse_reg(rd))
         if src.startswith("@(R15,") and src.endswith(")"):
             disp = resolve(src[6:-1])
-            if op != "LD" or (disp & 3) != 0 or not (0 <= disp <= 0x3FC):
+            if op != "LD" or (disp & 3) != 0 or not (0 <= disp <= 0x3C):
                 raise AsmError(f"Unsupported @(R15, disp) load: {op} {src}")
             return hw(0x0300 | (((disp >> 2) & 0xF) << 4) | _parse_reg(rd))
         if src.startswith("@(R14,") and src.endswith(")"):
@@ -445,12 +459,16 @@ def assemble(source: str, symbols: dict[str, int] | None = None) -> dict[str, An
             try:
                 if op == "LABEL":
                     if not pass2:
+                        if arg in labels:
+                            raise AsmError(f"Duplicate label: {arg}")
                         labels[arg] = pc
                         all_syms[arg] = pc
                     continue
                 low = op.lower()
                 if low == ".org":
                     addr = _eval_expr(arg, all_syms)
+                    if not 0 <= addr <= 0xFFFFFFFF:
+                        raise AsmError(f"Invalid origin: {addr}")
                     if not out:
                         org = addr
                     elif addr < pc:
@@ -460,6 +478,8 @@ def assemble(source: str, symbols: dict[str, int] | None = None) -> dict[str, An
                     pc = addr
                 elif low == ".align":
                     n = _eval_expr(arg, all_syms)
+                    if n <= 0:
+                        raise AsmError("Alignment must be positive")
                     rem = pc % n
                     if rem:
                         pad = n - rem

@@ -435,7 +435,8 @@ def main(argv: list[str] | None = None) -> int:
             "wm8978-audio",
         ),
     )
-    ap.add_argument("--image", type=pathlib.Path, default=pathlib.Path("fw/fwdc218b_dec.bin"))
+    default_image = pathlib.Path(__file__).resolve().parents[1] / "fw" / "fwdc218b_dec.bin"
+    ap.add_argument("--image", type=pathlib.Path, default=default_image)
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
 

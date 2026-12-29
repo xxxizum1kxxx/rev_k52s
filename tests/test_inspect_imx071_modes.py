@@ -87,3 +87,12 @@ def test_real_subcpu_sr_constants_gated():
     assert sr["pixel_shift_q8_x"] == 1313
     assert sr["pixel_shift_q8_y"] == 1329
     assert sr["astro_drift_pct"] < -0.25
+
+
+def test_static_reports_do_not_read_unused_firmware(tmp_path, capsys):
+    import json
+
+    missing = str(tmp_path / "missing.bin")
+    for command in ("bayer-nr", "bugs-summary", "summary"):
+        assert iim.main([command, "--image", missing, "--subcpu", missing, "--json"]) == 0
+        assert json.loads(capsys.readouterr().out)

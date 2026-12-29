@@ -11,6 +11,7 @@
   gh.py post <endpoint> k=v ...      raw POST (JSON body)
 """
 import json
+import re
 import sys
 import urllib.parse
 import urllib.request
@@ -51,8 +52,15 @@ public class McpListing extends GhidraScript {
 """
 
 
+def hex_address(addr):
+    value = addr.strip().lower().removeprefix("0x")
+    if not re.fullmatch(r"[0-9a-f]+", value) or int(value, 16) > 0xFFFFFFFF:
+        raise ValueError(f"Expected a 32-bit hex address, got {addr!r}")
+    return value
+
+
 def listing(addr, n):
-    a = addr.lower().removeprefix("0x")
+    a = hex_address(addr)
     out = json.loads(post("run_script_inline", code=LISTING_JAVA % (a, n)))
     text = out.get("console_output", str(out))
     return text.split("--- SCRIPT OUTPUT ---\n", 1)[-1].split("\n\n=== SCRIPT", 1)[0]

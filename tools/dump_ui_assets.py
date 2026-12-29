@@ -67,6 +67,8 @@ SPRITE_TABLE1_ID_BASE = 1000
 
 def stage1_unrle(src: bytes, start: int, out_len: int) -> tuple[bytes, int]:
     """Exact replica of FR80 Zero-RLE expander at 0x10405382."""
+    if start < 0 or start > len(src) or out_len < 0:
+        raise ValueError("Invalid Zero-RLE range")
     out = bytearray()
     i = start
     end = len(src)
@@ -127,6 +129,8 @@ def parse_string_table(
     if start < 0 or end > len(fw) or start >= end:
         raise ValueError(f"string table 0x{table_addr:08X}..0x{table_end:08X} out of bounds")
     stride = num_langs * 4
+    if stride <= 0 or (end - start) % stride:
+        raise ValueError("Invalid language count or partial string table row")
     n_rows = (end - start) // stride
     rows: list[list[int]] = []
     for r in range(n_rows):
@@ -189,7 +193,7 @@ def inspect_sprite_table(
 ) -> dict[str, Any]:
     desc_off = desc_addr - base
     blob_off = blob_addr - base
-    if desc_off < 0 or desc_off + count * 20 > len(fw):
+    if count < 0 or desc_off < 0 or desc_off + count * 20 > len(fw):
         raise ValueError(f"descriptor table 0x{desc_addr:08X} out of bounds")
     nonzero = 0
     exact_wh = 0
