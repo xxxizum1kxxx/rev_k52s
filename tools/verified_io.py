@@ -3,24 +3,37 @@
 import os
 import pathlib
 import tempfile
+from collections.abc import Mapping
+from contextlib import ExitStack
 
 
 def write_verified(path: pathlib.Path, data: bytes) -> None:
     """Keep the previous file intact on short writes, full disks and read-back errors."""
-    if path.is_symlink() or (path.exists() and not path.is_file()):
-        raise SystemExit(f"Refusing to replace a link or non-file: {path}")
-    if path.exists() and not os.access(path, os.W_OK):
-        raise SystemExit(f"Refusing to replace a read-only file: {path}")
-    staged = None
-    try:
-        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
-            staged = pathlib.Path(stream.name)
-            stream.write(data)
-            stream.flush()
-            os.fsync(stream.fileno())
-        if staged.read_bytes() != data:
-            raise SystemExit(f"Read-back mismatch before replacing {path}")
-        staged.replace(path)
-    finally:
-        if staged is not None:
-            staged.unlink(missing_ok=True)
+    write_verified_files({path: data})
+
+
+def write_verified_files(outputs: Mapping[pathlib.Path, bytes]) -> None:
+    """Check every destination and staged file before publishing any of them.
+
+    Each final rename is atomic. A filesystem cannot commit several renames at once.
+    """
+    for path in outputs:
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            raise SystemExit(f"Refusing to replace a link or non-file: {path}")
+        if path.exists() and (not path.stat().st_mode & 0o222 or not os.access(path, os.W_OK)):
+            raise SystemExit(f"Refusing to replace a read-only file: {path}")
+
+    with ExitStack() as cleanup:
+        staged = {}
+        for path, data in outputs.items():
+            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+                temp = pathlib.Path(stream.name)
+                cleanup.callback(temp.unlink, missing_ok=True)
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            if temp.read_bytes() != data:
+                raise SystemExit(f"Read-back mismatch before replacing {path}")
+            staged[path] = temp
+        for path, temp in staged.items():
+            temp.replace(path)

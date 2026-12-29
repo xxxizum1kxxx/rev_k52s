@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import make_autorun as mar
 import make_debug_card as mdc
 import make_sysparam as msp
-from verified_io import write_verified
+from verified_io import write_verified_files
 
 SCRIPT_FILE = "00077681.541"
 DEVMOD_FILE = "DEVELOP.MOD"
@@ -155,16 +155,6 @@ STEPS: dict[str, Step] = {
 }
 
 
-def _remove_file_and_sidecar(sd_root: pathlib.Path, name: str) -> list[str]:
-    removed = []
-    for candidate in (name, f"._{name}"):
-        p = sd_root / candidate
-        if p.exists() or p.is_symlink():
-            p.unlink()
-            removed.append(candidate)
-    return removed
-
-
 def _is_dump_file(name: str) -> bool:
     return not name.startswith("._") and any(rx.search(name) for rx in DUMP_PATTERNS)
 
@@ -220,18 +210,18 @@ def stage_step(
     step = STEPS[step_key]
     files, emu_info = _prepare_step(step, emulate)
     removed = []
-    for name, data in files.items():
-        write_verified(sd_root / name, data)
-    for name in MANAGED_FILES:
-        if name not in files:
-            removed.extend(_remove_file_and_sidecar(sd_root, name))
-        else:
-            sidecar = sd_root / f"._{name}"
-            if sidecar.is_file() or sidecar.is_symlink():
-                sidecar.unlink()
-                removed.append(sidecar.name)
-    if clean_chkdat:
-        removed.extend(_remove_file_and_sidecar(sd_root, "CHKDAT.541"))
+    managed = (*MANAGED_FILES, "CHKDAT.541") if clean_chkdat else MANAGED_FILES
+    for name in managed:
+        for candidate in (name, f"._{name}"):
+            path = sd_root / candidate
+            if candidate in files or not (path.exists() or path.is_symlink()):
+                continue
+            if not (path.is_symlink() or path.is_file()):
+                raise SystemExit(f"Refusing to remove non-file: {path}")
+            removed.append(candidate)
+    write_verified_files({sd_root / name: data for name, data in files.items()})
+    for name in removed:
+        (sd_root / name).unlink()
     return {"step": step, "written": list(files), "removed": removed, "emu": emu_info}
 
 

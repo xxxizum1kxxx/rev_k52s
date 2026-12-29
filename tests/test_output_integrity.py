@@ -1,6 +1,7 @@
 """Input identity, build guards and failure-safe file publication without stock firmware."""
 import pathlib
 import subprocess
+import zipfile
 
 import firmware_setup
 import pytest
@@ -40,6 +41,35 @@ def test_bad_derivative_does_not_overwrite_prior_import(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="reference hashes"):
         firmware_setup.cmd_import(source)
     assert existing.read_bytes() == b"prior"
+
+
+def test_import_checks_zip_members_before_reading_them(tmp_path, monkeypatch):
+    archive = tmp_path / "firmware.zip"
+    member = firmware_setup.TARGETS["k5iis"]["member"]
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("other.bin", b"x")
+    with pytest.raises(SystemExit, match=r"no fwdc218b\.bin"):
+        firmware_setup.read_input(archive)
+    with zipfile.ZipFile(archive, "a") as z:
+        z.writestr("one/" + member.upper(), b"abc")
+    with pytest.raises(SystemExit, match="unexpected firmware size"):
+        firmware_setup.read_input(archive)
+    monkeypatch.setattr(firmware_setup.pentax_fw, "LAYOUTS", {3: []})
+    assert firmware_setup.read_input(archive) == b"abc"
+    with zipfile.ZipFile(archive, "a") as z:
+        z.writestr("two/" + member, b"abc")
+    with pytest.raises(SystemExit, match="multiple copies"):
+        firmware_setup.read_input(archive)
+
+
+def test_read_only_output_blocks_entire_batch(tmp_path):
+    old = tmp_path / "previous"
+    old.write_bytes(b"original")
+    old.chmod(0o444)
+    with pytest.raises(SystemExit, match="read-only"):
+        verified_io.write_verified_files({tmp_path / "other": b"other", old: b"bad"})
+    assert old.read_bytes() == b"original"
+    assert list(tmp_path.iterdir()) == [old]
 
 
 def test_output_aliases_and_git_failure(tmp_path, monkeypatch):

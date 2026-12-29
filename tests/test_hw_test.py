@@ -118,6 +118,43 @@ def test_failed_emulation_leaves_card_untouched(tmp_path, monkeypatch):
         }
 
 
+def test_second_file_and_cleanup_errors_preserve_previous_step(tmp_path, monkeypatch):
+    import os
+
+    script = tmp_path / hw_test.SCRIPT_FILE
+    marker = tmp_path / hw_test.DEVMOD_FILE
+    previous = tmp_path / hw_test.SYSPARAM_FILE
+    script.write_bytes(b"prior script")
+    previous.write_bytes(b"prior settings")
+    marker.symlink_to(tmp_path / "missing")
+    with pytest.raises(SystemExit, match="link"):
+        hw_test.stage_step(tmp_path, "1", emulate=False)
+    with pytest.raises(SystemExit, match="link"):
+        hw_test.mdc.main(["write", str(tmp_path), "--preset", "enable"])
+    assert script.read_bytes() == b"prior script"
+    marker.unlink()
+    marker.write_bytes(b"prior marker")
+    sidecar = tmp_path / "._AUTORUN.541"
+    sidecar.mkdir()
+    with pytest.raises(SystemExit, match="non-file"):
+        hw_test.stage_step(tmp_path, "1", emulate=False)
+    sidecar.rmdir()
+    calls = 0
+
+    def fail_second_sync(fd):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise OSError("disk full")
+
+    monkeypatch.setattr(os, "fsync", fail_second_sync)
+    with pytest.raises(OSError, match="disk full"):
+        hw_test.stage_step(tmp_path, "1", emulate=False)
+    assert {f.name: f.read_bytes() for f in tmp_path.iterdir()} == {
+        script.name: b"prior script", marker.name: b"prior marker", previous.name: b"prior settings"
+    }
+
+
 def test_lens_backup_ignores_sidecars_and_never_follows_links(tmp_path):
     root = tmp_path / "sd"
     root.mkdir()

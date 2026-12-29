@@ -23,9 +23,9 @@ import sys
 import urllib.error
 
 if __package__:
-    from .verified_io import write_verified
+    from .verified_io import write_verified_files
 else:
-    from verified_io import write_verified
+    from verified_io import write_verified_files
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FW = ROOT / "fw" / "fwdc218b.bin"
@@ -340,9 +340,9 @@ def cmd_write(a):
     data = build(cmds, a.allow_dangerous)
     root = pathlib.Path(a.sd_root)
     root.mkdir(parents=True, exist_ok=True)
-    write_verified(root / script_name(), data)
-    write_verified(root / "DEVELOP.MOD", DEVELOP_MOD)
-    print(f"wrote {root / script_name()} ({len(data)} bytes) and {root / 'DEVELOP.MOD'}")
+    script = root / script_name()
+    write_verified_files({script: data, root / "DEVELOP.MOD": DEVELOP_MOD})
+    print(f"wrote {script} ({len(data)} bytes) and {root / 'DEVELOP.MOD'}")
     for c in cmds:
         print(f"  [{c}]")
 
