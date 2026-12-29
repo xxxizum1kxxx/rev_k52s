@@ -90,3 +90,64 @@ def test_audio_duration_and_strict_threshold() -> None:
     three[200] = three[199]
     assert vvc.classify_dup_pattern(three, 24.0)["dup_ratio"] >= 0.01
     assert vvc.classify_dup_pattern(three, 24.0)["pattern"] != "CLEAN"
+
+
+def test_mixed_case_paths_skip_sidecars_and_directories(tmp_path):
+    for name in ("a.Avi", "c.avi", "b.AVI", "._a.Avi", "d.jpg"):
+        (tmp_path / name).touch()
+    (tmp_path / "dir.AVI").mkdir()
+    assert [p.name for p in vvc.collect_avi_paths([str(tmp_path), str(tmp_path / "b.AVI")])] == [
+        "a.Avi", "b.AVI", "c.avi"
+    ]
+
+
+def test_strict_uses_unrounded_counts_and_combined_json_is_one_document(tmp_path, monkeypatch, capsys):
+    import json
+
+    path = tmp_path / "clip.avi"
+    path.touch()
+    streams = [{"codec_type": "video", "width": 16, "height": 16, "r_frame_rate": "0/0",
+                "avg_frame_rate": "24/1"}]
+    monkeypatch.setattr(vvc, "probe_media_info", lambda path: {"streams": streams})
+    packets = [(i + 1, i) for i in range(202)]
+    packets[1] = packets[0]
+    packets[3] = packets[2]
+    monkeypatch.setattr(vvc, "probe_packets", lambda *args: packets)
+    monkeypatch.setattr(vvc, "calibrate_geometry", lambda *args, **kwargs: {"still": "test"})
+    flags = ["--strict", "--json", "--no-verify-pixels", str(path)]
+    assert vvc.main([*flags, "--calib-still", "s.jpg", "--calib-video", "v.avi"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["calibration"]["still"] == "test"
+    assert report["clips"][0]["fps"] == 24
+    assert report["clips"][0]["dup_count"] == 2
+    packets.pop()
+    assert vvc.main(flags) == 1
+    assert json.loads(capsys.readouterr().out)[0]["frames"] == 201
+
+
+def test_motion_band_bounds_and_streaming(tmp_path, monkeypatch):
+    import pytest
+
+    src = tmp_path / "test.avi"
+    for band in ("-1:4", "1:100", "4:4"):
+        with pytest.raises(ValueError):
+            vvc.analyze_motion_band(src, 256, 32, 24, band)
+    frame = bytes(range(64)) * 8
+    monkeypatch.setattr(vvc, "_gray_frames", lambda cmd, size: iter([frame] * 4))
+    motion = vvc.analyze_motion_band(src, 256, 32, 24, "0:32")
+    assert motion["frames"] == 4
+    assert motion["shift_histogram"] == {0: 3}
+    assert vvc._profile_shift([0, 0, 1, 0], [0, 0, 0, 1], 1) == 1
+    assert vvc._profile_shift([0, 0, 0, 1], [0, 0, 1, 0], 1) == -1
+
+
+def test_calibration_never_overwrites_source(tmp_path, monkeypatch):
+    import pytest
+
+    still = tmp_path / "test_mid.png"
+    still.write_bytes(b"original")
+    streams = [{"codec_type": "video", "width": 16, "height": 16}]
+    monkeypatch.setattr(vvc, "probe_media_info", lambda path: {"streams": streams})
+    with pytest.raises(ValueError, match="overwrite"):
+        vvc.calibrate_geometry(still, tmp_path / "test.avi", out_dir=tmp_path)
+    assert still.read_bytes() == b"original"
