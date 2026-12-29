@@ -41,8 +41,8 @@ public class K5BodyCpuHarness {
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length < 1) {
-            System.err.println("usage: K5BodyCpuHarness <bodycpu_fr.bin>");
+        if (args.length < 1 || (args.length > 1 && "--disasm".equals(args[1]) && args.length < 4)) {
+            System.err.println("usage: K5BodyCpuHarness <bodycpu_fr.bin> [--disasm S E]");
             System.exit(2);
         }
         File image = new File(args[0]);
@@ -50,8 +50,8 @@ public class K5BodyCpuHarness {
                 image, BASE, K5EmuSupport.rwx(RAM_BASE, RAM_SIZE));
 
         if (args.length >= 4 && "--disasm".equals(args[1])) {
-            int start = (int) Long.parseUnsignedLong(args[2].replaceFirst("^0[xX]", ""), 16);
-            int end = (int) Long.parseUnsignedLong(args[3].replaceFirst("^0[xX]", ""), 16);
+            int start = Integer.parseUnsignedInt(args[2].replaceFirst("^0[xX]", ""), 16);
+            int end = Integer.parseUnsignedInt(args[3].replaceFirst("^0[xX]", ""), 16);
             K5EmuSupport.disassemble(mem, start, end, true, false);
             return;
         }

@@ -420,8 +420,8 @@ public class K5AutorunHarness {
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length < 2) {
-            System.err.println("usage: K5AutorunHarness <fw_dec.bin> --dump-tables | --probe-all | --probe-handshake | --run ARG");
+        if (args.length < 2 || (("--run".equals(args[1]) || "--run-trace".equals(args[1])) && args.length < 3)) {
+            System.err.println("usage: K5AutorunHarness <fw_dec.bin> --dump-tables | --probe-all | --probe-handshake | --run ARG | --run-trace ARG");
             System.exit(2);
         }
         File image = new File(args[0]);

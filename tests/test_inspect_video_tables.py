@@ -6,10 +6,11 @@ import struct
 import subprocess
 
 import inspect_video_tables as ivt
+import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FW_PATH = ROOT / "fw" / "fwdc218b_dec.bin"
-FREMU_DIR = ROOT / "tools" / "nikon-firmware-tools"
+FREMU_DIR = ROOT / "tools" / "nikon-firmware-tools" / "Java" / "Emulator"
 
 
 def test_parse_resolutions_synthetic():
@@ -77,7 +78,7 @@ def test_estimate_bitrate_budget():
 
 def test_real_firmware_video_tables_gated():
     if not FW_PATH.exists():
-        return
+        pytest.skip("fw/fwdc218b_dec.bin not present")
     fw = FW_PATH.read_bytes()
     res = ivt.parse_resolutions(fw)
     assert res["count"] == 12
@@ -123,7 +124,7 @@ def test_real_firmware_video_tables_gated():
 
 def test_video_hud_fremu_poc_gated(tmp_path: pathlib.Path):
     if not (FW_PATH.exists() and FREMU_DIR.is_dir()):
-        return
+        pytest.skip("decoded FR80 firmware or FrEmulator not present")
     out_dir = tmp_path / "video_hud"
     proc = subprocess.run(
         [str(ROOT / "tools" / "fremu" / "build.sh"), "--video-hud", "--out-dir", str(out_dir)],

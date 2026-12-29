@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import itertools
 import pathlib
 import struct
@@ -13,6 +14,11 @@ import pytest
 from mods import bugfix, build_fw, common, filmsim, tweaks, video
 
 HAS_FW = common.STOCK_ENC.is_file() and common.STOCK_DEC.is_file()
+HAS_FREMU = (common.ROOT / "tools" / "nikon-firmware-tools" / "Java" / "Emulator").is_dir()
+needs_dual_emulators = pytest.mark.skipif(
+    not HAS_FW or not HAS_FREMU or importlib.util.find_spec("unicorn") is None,
+    reason="stock firmware, FrEmulator or Unicorn not present",
+)
 
 
 def test_normalize_enabled_modules_always_enables_bugfix_first() -> None:
@@ -61,7 +67,7 @@ def test_stock_rollback_image_zero_diff() -> None:
     assert hashlib.sha256(common.STOCK_DEC.read_bytes()).hexdigest() == common.STOCK_DEC_SHA256
 
 
-@pytest.mark.skipif(not HAS_FW, reason="stock firmware files not present in fw/")
+@needs_dual_emulators
 def test_default_bugfix_only_build_with_live_dual_emulator_gates() -> None:
     """Default build (no optional modules) must apply all 20 bugfixes and touch 0 FilmSim bytes."""
     res = build_fw.build_firmware(enable_modules=(), skip_emu=False)
@@ -89,7 +95,7 @@ def test_default_bugfix_only_build_with_live_dual_emulator_gates() -> None:
     assert hashlib.sha256(common.STOCK_DEC.read_bytes()).hexdigest() == common.STOCK_DEC_SHA256
 
 
-@pytest.mark.skipif(not HAS_FW, reason="stock firmware files not present in fw/")
+@needs_dual_emulators
 def test_bugfix_plus_filmsim_build_with_live_dual_emulator_gates() -> None:
     """Enabling `filmsim` must layer 12-slot 20-lang FilmSim cleanly onto mandatory `bugfix`."""
     res = build_fw.build_firmware(enable_modules=("filmsim",), true_raw=True, skip_emu=False)
@@ -177,7 +183,7 @@ def _assert_video_payload(
         assert common.BASE + video.CAVE_START <= ptr < common.BASE + video.CAVE_END
 
 
-@pytest.mark.skipif(not HAS_FW, reason="stock firmware files not present in fw/")
+@needs_dual_emulators
 def test_bugfix_plus_video_build_with_live_emulator_gates() -> None:
     """Run FrEmulator V0..V3 with the three custom 24p modes and exposure lock."""
     res = build_fw.build_firmware(enable_modules=("video",), skip_emu=False)
@@ -196,7 +202,7 @@ def test_bugfix_plus_video_build_with_live_emulator_gates() -> None:
     assert hashlib.sha256(common.STOCK_DEC.read_bytes()).hexdigest() == common.STOCK_DEC_SHA256
 
 
-@pytest.mark.skipif(not HAS_FW, reason="stock firmware files not present in fw/")
+@needs_dual_emulators
 def test_all_modules_bugfix_filmsim_video_combined_build() -> None:
     """Deduplicate built-in video tweaks while keeping true_raw and disjoint patch ranges."""
     res = build_fw.build_firmware(
@@ -278,7 +284,7 @@ def test_experimental_opt_in_cli_tweaks_and_sd_write_readback(
     assert stock_out.read_bytes() == common.STOCK_ENC.read_bytes()
 
 
-@pytest.mark.skipif(not HAS_FW, reason="stock firmware files not present in fw/")
+@needs_dual_emulators
 def test_video_diag_d1_build_with_live_emulator_gate() -> None:
     """D1 diagnostic build keeps stock 4:2:0 + 879 KiB staging and enables VSYNC/ENC OSD probe."""
     with pytest.raises(SystemExit, match="require --enable video"):

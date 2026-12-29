@@ -16,6 +16,7 @@ import inspect_custom_image as ici  # noqa: E402
 
 FW = ROOT / "fw" / "fwdc218b_dec.bin"
 FREMU_BUILD = ROOT / "tools" / "fremu" / "build.sh"
+FREMU_DIR = ROOT / "tools" / "nikon-firmware-tools" / "Java" / "Emulator"
 
 
 def _make_synthetic_fw() -> bytes:
@@ -126,7 +127,7 @@ def test_real_fw_matches_pdcu_mod_style_matrices() -> None:
         assert by_name[mode] == want, f"{mode} mismatch"
 
 
-@pytest.mark.skipif(not FW.exists() or not FREMU_BUILD.exists(), reason="fw/ or FrEmulator missing")
+@pytest.mark.skipif(not FW.is_file() or not FREMU_DIR.is_dir(), reason="fw/ or FrEmulator missing")
 def test_fremu_filmsim_demo_integration(tmp_path: pathlib.Path) -> None:
     proc = subprocess.run(
         [str(FREMU_BUILD), "--filmsim-demo", "--out-dir", str(tmp_path)],

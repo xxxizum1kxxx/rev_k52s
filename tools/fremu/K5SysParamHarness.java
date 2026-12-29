@@ -63,30 +63,24 @@ public class K5SysParamHarness {
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length < 2) {
-            System.err.println("usage: K5SysParamHarness <fw_dec.bin> --disasm S E | --run ARG | --probe-all | --keys");
+        if (args.length < 2 || ("--disasm".equals(args[1]) && args.length < 4)
+                || (("--run".equals(args[1]) || "--run-trace".equals(args[1])) && args.length < 3)) {
+            System.err.println("usage: K5SysParamHarness <fw_dec.bin> --disasm S E | --run ARG | --run-trace ARG | --probe-all | --probe-getters");
             System.exit(2);
         }
         File image = new File(args[0]);
         String mode = args[1];
 
         if ("--disasm".equals(mode)) {
-            int start = (int) Long.parseUnsignedLong(args[2].replaceFirst("^0[xX]", ""), 16);
-            int end = (int) Long.parseUnsignedLong(args[3].replaceFirst("^0[xX]", ""), 16);
+            int start = Integer.parseUnsignedInt(args[2].replaceFirst("^0[xX]", ""), 16);
+            int end = Integer.parseUnsignedInt(args[3].replaceFirst("^0[xX]", ""), 16);
             K5EmuSupport.disassemble(K5EmuSupport.loadStandardFirmware(image), start, end, false, true);
             return;
         }
-        if ("--run".equals(mode)) {
+        if ("--run".equals(mode) || "--run-trace".equals(mode)) {
             Path p = Path.of(args[2]);
             byte[] data = Files.exists(p) ? Files.readAllBytes(p) : args[2].getBytes(StandardCharsets.US_ASCII);
-            RunResult res = runLoad(image, data, false, false);
-            printRunResult(res);
-            return;
-        }
-        if ("--run-trace".equals(mode)) {
-            Path p = Path.of(args[2]);
-            byte[] data = Files.exists(p) ? Files.readAllBytes(p) : args[2].getBytes(StandardCharsets.US_ASCII);
-            RunResult res = runLoad(image, data, true, false);
+            RunResult res = runLoad(image, data, "--run-trace".equals(mode), false);
             printRunResult(res);
             return;
         }

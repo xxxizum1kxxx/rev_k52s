@@ -31,6 +31,7 @@ public class ReportStats extends GhidraScript {
 			int bad = 0;
 			var it = currentProgram.getBookmarkManager().getBookmarksIterator(BookmarkType.ERROR);
 			while (it.hasNext()) {
+				monitor.checkCancelled();
 				Bookmark b = it.next();
 				bad++;
 				regions.merge(String.format("%08x", b.getAddress().getOffset() & ~0xFFFFFL), 1, Integer::sum);
@@ -48,25 +49,31 @@ public class ReportStats extends GhidraScript {
 					.forEach(e -> out.println("  " + e.getKey() + " " + e.getValue() + " " + samples.get(e.getKey())));
 
 			DecompInterface di = new DecompInterface();
-			di.openProgram(currentProgram);
-			for (String probe : PROBES) {
-				Address s = find(null, (probe + "\0").getBytes("ISO-8859-1"));
-				out.println("\n=== probe \"" + probe + "\" at " + s);
-				if (s == null) {
-					continue;
+			try {
+				if (!di.openProgram(currentProgram)) {
+					throw new IllegalStateException(di.getLastMessage());
 				}
-				int shown = 0;
-				for (Reference r : getReferencesTo(s)) {
-					Function f = getFunctionContaining(r.getFromAddress());
-					out.println("  ref from " + r.getFromAddress() + " in " + (f == null ? "<no function>" : f.getName()));
-					if (f != null && shown++ < 1) {
-						DecompileResults res = di.decompileFunction(f, 120, monitor);
-						out.println(res.decompileCompleted() ? res.getDecompiledFunction().getC()
-								: "  decompile failed: " + res.getErrorMessage());
+				for (String probe : PROBES) {
+					monitor.checkCancelled();
+					Address s = find(null, (probe + "\0").getBytes("ISO-8859-1"));
+					out.println("\n=== probe \"" + probe + "\" at " + s);
+					if (s == null) {
+						continue;
+					}
+					int shown = 0;
+					for (Reference r : getReferencesTo(s)) {
+						Function f = getFunctionContaining(r.getFromAddress());
+						out.println("  ref from " + r.getFromAddress() + " in " + (f == null ? "<no function>" : f.getName()));
+						if (f != null && shown++ < 1) {
+							DecompileResults res = di.decompileFunction(f, 120, monitor);
+							out.println(res.decompileCompleted() ? res.getDecompiledFunction().getC()
+									: "  decompile failed: " + res.getErrorMessage());
+						}
 					}
 				}
+			} finally {
+				di.dispose();
 			}
-			di.dispose();
 		}
 	}
 }

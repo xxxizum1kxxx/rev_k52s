@@ -90,7 +90,7 @@ public final class K5EmuSupport {
         Pattern p = Pattern.compile("\"" + Pattern.quote(field) + "\"\\s*:\\s*\"(0x[0-9a-fA-F]+)\"");
         Matcher m = p.matcher(json);
         if (!m.find()) throw new IllegalArgumentException("Missing field: " + field);
-        return (int) Long.parseUnsignedLong(m.group(1).substring(2), 16);
+        return Integer.parseUnsignedInt(m.group(1).substring(2), 16);
     }
 
     static byte[] parseBytesHex(String json) {
@@ -98,6 +98,7 @@ public final class K5EmuSupport {
         Matcher m = p.matcher(json);
         if (!m.find()) throw new IllegalArgumentException("Missing bytes_hex");
         String hex = m.group(1);
+        if ((hex.length() & 1) != 0) throw new IllegalArgumentException("Incomplete byte in bytes_hex");
         byte[] out = new byte[hex.length() / 2];
         for (int i = 0; i < out.length; i++) {
             out[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);

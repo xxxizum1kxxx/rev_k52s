@@ -1,9 +1,11 @@
 """Unit tests for Unicorn ARM Cortex-M3 Sub-CPU emulator helper."""
+import importlib
 import pathlib
 
-import emulate_subcpu
 import pytest
 
+pytest.importorskip("unicorn")
+emulate_subcpu = importlib.import_module("emulate_subcpu")
 SUBCPU_PATH = pathlib.Path(__file__).resolve().parent.parent / "fw" / "subcpu_arm.bin"
 
 
@@ -13,6 +15,18 @@ def test_call_thumb_synthetic_add():
     img[0x200:0x204] = b"\x40\x18\x70\x47"
     mu = emulate_subcpu.make_emulator(bytes(img))
     assert emulate_subcpu.call_thumb(mu, 0x200, (17, 25)) == 42
+
+
+def test_invalid_probes_fail_before_mutating_an_emulator():
+    with pytest.raises(ValueError, match="at most 3"):
+        emulate_subcpu.call_thumb(None, 0, (1, 2, 3, 4))
+    with pytest.raises(ValueError, match="positive"):
+        emulate_subcpu.call_thumb(None, 0, max_insns=0)
+    with pytest.raises(ValueError, match="same length"):
+        emulate_subcpu.probe_mfs4_txrx(None, b"abc", b"a")
+    for size in (0, 257):
+        with pytest.raises(ValueError, match="nonempty"):
+            emulate_subcpu.probe_mfs4_txrx(None, bytes(size), bytes(size))
 
 
 @pytest.mark.skipif(not SUBCPU_PATH.exists(), reason="fw/subcpu_arm.bin not present")
