@@ -45,12 +45,31 @@ For Q13 linear gain `g >= 0x2000` (`8192 = 1.0×`), `cis_calc_4ch_pga_gain` (`0x
 
 $$\text{code}_{ch} = \min\!\left(\text{0x0EFF},\; \left\lfloor \left(1.0 - \frac{8192.0}{g_{ch}}\right) \times 4095.0 + 0.5 \right\rfloor\right)$$
 
-Verified live in FrEmulator (`tools/fremu/build.sh --imx071-probe`, `1,738` steps):
-- `1× (ISO 100)` → **`0`**
-- `2× (ISO 200)` → **`2048`**
-- `4× (ISO 400)` → **`3071`**
-- `8× (ISO 800)` → **`3583`**
-- `16× (ISO 1600)` → **`3839`** (`0x0EFF` ceiling, `+24.08 dB`)
+The [stock PGA check](../tools/fremu/K5Imx071Harness.java) executes 1,738 instructions in FrEmulator and checks codes 0, 2048, 3071 and 3839 for 1×, 2×, 4× and 16×. The last value is the `0x0EFF` ceiling. The driver test below also produces 3583 at 8×.
+
+### 3.1 Movie gain from metering to the sensor and ISP
+
+Run `python -m pytest -q tests/test_fremu_harnesses.py -k video_mod_gated` with local 1.07 firmware and FrEmulator. The [test](../tools/fremu/K5MovieGainChecks.java) supplies six samples where the AE solver returns. It models the camera mode, timing inputs, shutter device call and SPI endpoint. Firmware instructions copy the samples, calculate shutter registers, split the gain, construct SPI commands and write to memory-backed ISP registers. The experiment supplies no sensor pixels, physical histogram or recorded brightness measurements.
+
+- At `1055195E` the service prepares a new batch. `104F2708` copies six original gains from AE object `+D0` to LiveView object `+3588`. In the test, `+3574` selects zero-based slot 2 for a separate copy at `+3550`. The video hook at `10551A6E` changes this copy.
+- `105474B8` handles the per-frame updates. Shutter and gain indices are at `+3570` and `+3572`. The second hook at `1054755E` reads an original slot. Seven calls select `0,1,2,3,4,5,5`. The service copy, all six slots and the AE source remain unchanged during these updates. Each hook compensates its own input once.
+- `10553CB8` applies calibration to four channels and `10697890` calculates the analog codes. `10553D4C → 1069786C → 106AE5D8` prepares the write to sensor registers `2C..33`. `10549EF8 → 1052348E` sends the digital gain to four ISP banks. Each bank retains the low 11 bits at `+D4/D6/D8/DA`.
+- Three LiveView modes, two calibration paths and 16 ISO selections each run in standby, recording and seven per-frame updates. All 864 checks verify a ten-byte SPI request, four analog gain codes and 16 ISP writes.
+
+### 3.2 Two corrections in the optional video module
+
+**Short exposures with Auto ISO.** Let `g` be metered Q13 gain (8192 is unity), `a` metered time and `t` applied shutter time, both in microseconds. At `g = 16384, a = t = 250`, the previous calculation `((g >> 4) × (a >> 2)) / max(1, t >> 6)` yielded 21162, an excess of 29.16%. The module now keeps the 64-bit product from `MULU`, restores `MDH` after `DIV0U` and runs 32 `DIV1` steps to compute `floor(g × a / t)`. A quotient wider than 32 bits saturates immediately. The initial Auto ISO range is `8192..1048576`. A zero timing input preserves the incoming gain. Both times start at 20833 on cold boot.
+
+**Digital gain at high ISO.** Let `s` be the analog gain split stored at LiveView object `+42AC`. `10551DBA..105520AC` derives it from the mode and calibration. The test copies the two 11703 values at image addresses `10008164/66` to the simulated settings object. It also exercises the 8192 path via option `52`. An individual camera may have different calibration values.
+
+| LiveView mode | Coefficient | Split `s` | Maximum applied Q13 gain |
+| --- | ---: | ---: | ---: |
+| `10`, `02` | 11703 | 45875 | 366999 |
+| `10`, `02` | 8192 | 65536 | 524287 |
+| `04` (control) | 11703 | 28740 | 229919 |
+| `04` (control) | 8192 | 41057 | 328455 |
+
+For a gain request `q > s`, stock code calculates `floor(1024 × q / s)` and shifts right by two before writing to the ISP. At `q = 8 × s` the 11-bit field wraps to zero. With `s = 45875`, raising the ISO selection from 3200 to 4500 previously changed the register value from 1462 to 20. The [module](../mods/video/video.s) now limits overridden requests to `8 × s − 1` for a nonzero split, giving 2047 in this example. AE-L saves the applied value. Stock metering without an override bypasses the limit. All menu selections remain available, and the highest ones can produce identical output.
 
 ## 4. 23-Row HD/VD Timing Tables (`27 MHz` Master Clock)
 

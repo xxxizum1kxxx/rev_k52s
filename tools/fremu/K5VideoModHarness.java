@@ -353,13 +353,18 @@ public class K5VideoModHarness {
         }
     }
 
-    private static int compensatedGain(int gain, int ae, int applied) {
+    static final int[] MANUAL_GAINS = {0x2000, 0x2D41, 0x4000, 0x5A82, 0x8000, 0xB505, 0x10000, 0x16A0A,
+                                        0x20000, 0x2D414, 0x40000, 0x5A828, 0x80000, 0xB5050, 0x100000};
+
+    static int compensatedGain(int gain, int ae, int applied) {
         if (ae == 0 || applied == 0) return gain;
         return (int) Math.max(0x2000, Math.min(0x100000, (long) gain * ae / applied));
     }
 
     private static void checkMovieExposure(FrEmulator emu, FrCPUState cpu, DebuggableMemory mem)
             throws Exception {
+        // Isolate the requested gain from the downstream hardware limit in these cases.
+        mem.store32(LV_OBJ + 0x42AC, 0);
         // Synthetic CCisDriver periods in us and line times in ns. Exercise all menu Tv positions.
         int[] times = {0, 0, 41666, 40000, 33333, 20833, 20000, 16667, 10417, 10000,
                        8000, 5556, 4000, 2857, 2000, 1333, 1000, 667, 500, 250};
@@ -414,17 +419,39 @@ public class K5VideoModHarness {
             }
         }
         // The ISO row can override the mode's initial selection, including TAv's Auto ISO.
-        int[] manual = {0x2000, 0x2D41, 0x4000, 0x5A82, 0x8000, 0xB505, 0x10000, 0x16A0A,
-                        0x20000, 0x2D414, 0x40000, 0x5A828, 0x80000, 0xB5050, 0x100000};
         for (int mode = 0; mode <= 3; mode++) {
             mem.store32(VID_STATE + 8, mode);
-            for (int i = 0; i < manual.length; i++) {
+            for (int i = 0; i < MANUAL_GAINS.length; i++) {
                 mem.store32(VID_STATE + 0x10, i + 1);
-                checkMovieGain(emu, cpu, mem, 0x23457, manual[i]);
+                checkMovieGain(emu, cpu, mem, 0x23457, MANUAL_GAINS[i]);
             }
         }
         System.out.printf("Video exposure: %d shutter, %d Auto ISO, %d manual ISO at both hooks [PASS]%n",
-                count, ratios, 4 * manual.length);
+                count, ratios, 4 * MANUAL_GAINS.length);
+    }
+
+    private static void checkSplitBoundaries(FrEmulator emu, FrCPUState cpu, DebuggableMemory mem)
+            throws Exception {
+        mem.store32(VID_STATE + 12, 19);
+        mem.store32(VID_STATE + 0x10, 0);
+        mem.store32(VID_STATE + 0x4C, 250);
+        mem.store32(VID_STATE + 0x50, 250);
+        for (int split : new int[]{28740, 41057, 45875, 65536, 131072}) {
+            mem.store32(LV_OBJ + 0x42AC, split);
+            mem.store32(VID_STATE + 8, 2);
+            int limit = 8 * split - 1;
+            for (int gain = limit - 1; gain <= limit + 2; gain++) {
+                checkMovieGain(emu, cpu, mem, gain, Math.min(gain, limit));
+            }
+            // A frozen high gain follows the current ceiling. Stock P without an override passes through.
+            mem.store32(VID_STATE + 8, 0);
+            mem.store32(VID_STATE + 0x14, 1);
+            mem.store32(VID_STATE + 0x1C, 0x100000);
+            checkMovieGain(emu, cpu, mem, 0x2000, limit);
+            mem.store32(VID_STATE + 0x14, 0);
+            checkMovieGain(emu, cpu, mem, 0x100000, 0x100000);
+        }
+        mem.store32(LV_OBJ + 0x42AC, 0);
     }
 
     static int turnDialNative(FrEmulator emu, FrCPUState cpu, DebuggableMemory mem,
@@ -1032,6 +1059,7 @@ public class K5VideoModHarness {
         }
 
         checkMovieExposure(emu, cpu, mem);
+        checkSplitBoundaries(emu, cpu, mem);
 
         // 2) Continue past the override into the stock SVR/SHR conversion at all three rates.
         mem.store32(VID_STATE + 0x08, 2);
@@ -1413,6 +1441,7 @@ public class K5VideoModHarness {
             throw new AssertionError("V3: 4 GiB rollover failed 1-shot SWR auto-continue pulse");
         }
 
+        new K5MovieGainChecks(emu, cpu, mem).verify();
         System.out.printf(
                 "PASS: K5VideoModHarness verified V0(isolation/FilmSim), V1(3 modes + PAR3:2 + YUV"
                         + (is422 ? "422" : "420") + " + OpenDML AVI 24p), "

@@ -1106,10 +1106,9 @@ vog_tav_ok:
     MOV R4, R9
 
 vog_overridden:
-    LDI:8 #0x54, R13
-    ST R9, @(R13,R10)           // last_applied_g_q13 = R9
-    LDI:8 #0x01, R0
-    BRA vog_pop
+    // Keep all later hook and table addresses stable by using the end of the cave.
+    LDI:32 #video_store_gain, R12
+    JMP @R12
 
 vog_record_stock:
     LDI:8 #0x54, R13
@@ -1130,8 +1129,8 @@ vog_pop:
     RET
 
 // Hook @ 0x10551A62 (LiveViewService::update_ae standby gate): replaces 12B (a800 e304 9f8c 1055 1b8e 970c)
-// When R0 == 0 (Standby LV START) in -MV with active ISO/TAv/AE-L override, forces unity 0x400 CIS
-// scale and enters video_gain_commit_hook (0x10551A6E) so Standby LV & Histogram are 100% WYSIWYG!
+// When R0 == 0 (Standby LV START) in -MV with an active gain override, request unity
+// 0x400 CIS scale and enter the same gain commit hook (0x10551A6E) as recording.
 video_standby_ae_gate_hook:
     CMP #0x0, R0
     BNE vsag_commit
@@ -1212,8 +1211,8 @@ vgc_done:
     JMP @R12
 
 // Hook @ 0x1054755E (per-VSYNC live gain commit loop in 0x105474B8): replaces 8B (018d a280 b42d 0000)
-// Runs on EVERY VSYNC in both Standby -MV LiveView (feeding LV display & Histogram!) and Movie
-// Recording frames 1..N, locking sensor 4-ch PGA + ISP digital gain to the exact WYSIWYG target!
+// Each frame starts from an original AE slot. Use the same gain calculation as the
+// service hook before stock code splits the result between the four PGAs and ISP.
 video_vsync_gain_hook:
     LDUH @(R13,R8), R13
     ADDN R8, R0
@@ -3522,3 +3521,27 @@ diag_osd_enable:
     .word 0
 fmt_mv_diag:
     .asciz "DIAG V:%u E:%u"
+
+.align 2
+// Tail of video_override_gain_q13. R8 = LiveViewService, R9 = gain, R10 = VID_STATE.
+video_store_gain:
+    // The stock service and VSYNC code split Q13 gain at lv_obj+0x42AC.
+    // Above that split the ISP receives floor(gain * 256 / split) in 11 bits.
+    // Saturate at 8 * split - 1 before either path can wrap 0x800 to zero.
+    LDI:20 #0x042AC, R13
+    LD @(R13,R8), R1
+    CMP #0x0, R1
+    BEQ vog_save                // no split configured yet
+    MOV R9, R0
+    LSR #3, R0
+    CMP R1, R0
+    BC vog_save                 // floor(gain / 8) < split
+    LSL #3, R1
+    ADDN2 #-0x01, R1
+    MOV R1, R9
+vog_save:
+    LDI:8 #0x54, R13
+    ST R9, @(R13,R10)           // AE-L snapshots the applied gain
+    LDI:8 #0x01, R0
+    LDI:32 #vog_pop, R12
+    JMP @R12

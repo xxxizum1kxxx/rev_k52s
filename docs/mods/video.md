@@ -13,9 +13,9 @@ python3 mods/build_fw.py write-sd --enable video --sd-root "/Volumes/K-5 II s"
 > Background on the M-JPEG pipeline, bitrate tables, `4:2:2` pools, and `TimingMgr` rows is documented in [../../notes/video-mjpeg-and-limits.md](../../notes/video-mjpeg-and-limits.md) and [../../notes/imx071-sensor-modes.md](../../notes/imx071-sensor-modes.md).
 
 > [!NOTE]
-> Verified in Nikon FrEmulator (`tools/fremu/K5VideoModHarness.java`) and on **real PENTAX K-5 IIs (1.07) hardware** using duplicate-frame checks with sampled pixel comparisons (`tools/verify_video_clips.py`). `Mode 0 1080p25` (`0.0%` dup), `Mode 0 720p30` (`0.3%` dup), `Mode 2 3x3 Open-Gate 1616×1072` (`0.0%` dup, 408/408), and `Mode 3 2.39:1 Wide 2176×912` (`0.7%` real dup, `CLEAN`) pass cleanly with `PAR ≈ 1.00`. See **Section 8** below for exact measured limits (`YUV 4:2:0` default, `1080p30` and `48p` hardware walls). Always keep a `stock` rollback image ready (`MENU + Power-ON`).
+> The frame-rate measurements below come from clips recorded on a **PENTAX K-5 IIs (1.07)** with an earlier version of the module. The duplicate-frame check uses sampled pixel comparisons (`tools/verify_video_clips.py`). `Mode 0 1080p25` (`0.0%` dup), `Mode 0 720p30` (`0.3%` dup), `Mode 2 3x3 Open-Gate 1616×1072` (`0.0%` dup, 408/408), and `Mode 3 2.39:1 Wide 2176×912` (`0.7%` real dup, `CLEAN`) pass cleanly with `PAR ≈ 1.00`. See **Section 8** below for exact measured limits (`YUV 4:2:0` default, `1080p30` and `48p` hardware walls). Always keep a `stock` rollback image ready (`MENU + Power-ON`).
 
-Enabling either optional module reserves 512 bytes at the low end of SRAM pool 8 once. Capacity falls from 393 units to 391. A bugfix-only build leaves the pool table unchanged. The new layout passed [allocator stress and boot emulation](../../notes/rtos-scheduling.md). Hardware observations and samples predate this change. The new layout has no camera validation.
+Enabling either optional module reserves 512 bytes at the low end of SRAM pool 8 once. Capacity falls from 393 units to 391. A bugfix-only build leaves the pool table unchanged. The new layout passed [allocator stress and boot emulation](../../notes/rtos-scheduling.md). The new layout and both exposure corrections below have only been tested in emulation.
 
 ## 1. Architecture & Isolation
 
@@ -55,15 +55,16 @@ The CLI tweaks `--clean-hdmi` and `--no-25min` are automatically deduplicated wh
 
 | Exposure Mode | Aperture | Shutter | ISO |
 | --- | --- | --- | --- |
-| `Auto (P)` | stock | auto | auto |
-| `Fixed Av` | locked (`cam_param 0x010F = Fixed`) | auto | auto |
-| `Cinema TAv` | locked | `180°` (= frame period / 2: `1/48` @ 24p, `1/60` @ 30p) or manual | auto, compensated for the locked shutter |
-| `Manual (M)` | locked | manual `1/24 .. 1/4000 s` | manual `ISO 100 .. 12800` |
+| `Auto (P)` | stock | auto | auto or manual |
+| `Fixed Av` | locked (`cam_param 0x010F = Fixed`) | auto | auto or manual |
+| `Cinema TAv` | locked | starts at `180°`, adjustable to auto or manual | starts at auto, allows manual selection |
+| `Manual (M)` | locked | auto, `180°` or manual | starts at ISO 200 if previously auto, adjustable |
 
-- The K-mount aperture is a mechanical stop-down lever: set it before recording via Rear Dial; it cannot move silently mid-take.
-- **True WYSIWYG LiveView & Histogram**: Both Standby `-MV` LiveView (`0x10551A62`, unity `0x0400` display scale) and the per-VSYNC hardware gain loop (`0x1054755E`) lock sensor 4-channel PGA + ISP digital gain on every frame, so rear LCD brightness, LiveView Histogram, and recorded `.AVI` frames all reflect actual manual exposure (immune to auto-metering and `±EV`).
-- `Cinema TAv` Auto-ISO: `gain = AE_gain × AE_exposure / locked_shutter` (clamped `ISO 100..12800`), e.g. AE asking `~1/25 s @ ISO 200` with a locked `1/100 s` yields `~ISO 800`.
-- The shutter is clamped to `frame period − 64 µs` so it can never exceed the frame time.
+- `180°` uses half the frame period, about `1/48`, `1/50` and `1/60 s` at 24p, 25p and 30p respectively. Manual shutter selections span `1/24 .. 1/4000 s`. A locked exposure leaves at least 64 µs within the frame.
+- `AE-L` takes priority over manual ISO, which takes priority over compensation. With Auto ISO and a locked shutter in TAv or M, the module uses the full product in `metered gain × metered time / applied shutter time`. A scene metered at `1/25 s, ISO 200` calls for about ISO 800 at `1/100 s`. Automatic shutter timing skips compensation.
+- **The maximum output depends on mode and calibration.** The menu retains `ISO 100 .. 12800`. When a request exceeds the combined range of the stock analog stage and the 11-bit digital gain, output saturates. Several high selections can produce the same level. See section 3 of the [emulated gain trace](../../notes/imx071-sensor-modes.md).
+- Use the rear dial to set the mechanical K-mount aperture before recording. It cannot move silently during a take.
+- Standby LiveView and per-frame processing share the gain calculation. Emulation checks sensor commands and ISP registers. Comparing the revised LCD preview, histogram and recorded AVI still requires camera footage.
 
 ## 5. Movie 2/2 Page (Inside Movie Settings `Screen 0x0117`)
 
@@ -130,7 +131,7 @@ Each build with `--enable video` runs [`K5VideoModHarness`](../../tools/fremu/K5
 
 - **V0** cold-boot isolation, Still pass-through, coexistence with `filmsim` `Screen 0x0113`, and Mode 0 stale `1080p30→25p` self-heal.
 - **V1** all 3 custom modes end-to-end: LV slot / CIS routing, `3:2` PAR fix (`0x1054DF3C`), output size, resize height, JPEG crop, `4:2:0` plane layout, frame budget, `fps_int`, and real OpenDML AVI headers (Sound ON & OFF); LV `0x10` 16:9 framing alongside `bugfix` `W3B-B1`; dropped `48p` sites untouched.
-- **V2** `P` / `Av` / `TAv` / `M`, `180°` at 24p and 30p, TAv Auto-ISO compensation, and AE-L freeze.
+- **V2** covers 480 shutter cases across 24p, 25p and 30p, 270 Auto ISO inputs, 60 manual ISO settings and saturation boundaries. The [driver check](../../tools/fremu/K5MovieGainChecks.java) also checks 864 simulated SPI bursts and ISP updates.
 - **V3** `Movie 1/2 ↔ 2/2` page flip and full-screen render, `-MV` ISO/shutter shortcuts, `2.39:1` guides, gamma LUTs, WM8978 SPI words, Clean HDMI, and the 4 GiB rollover pulse.
 
 Run it standalone with `tools/fremu/build.sh --verify-video <patched_fr80_dec.bin>`.
