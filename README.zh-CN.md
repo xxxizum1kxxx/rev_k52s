@@ -118,7 +118,7 @@ python3 mods/build_fw.py stock --out /tmp/FWDC218B.BIN                    # 导�
 | 路径 | 所属板块 | 内容说明 |
 | --- | --- | --- |
 | [`docs/re/`](docs/re/debug-mode-guide.zh-CN.md) | 逆向与免刷机 | 工厂调试模式实机指南、免刷机 `SYSPARAM.TXT` 与 RAW 诊断指南、三核逆向路线图 |
-| [`notes/`](notes/README.zh-CN.md) | 逆向与免刷机 | 37 篇双语逆向笔记及索引、三核符号表（`*.tsv`）、47 项原厂 Bug 审计报告与 C 桩头文件（`k5iis_107_stubs.h`） |
+| [`notes/`](notes/README.zh-CN.md) | 逆向与免刷机 | 38 篇双语逆向笔记及索引、三核符号表（`*.tsv`）、47 项原厂 Bug 审计报告与 C 桩头文件（`k5iis_107_stubs.h`） |
 | `sdcard/` | 逆向与免刷机 | 现成的免刷机 SD 卡脚本预置（`devmenu`、`enable`、`disable`、`backup-*`、`sysparam-laptime`） |
 | `tools/` | 逆向与免刷机 | 官方固件校验导入（`firmware_setup.py`）、容器编解码（`pentax_fw.py`）、调试卡生成与备份（`make_*.py`、`hw_test.py`）、只读二进制/RAW/视频检查器（`inspect_*.py`、`analyze_imx071_raw.py`、`verify_video_clips.py`、`dump_ui_assets.py`）、FR80 微汇编器（`fr80_asm.py`）、Ghidra 辅助脚本、FrEmulator 仿真套件（`tools/fremu/`）及 Unicorn 副核模拟器（`emulate_subcpu.py`） |
 | [`mods/`](mods/build_fw.py) | 模块化固件改进 | 统一模块化固件打包与安全写卡器（`mods/build_fw.py`）、默认必开的 `mods/bugfix/`（20 项修复）、可选模块 `mods/filmsim/`（12 槽虚拟胶片仓）、可选模块 `mods/video/`（视频增强）及独立 CLI 微调 `mods/tweaks.py` |

@@ -118,7 +118,7 @@ python3 mods/build_fw.py stock --out /tmp/FWDC218B.BIN                    # unmo
 | Path | Track | Contents |
 | --- | --- | --- |
 | [`docs/re/`](docs/re/debug-mode-guide.md) | Reverse Engineering | Zero-flash factory debug guide, `SYSPARAM.TXT` & RAW diagnostics guide, and RE roadmap |
-| [`notes/`](notes/README.md) | Reverse Engineering | 37 bilingual analysis notes and an index, 3-CPU symbol TSVs, 47-item bug audit, and C stubs (`k5iis_107_stubs.h`) |
+| [`notes/`](notes/README.md) | Reverse Engineering | 38 bilingual analysis notes and an index, 3-CPU symbol TSVs, 47-item bug audit, and C stubs (`k5iis_107_stubs.h`) |
 | `sdcard/` | Reverse Engineering | Pre-generated zero-flash SD-card debug presets (`devmenu`, `enable`, `disable`, `backup-*`, `sysparam-laptime`) |
 | `tools/` | Reverse Engineering | Stock firmware importer (`firmware_setup.py`), container codec (`pentax_fw.py`), SD script generators (`make_*.py`, `hw_test.py`), read-only binary/RAW/video inspectors (`inspect_*.py`, `analyze_imx071_raw.py`, `verify_video_clips.py`, `dump_ui_assets.py`), FR80 micro-assembler (`fr80_asm.py`), Ghidra helpers, FrEmulator harnesses (`tools/fremu/`), and Unicorn Sub-CPU emulator (`emulate_subcpu.py`) |
 | [`mods/`](mods/build_fw.py) | Firmware Mods | Unified modular builder (`mods/build_fw.py`), mandatory `mods/bugfix/` (20 fixes), optional `mods/filmsim/` (12-slot Virtual Film Magazine), optional `mods/video/` (Video Enhancement), and opt-in CLI `mods/tweaks.py` |
