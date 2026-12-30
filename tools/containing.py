@@ -4,7 +4,7 @@
   containing.py ADDR... [--create]
 
 With --create, an address outside any function gets a function created at the
-nearest preceding FR prologue (ST RP,@-R15 / ENTER / STM1) within 0x2000 bytes.
+nearest preceding FR prologue within 0x2000 bytes, including leading register saves.
 """
 import json
 import pathlib
@@ -15,19 +15,34 @@ import gh
 
 JAVA = """
 import ghidra.app.script.GhidraScript;
+import ghidra.program.model.address.Address;
 import ghidra.program.model.listing.*;
 public class McpContaining extends GhidraScript {
+  private int word(Address a) throws Exception {
+    if (!currentProgram.getMemory().contains(a, a.add(1))) return -1;
+    return getShort(a) & 0xffff;
+  }
+  private boolean saved(int op) {
+    return op >= 0x1704 && op <= 0x1708;
+  }
   public void run() throws Exception {
     boolean create = %s;
     for (String s : "%s".split(",")) {
       var a = toAddr(Long.parseUnsignedLong(s, 16));
       Function f = getFunctionContaining(a);
       if (f == null && create) {
-        for (long back = 0; back < 0x2000 && f == null; back += 2) {
+        for (long back = 0; back < 0x2000 && back <= a.getOffset() && f == null; back += 2) {
           var p = a.subtract(back);
           if (getFunctionContaining(p) != null) break;
-          int b0 = getByte(p) & 0xff, b1 = getByte(p.add(1)) & 0xff;
-          if ((b0 == 0x17 && b1 == 0x81) || b0 == 0x0f || b0 == 0x8f) {
+          int op = word(p);
+          if (op < 0) break;
+          if (op == 0x1781 || (op >> 8) == 0x0f || (op >> 8) == 0x8f ||
+              (saved(op) && word(p.add(2)) == 0x1781)) {
+            // ENTER or STM1 may follow ST RP. Include both stack saves, e.g. 1049C14C.
+            if (op != 0x1781 && p.getOffset() >= 2 && word(p.subtract(2)) == 0x1781 &&
+                getFunctionContaining(p.subtract(2)) == null) p = p.subtract(2);
+            if (word(p) == 0x1781 && p.getOffset() >= 2 && saved(word(p.subtract(2))) &&
+                getFunctionContaining(p.subtract(2)) == null) p = p.subtract(2);
             disassemble(p);
             f = createFunction(p, null);
           }

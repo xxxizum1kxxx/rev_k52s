@@ -59,3 +59,9 @@
 0000ac88	hall_y_um_per_lsb_const
 0000d42c	comp_adj_apply_clamps
 0000ae1a	astro_manual_sqrtf
+00000bec	ipc_checksum_15
+00000f0a	ipc_build_status_packet_5B
+0000b480	comp_adj_update_status
+0000c7a8	comp_adj_load_requests
+0000c880	ah_pack_angle_status
+0000d5da	comp_adj_apply_request

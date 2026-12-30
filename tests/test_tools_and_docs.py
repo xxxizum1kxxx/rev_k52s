@@ -46,6 +46,42 @@ def test_fr80_seed_caller_and_prologue_helpers():
     assert mkfunc.find_start(data, mkfunc.BASE + 0x020) == mkfunc.BASE + 0x01A
 
 
+def test_adjacent_ldi_and_saved_register_prologues():
+    # A second LDI:32 immediately follows a data pointer load. Its initial
+    # 9F must still be visible when checking for a CALL using the same register.
+    code = bytes.fromhex("9f84 12345678 9f8c 10000020 9f1c 9fa0")
+    image = bytearray(code.ljust(64, b"\xff"))
+    for end in ("9720", "9f20 9fa0", "9720 0000", "9f20 0708 0000"):
+        for saved in range(4, 9):
+            before = bytes.fromhex(end)
+            image[0x20 - len(before):0x20] = before
+            image[0x20:0x26] = bytes([0x17, saved]) + bytes.fromhex("1781 0f04")
+            assert gen_seeds.extract_seeds(bytes(image)) == [0x10000020]
+            assert mkfunc.find_start(image, 0x10000026) == 0x10000020
+    image[0x22:0x24] = bytes.fromhex("9fa0")
+    assert not gen_seeds.extract_seeds(bytes(image))
+    image[0x22:0x24] = bytes.fromhex("1781")
+    image[13] = 0x14  # Different register.
+    assert not gen_seeds.extract_seeds(bytes(image))
+
+
+def test_stock_body_ipc_callers_match_symbols_and_seeds():
+    import fr80_asm
+    import pytest
+
+    if not callers.IMG.is_file():
+        pytest.skip("fw/fwdc218b_dec.bin not present")
+    image = callers.IMG.read_bytes()
+    symbols = fr80_asm.load_symbols_from_tsv(ROOT / "tools/names.tsv")
+    imm, rel = callers.find_callers(image, symbols["body_ipc_send"])
+    assert (len(imm), len(rel)) == (61, 40)
+    expected = {addr for name, addr in symbols.items() if name.startswith(("body_ipc_cmd_", "body_ipc_af_"))}
+    assert len(expected) == 101
+    assert {mkfunc.find_start(image, int(s, 16)) for s in imm + rel} == expected
+    seeds = (ROOT / "notes/seed_functions.txt").read_text().splitlines()
+    assert gen_seeds.extract_seeds(image) == [int(s, 16) for s in seeds]
+
+
 def test_port_names_matches_shifted_functions_and_cross_checks_pointers(tmp_path):
     # Build two synthetic 4 KB FR80 images where functions shift by +0x120 in DST.
     src = bytearray(b"\xff" * 0x1000)
@@ -90,6 +126,16 @@ def test_port_names_matches_shifted_functions_and_cross_checks_pointers(tmp_path
     assert rows[0][:3] == [f"{port_names.BASE + 0x100 + shift:08x}", "fn_a", "10000100"]
     assert rows[0][5] == "1/1"  # LDI:32 pointer to fn_b cross-checked!
     assert rows[1][:3] == [f"{port_names.BASE + 0x200 + shift:08x}", "fn_b", "10000200"]
+
+
+def test_port_names_treats_table_bytes_as_literal_data(tmp_path):
+    src, dst, names, out = (tmp_path / n for n in ("a.bin", "b.bin", "a.tsv", "b.tsv"))
+    # If the first halfword were decoded as RET, both locations would match.
+    src.write_bytes(bytes.fromhex("9720 9f8c 1000 0000"))
+    dst.write_bytes(bytes.fromhex("9720 9f8c 1000 0004") + src.read_bytes())
+    names.write_text("10000000\tcolors\tdata\n")
+    port_names.main(src, dst, names, out)
+    assert "10000008\tcolors\t10000000\tbytes\t8\t0/0" in out.read_text()
 
 
 def test_all_markdown_relative_links_and_bilingual_pairs_exist():

@@ -36,8 +36,8 @@ The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at
 
 ## Ghidra analysis (`notes/ghidra_report.txt`)
 
-- `tools/gen_seeds.py` produced [9514 seed addresses](seed_functions.txt). One Ghidra 12.2 analysis recorded **33,933 functions** and **1,545,252 instructions**. The [archived report](ghidra_report.txt) is a separate snapshot with 33,927 functions and 1,537,956 instructions. The error counts below come from that snapshot.
-- `SetupK5MemoryAndNames.java` maps `IO_LO`, `SDRAM_WORK` and `IO_HI`. The current [FR80 symbol table](../tools/names.tsv) has 815 entries.
+- `tools/gen_seeds.py` produced [9809 seed addresses](seed_functions.txt). Recognizing consecutive `LDI:32` instructions and register saves before RP recovered 295 candidates while retaining all 9,514 original addresses. Ghidra 12.2 created all 9,809 entries with `SeedFunctions.java` under `-noanalysis` in an isolated project. The following figures are historical. One Ghidra 12.2 analysis recorded **33,933 functions** and **1,545,252 instructions**. The [archived report](ghidra_report.txt) is a separate snapshot with 33,927 functions and 1,537,956 instructions. The error counts below come from that snapshot.
+- `SetupK5MemoryAndNames.java` maps `IO_LO`, `SDRAM_WORK` and `IO_HI`. The current [FR80 symbol table](../tools/names.tsv) has 1035 entries. The 30 ROM data addresses marked `data` in column three receive labels in Ghidra and `NSTUB_DATA` declarations in the C header.
 - 2,381 decode failures, of which 2,363 are in the `0x10100000–0x101DFFFF` packed data area (data mistaken for code). The main code area `0x10200000–0x106FFFFF` has only 2.
   **Conclusion: the existing FR81 SLEIGH covers FR80 code fully; no instructions need to be added for now.**
 - Decompilation works, e.g.:
@@ -47,7 +47,7 @@ The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at
 ## Documents
 
 - [memory-map.md](memory-map.md): container layout, triple-CPU overview, address spaces, system flags
-- [bodycpu-fr.md](bodycpu-fr.md), `bodycpu-names.tsv`: Fujitsu FR (`MB91Fxxx`) Body Control CPU (`KB541CPU.BIN`) Ghidra analysis, 62-command IPC wire tables, and FrEmulator reset execution (`tools/fremu/K5BodyCpuHarness.java`)
+- [bodycpu-fr.md](bodycpu-fr.md), `bodycpu-names.tsv`: Fujitsu FR (`MB91Fxxx`) Body Control CPU (`KB541CPU.BIN`) Ghidra analysis, 101 IPC wrappers for 100 subcommands, and FrEmulator reset execution (`tools/fremu/K5BodyCpuHarness.java`)
 - [subcpu-arm.md](subcpu-arm.md), `subcpu-names.tsv`: Fujitsu FM3 (ARM Cortex-M3) SR/DR/AH/Astrotracer Sub-CPU analysis, Hall resolution (`0.932/0.921 µm/LSB`), Pixel Shift feasibility, and Unicorn verification (`tools/emulate_subcpu.py`)
 - [rtos-and-boot.md](rtos-and-boot.md): triple-CPU boot flow, singleton init hub, corrected μITRON `INT #0x40` syscall table, heap
 - [mmio-and-interrupts.md](mmio-and-interrupts.md): FR80 `TBR @ 0x10001C00` (51 unique ISRs), μITRON SRAM object pools, `IO_HI` register map, and FrEmulator early-boot reset probe (`tools/fremu/K5BootProbeHarness.java`)
@@ -62,6 +62,8 @@ The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at
 - [custom-image-and-filmsim.md](custom-image-and-filmsim.md): Phase 4 F1–F5 Custom Image 3-layer ISP, MakerNote `0x021A`/`0x021B`, `PDCU-MOD` 0-LSB equivalence, 12-slot Virtual Film Magazine PoC (`--filmsim-demo`), and `tools/inspect_custom_image.py`
 - [imx071-sensor-modes.md](imx071-sensor-modes.md): Sony IMX071 256/256 SPI defaults, 4-ch PGA formula, 23-row timing tables, and all 18 LiveView readout modes (`tools/inspect_imx071_modes.py`, `--imx071-probe`)
 - [still-iq-and-raw-pipeline.md](still-iq-and-raw-pipeline.md): `BayerPreFilter` ("Star Eater") matrix, 7-stage gain chain, default OB clamp table, `5056×3346` overscan, and Bulb/DFS pipeline (`tools/analyze_imx071_raw.py`)
+- [lens-correction.md](lens-correction.md) traces lens profiles, composition adjustment across three processors, grid arithmetic and driver callbacks.
+- [still-raw-storage.md](still-raw-storage.md) traces both still frames, Slice Bulb stores, PRIME II Huffman data and PEF/DNG compression and fallback.
 - [firmware-bugs-and-audit.md](firmware-bugs-and-audit.md): complete 3-CPU catalog of 47 audited stock firmware bugs/quirks (20 fixed in [`mods/bugfix`](../docs/mods/bugfix.md))
 - [../docs/re/sysparam-and-raw-diagnostics.md](../docs/re/sysparam-and-raw-diagnostics.md): zero-flash `SYSPARAM.TXT` presets (11 verified) and offline DNG/RAW diagnostics (`tools/analyze_imx071_raw.py`)
 - [telemetry-and-services.md](telemetry-and-services.md): named allocator `0x1062E686` (306 callers), all 64 C++ service tags, all 55 `(DebugMapper)` fields, and `ENABLE_SR_EVALUATION` (`C:\SR%04d.bin`)
@@ -70,7 +72,7 @@ The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at
 - [camera-subsystems.md](camera-subsystems.md): settings store, flash partitions, `InternalCmdBroker`, USB/`PC VENDOR` broker, Body-CPU IPC, capture/LV/SR hooks
 - [code-exec-and-patching.md](code-exec-and-patching.md): SD/USB code-load audit, crypto signature audit, ROM caves, in-memory hook PoC (`--hook-demo`), and symbolic FR80 assembler + interactive ML OSD menu PoC (`tools/fr80_asm.py`, `--menu-demo`)
 - [camera-logs-and-adj.md](camera-logs-and-adj.md): `KB541CAM.LOG`, `KB541.ADJ`, and `KB541CPU.ADJ` layouts and read-only parser (`tools/parse_cam_log.py`)
-- [k5iis_107_stubs.h](k5iis_107_stubs.h): Magic Lantern-style C stubs header generated from `tools/names.tsv` (**815** verified FR80 symbols; **1000** distinct addresses counted per CPU) via `tools/gen_stubs.py`
+- [k5iis_107_stubs.h](k5iis_107_stubs.h): Magic Lantern-style C stubs header generated from `tools/names.tsv` (**1035** verified FR80 symbols; **1274** distinct addresses counted per CPU) via `tools/gen_stubs.py`
 - [sd-file-entrypoints.md](sd-file-entrypoints.md): every SD-card entry file (`KBCHG.BIN`, `NOWAIT`, `C:\%08d.bin`/`.jpg`, `WRITE_CF_VNDR`)
 - [debug-script.md](debug-script.md): factory script file name, entry conditions, command table, execution semantics
 - `emulate_parse_all.txt`: P-code emulation results
@@ -97,7 +99,7 @@ Raw decompiler output (`notes/dec_*.c`) is derived from the copyrighted firmware
   - `ENABLE_RELEASE_LAP_TIME_DISPLAY` consumer (`0x102AA564`, gated on `obj+0x350 == 1`) — see [sysparam.md](sysparam.md).
 - Remaining open leads (tracked in [../docs/re/roadmap.md](../docs/re/roadmap.md)):
   - **P2-6**: K-5 1.16 (`k5_v116m.zip`) cross-generation symbol porting (blocked: `k5_v116m.zip` not present locally).
-  - Deeper Body-CPU semantics (all 61 `body_ipc_cmd_*` hardware actions & lens protocol) and full μITRON 4.0 service-ID naming for remaining `uitron_kern_*` entries.
+  - Establish normal callers and physical effects of the mapped Body-CPU commands, and identify the remaining `uitron_kern_*` service IDs.
   - Decode compression format of the 799-entry UI sprite pack (`0x10103E78`) to export individual icons as PNGs.
   - Hardware verification of untested `SYSPARAM.TXT`, `AUTORUN.541`, and `TEST MODE` paths.
 

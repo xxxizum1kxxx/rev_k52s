@@ -25,7 +25,7 @@ ROM_CAVES = (
     (0x109E5F40, 0x109FFFEF),
 )
 
-LINE_RE = re.compile(r"^([0-9a-f]{8})\t([A-Za-z_][A-Za-z0-9_]*)$")
+LINE_RE = re.compile(r"^([0-9a-f]{8})\t([A-Za-z_][A-Za-z0-9_]*)(?:\t(data))?$")
 
 CATEGORIES: list[tuple[str, tuple[str, ...]]] = [
     ("Boot & Init", ("reset_", "boot_", "Boot_", "init_hub", "fwup_", "fwhdr_")),
@@ -52,7 +52,7 @@ CATEGORIES: list[tuple[str, tuple[str, ...]]] = [
         "Command Brokers (Internal & USB Vendor)",
         ("InternalCmdBroker_", "UsbVendorBroker_", "usb_vendor_", "BrokerSlot_"),
     ),
-    ("Body-CPU IPC & Camera State", ("body_ipc_", "body_state_", "boot_sync_")),
+    ("Body-CPU IPC & Camera State", ("body_ipc_", "body_state_", "body_rx_", "boot_sync_")),
     (
         "Capture, Live View & Shake Reduction",
         ("release_lap_", "lv_", "sr_", "debug_mapper_", "movie_", "audio_"),
@@ -63,23 +63,33 @@ CATEGORIES: list[tuple[str, tuple[str, ...]]] = [
     ),
     (
         "IMX071 CIS Driver, Timing & Still ISP",
-        ("cis_", "isp_"),
+        ("cis_", "isp_", "slice_bulb_"),
     ),
+    ("Still Files & TIFF Image Tags", ("dng_", "pef_", "tiff_")),
     (
         "Custom Image ISP, MakerNote & Recovery",
-        ("custom_image_", "makernote_", "input_poll_", "boot_recovery_", "fwup_version_"),
+        ("custom_image_", "makernote_", "mn_", "input_poll_", "boot_recovery_", "fwup_version_"),
     ),
     (
         "Board Test, Lens, CSV & Named Pool",
-        ("board_test_", "sdram_", "lens_", "csv_", "mem_pool_", "mem_alloc_", "mem_free_"),
+        ("board_test_", "sdram_", "lens_eep_", "csv_", "mem_pool_", "mem_alloc_", "mem_free_"),
     ),
+    ("Lens Profiles, Correction Grid & Driver", ("lens_",)),
     ("UI Sprites & PRIME II HW Codec", ("sprite_", "prime2_codec_")),
     ("USB & PTP Transport", ("usb_", "ptp_")),
 ]
 
 
-def load_names(path: pathlib.Path) -> list[tuple[int, str]]:
-    entries: list[tuple[int, str]] = []
+class NameTable(list[tuple[int, str]]):
+    """Keep existing (address, name) iteration and track explicitly marked ROM data."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.data: set[int] = set()
+
+
+def load_names(path: pathlib.Path) -> NameTable:
+    entries = NameTable()
     seen_addrs: set[int] = set()
     seen_names: set[str] = set()
     for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
@@ -89,10 +99,12 @@ def load_names(path: pathlib.Path) -> list[tuple[int, str]]:
         m = LINE_RE.match(line)
         if not m:
             raise ValueError(
-                f"{path}:{lineno}: invalid line format (expected lowercase 8-hex TAB name): {raw!r}"
+                f"{path}:{lineno}: expected lowercase 8-hex TAB name, optional TAB data: {raw!r}"
             )
         addr = int(m.group(1), 16)
         name = m.group(2)
+        if m.group(3):
+            entries.data.add(addr)
         if addr in seen_addrs:
             raise ValueError(f"{path}:{lineno}: duplicate address 0x{addr:08X} ({name})")
         if name in seen_names:
@@ -141,6 +153,7 @@ def categorize(entries: list[tuple[int, str]]) -> list[tuple[str, list[tuple[int
 
 
 def render_header(entries: list[tuple[int, str]]) -> str:
+    data = entries.data if isinstance(entries, NameTable) else set()
     lines = [
         "/*",
         " * PENTAX K-5 IIs 1.07 (FR80 main CPU, base 0x10000000) firmware stubs.",
@@ -154,6 +167,15 @@ def render_header(entries: list[tuple[int, str]]) -> str:
         "#ifndef K5IIS_107_STUBS_H",
         "#define K5IIS_107_STUBS_H",
         "",
+        "/* Keep custom address enumerators working for both code and data. */",
+        "#ifndef NSTUB_DATA",
+        "#ifdef NSTUB",
+        "#define NSTUB_DATA(addr, name)  NSTUB(addr, name)",
+        "#else",
+        "#define NSTUB_DATA(addr, name)  extern const unsigned char name[];",
+        "#endif",
+        "#endif",
+        "",
         "#ifndef NSTUB",
         "#define NSTUB(addr, name)  extern void name(void);  /* @ addr */",
         "#endif",
@@ -162,7 +184,8 @@ def render_header(entries: list[tuple[int, str]]) -> str:
     for title, items in categorize(entries):
         lines.append(f"/* === {title} ({len(items)}) === */")
         for addr, name in items:
-            lines.append(f"NSTUB(0x{addr:08X}, {name})")
+            macro = "NSTUB_DATA" if addr in data else "NSTUB"
+            lines.append(f"{macro}(0x{addr:08X}, {name})")
         lines.append("")
     lines.append("#endif /* K5IIS_107_STUBS_H */")
     lines.append("")

@@ -2,6 +2,8 @@ English | [简体中文](subcpu-arm.zh-CN.md)
 
 # ARM Cortex-M3 Sub-CPU (`fw/subcpu_arm.bin`, Fujitsu FM3)
 
+The [composition tests](lens-correction.md) share 18 synthetic packet pairs between the FR and ARM emulators to check command `05`, axis reversal, clamping and a later `5B` status.
+
 ## 1. Triple-CPU Architecture (Corrected)
 
 Cross-checking the three firmware sections of `fw/fwdc218b.bin` against the real-camera backup sizes clarifies the K-5 IIs processor topology:

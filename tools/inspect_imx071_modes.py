@@ -51,7 +51,7 @@ SVD_GAIN_TABLE_VA = 0x1078C364
 SVD_GAIN_COUNT = 112  # sv8 = 0x00..0x6F (entries 0x70..0x7F are code pointers)
 CLAMP_TABLE_VA = 0x1078C274
 CLAMP_TABLE_LEN = 0xF0  # 240 bytes (5x4x6 uint16_t = 120 halfwords)
-BAYER_FILTER_GATE_VA = 0x105104CE
+BAYER_FILTER_GATE_VA = 0x105103F4
 BAYER_FILTER_VTABLE_VA = 0x107C4450
 
 # Track S3 verified anchors
@@ -95,7 +95,10 @@ SUB_ASTRO_Y_UM_OFF = 0x0AC88
 SUB_ASTRO_RATE_OFF = 0x0AC64
 IMX071_PITCH_UM = 4.78
 
-# Track S4 verified PRIME II default Huffman table @ 0x10524820..0x105248AA
+# Reference for comparison only. The final length is stored at 0x105248B6.
+PRIME2_HUFF_START = 0x10524820
+PRIME2_HUFF_BRANCH = 0x105248AA
+PRIME2_HUFF_LAST_STORE = 0x105248B6
 PRIME2_HUFF_CODES_EXPECTED = [
     0x0F00, 0x0C00, 0x0800, 0x0000, 0x0400, 0x0A00, 0x0E00, 0x0F80,
     0x0FC0, 0x0FE0, 0x0FF0, 0x0FF8, 0x0FFC, 0x0FFE, 0x0FFF,
@@ -914,23 +917,59 @@ def parse_subcpu_sr(sub_bytes: bytes) -> dict[str, Any]:
 
 
 def parse_prime2_huffman(fw_bytes: bytes) -> dict[str, Any]:
-    # Verify default 15-symbol canonical table constants in 0x10524820..0x105248AA
-    # (0x0000 is emitted as LDI:8 #0, R0 = C0 00; non-zero 12-bit codes use LDI:20 = 9B 00 xx xx)
-    region = fw_bytes[0x524820:0x5248B0]
-    if len(region) != 0x90:
+    """Recover the default code and length arrays from the FR80 stack stores."""
+    if len(fw_bytes) < PRIME2_HUFF_LAST_STORE - BASE + 2:
         raise ValueError("Truncated PRIME II Huffman table")
-    found_codes = [
-        c
-        for c in PRIME2_HUFF_CODES_EXPECTED
-        if (b"\xC0\x00" if c == 0 else (b"\x9B\x00" + struct.pack(">H", c))) in region
-    ]
+    # LDI:8/20 and STH populate 30 halfwords at FP-0x40..FP-0x06. The
+    # branch at 0x105248AC and the delayed jump at 0x105248B4 share the
+    # final store. Neither path changes R0/R1 between the two blocks.
+    registers: dict[int, int] = {}
+    slots: dict[int, int] = {}
+    pc = PRIME2_HUFF_START
+    while pc <= PRIME2_HUFF_LAST_STORE:
+        if pc == PRIME2_HUFF_BRANCH:
+            # CMP R4, BNE to final STH, LDI:32 skip target into R12, JMP:D @R12.
+            control = struct.unpack_from(">HHHIH", fw_bytes, pc - BASE)
+            if control != (0xA804, 0xE304, 0x9F8C, 0x105249CA, 0x9F0C):
+                raise ValueError(f"Unexpected PRIME II Huffman branch at {pc:#x}")
+            registers.pop(12, None)
+            pc = PRIME2_HUFF_LAST_STORE
+        word = struct.unpack_from(">H", fw_bytes, pc - BASE)[0]
+        reg = word & 0xF
+        if word >> 12 == 0xC:
+            registers[reg] = (word >> 4) & 0xFF
+        elif word & 0xFFF0 == 0x9B00 and pc + 4 <= PRIME2_HUFF_BRANCH:
+            registers[reg] = struct.unpack_from(">H", fw_bytes, pc - BASE + 2)[0]
+            pc += 2
+        elif 0x5E00 <= word < 0x5FE0:
+            index = (word - 0x5E00) >> 4
+            if index in slots or reg not in registers:
+                raise ValueError(f"Invalid PRIME II Huffman store at {pc:#x}")
+            slots[index] = registers[reg]
+        else:
+            raise ValueError(f"Unexpected PRIME II Huffman instruction at {pc:#x}")
+        pc += 2
+    if len(slots) != 30:
+        raise ValueError("Incomplete PRIME II Huffman table")
+    codes = [slots[i] for i in range(15)]
+    lengths = [slots[i] for i in range(15, 30)]
+    # Each left-aligned prefix occupies a disjoint interval in the 12-bit space.
+    cursor = 0
+    for code, length in sorted(zip(codes, lengths, strict=True)):
+        if not 1 <= length <= 12 or code != cursor or code % (1 << (12 - length)):
+            raise ValueError("Invalid PRIME II Huffman prefix or length")
+        cursor += 1 << (12 - length)
+    if cursor != 1 << 12:
+        raise ValueError("Incomplete PRIME II Huffman prefix tree")
     return {
         "codec_mmio_base": "0x40090000",
-        "table_va": "0x10524820..0x105248AA",
-        "num_symbols": 15,
-        "codes_12b_msb": [f"0x{c:04X}" for c in PRIME2_HUFF_CODES_EXPECTED],
-        "bit_lengths": PRIME2_HUFF_LENS_EXPECTED,
-        "verified_code_bytes_present": len(found_codes),
+        "table_va": f"0x{PRIME2_HUFF_START:08X}..0x{PRIME2_HUFF_LAST_STORE:08X}",
+        "num_symbols": len(codes),
+        "codes_12b_msb": [f"0x{c:04X}" for c in codes],
+        "bit_lengths": lengths,
+        "verified_code_bytes_present": sum(
+            code == expected for code, expected in zip(codes, PRIME2_HUFF_CODES_EXPECTED, strict=True)
+        ),
     }
 
 

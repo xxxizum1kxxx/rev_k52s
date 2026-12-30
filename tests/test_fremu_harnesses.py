@@ -87,6 +87,33 @@ def test_fremu_imx071_probe_gated() -> None:
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "Bug S1-B1 reproduced" in proc.stdout
+    assert "IFDs: PEF 22, DNG 38 + 25, both MakerNote directories 101 tags [PASS]" in proc.stdout
+    assert "Slice Bulb stores: 12-bit packed, 14-bit BE16" in proc.stdout
+    assert "PRIME II: 15 code/length pairs" in proc.stdout
+    assert "RAW: 64 cases, PEF/DNG tags, MakerNote 0220 and SOF3 framing [PASS]" in proc.stdout
+    assert "Stock slots 0/1: 4992x3284/3344, 14-bit." in proc.stdout
+    assert "DNG crop: 4928x3264 at (22,10), stock PEF/DNG CFA BGGR [PASS]" in proc.stdout
+    assert "DHT declares 15 symbols in 13 slots" in proc.stdout
+    assert "Lens RX full/short, 256 flag bytes, 432 ISP/MakerNote combinations" in proc.stdout
+    assert "Lens coefficients: 8192 vectors, 728 bit flips, 65536 IDs [PASS]" in proc.stdout
+    assert "Lens geometry: 1874 lookup entries, 35 basis and 20000 radial cases [PASS]" in proc.stdout
+    assert "AutoHorizontal: 768 raw byte vs job boolean checks [PASS]" in proc.stdout
+    assert "Body IPC: 101 wrappers, 100 subcommands, 4 direct, 17 headers [PASS]" in proc.stdout
+    assert "Body settings: 117 fields, 76 bytes, 768 axis values [PASS]" in proc.stdout
+    assert "Settings: 1792 banked and 176 flat reads/writes, two-copy refresh [PASS]" in proc.stdout
+    assert "Composition menu: 19825 in-range triples, 512 reverse lookups [PASS]" in proc.stdout
+    assert "MakerNote 022B and 1024 TIFF orientations [PASS]" in proc.stdout
+    assert "MakerNote 0207: 91 bytes after full and compact RX [PASS]" in proc.stdout
+    assert "Lens grid: 780 commands at 4992x3284, all corners, 8 center states [PASS]" in proc.stdout
+    assert "Lens driver: 40160000 register writes, IRQ gates and both callbacks [PASS]" in proc.stdout
+    assert "404 serialized entries read back, PEF TIFF-relative and DNG block-relative [PASS]" in proc.stdout
+    if FR80_FW.with_name("bodycpu_fr.bin").is_file():
+        assert "Body dispatch: 92 pending bits, 8 group 88 stubs, 44 AF round trips [PASS]" in proc.stdout
+        assert "Body FR to FR80: 4096 profile cases, 21/18 type codes, FD row invariant [PASS]" in proc.stdout
+        assert "Body FR to FR80: serial input, full/compact RX and 5B centers [PASS]" in proc.stdout
+        assert "18 bulk/single writes, conditional Body 05 and FM3 5B replay [PASS]" in proc.stdout
+    else:
+        assert "Body FR to FR80: missing bodycpu_fr.bin [SKIP]" in proc.stdout
     assert "PASS:" in proc.stdout
 
 

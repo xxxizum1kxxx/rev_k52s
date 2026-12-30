@@ -39,11 +39,14 @@ python3 tools/analyze_imx071_raw.py compare baseline.dng tuned.dng
 python3 tools/analyze_imx071_raw.py vfpn VFPND.csv
 ```
 
-Diagnostic indicators:
-- `bayer_nr_suspected`: flips `True -> False` (`lag2_corr` drops toward `0.00`) when `BayerPreFilter` ("Star Eater") is bypassed.
-- `black_clipping_suspected`: flips `True -> False` (`zero_clip` drops to `0.00%`) when positive OB pedestal is active.
-- `combing_suspected`: flips `True -> False` (`hist_gap_ratio` drops near `0.00`) when `DIS_ISO_ADJ_GAIN` strips digital pre-scaling.
-- `overscan_unlocked == True`: confirms `5056 × 3346` readout with separate `virtual_dummy_top` and `optical_black_top` zones.
+The analyzer reads uncompressed data stored in 16-bit words. Convert compressed DNG losslessly first. A single-channel CFA directory takes priority over a preview. `white_sat_pct` uses a valid scalar `WhiteLevel` and falls back to the bit-depth limit when absent or invalid. The stock fallback DNG can store 14-bit samples in 16-bit words. [File tests](../../notes/still-raw-storage.md) show BGGR tags for both initialized still slots. Check the origin of a bare dump independently before specifying `--cfa BGGR`. Both `4992 × 3284` and `4992 × 3344` bare frames are recognized by byte count.
+
+Treat the following diagnostics as indicators. Compare frames at matched exposure, temperature and lighting.
+
+- `bayer_nr_suspected` uses same-color neighbor correlation as a sign of smoothing.
+- `black_clipping_suspected` measures the fraction of zero-valued samples.
+- `combing_suspected` uses gaps in the histogram.
+- `overscan_unlocked` indicates that only the second frame meets the geometry threshold of width ≥ 5056 and height ≥ 3340. Check the virtual and optical black regions against the actual mode.
 
 ## 3. Reverse-Engineering Reference Notes
 

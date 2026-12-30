@@ -32,7 +32,9 @@ KNOWN_RAW_GEOMS: list[tuple[int, int, str]] = [
     (5120, 3346, "overscan_padded_5120x3346"),
     (5056, 3346, "overscan_full_5056x3346"),
     (5056, 3358, "overscan_sensor_5056x3358"),
+    # The two still slots initialized at 0x1052D4C2 both have 9984-byte rows.
     (4992, 3284, "active_padded_4992x3284"),
+    (4992, 3344, "active_padded_4992x3344"),
     (4952, 3288, "active_4952x3288"),
     (4944, 3284, "active_4944x3284"),
     (4928, 3264, "output_4928x3264"),
@@ -164,14 +166,18 @@ def load_dng(path: pathlib.Path) -> tuple[array.array, int, int, int, dict[str, 
     if ifd0.get(TAG_EXIF_IFD):
         exif_ifd = _parse_ifd(buf, endian, int(ifd0[TAG_EXIF_IFD][0]))
 
-    # Choose largest image IFD (IFD0 or any SubIFD)
+    # A primary preview can be as large as the RAW SubIFD. Prefer explicitly
+    # tagged single-channel CFA data, then use size to rank equivalent images.
     candidates = [ifd0]
     for sub_off in ifd0.get(TAG_SUB_IFDS, []):
         candidates.append(_parse_ifd(buf, endian, int(sub_off)))
 
     raw_ifd = max(
         (c for c in candidates if TAG_IMAGE_WIDTH in c and TAG_IMAGE_LENGTH in c),
-        key=lambda c: int(c[TAG_IMAGE_WIDTH][0]) * int(c[TAG_IMAGE_LENGTH][0]),
+        key=lambda c: (
+            TAG_CFA_PATTERN in c and int(c.get(TAG_SAMPLES_PER_PIXEL, [1])[0]) == 1,
+            int(c[TAG_IMAGE_WIDTH][0]) * int(c[TAG_IMAGE_LENGTH][0]),
+        ),
         default=None,
     )
     if raw_ifd is None:
@@ -589,6 +595,11 @@ def analyze_frame(
 ) -> dict[str, Any]:
     pixels, w, h, b, meta = load_image(path, width=width, height=height, endian=endian, bits=bits, cfa=cfa)
     sat_val = (1 << b) - 1
+    # The stock DNG fallback writes BitsPerSample=16 even for 14-bit capture.
+    # Only a single valid level applies to this one-sample-per-pixel reader.
+    white = meta.get("white_level")
+    if white and len(white) == 1 and isinstance(white[0], int) and 0 < white[0] <= sat_val:
+        sat_val = white[0]
     cfa_used = str(meta.get("cfa", cfa))
 
     is_overscan = w >= 5056 and h >= 3340

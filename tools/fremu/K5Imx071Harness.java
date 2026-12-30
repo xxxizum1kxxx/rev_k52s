@@ -8,11 +8,12 @@ import java.util.List;
 
 /**
  * Live FrEmulator probe of PENTAX K-5 IIs 1.07 Sony IMX071 SPI driver, 4-ch PGA curve,
- * BayerPreFilter ("Star Eater"), HDMI Alpha/Bug, and stock CIS/ISP bugs.
+ * BayerPreFilter ("Star Eater"), HDMI, stock CIS/ISP bugs, RAW and lens correction.
  *
  * Executes REAL FR80 firmware instructions from fw/fwdc218b_dec.bin strictly in memory
- * (zero modifications on disk). Traps only the 3-byte low-level SPI transport (0x106988E2)
- * to record [0x02, reg, val] packets.
+ * (zero modifications on disk). SPI transports are intercepted to record packets.
+ * Still-image checks use synthetic RAM objects and explicit codec completion status.
+ * Lens checks cover tile commands, register writes and simulated interrupts, without pixel DMA.
  *
  * Usage:
  *   K5Imx071Harness fw/fwdc218b_dec.bin
@@ -770,6 +771,12 @@ public class K5Imx071Harness {
         }
         System.out.printf("movie_check_under_4gb: 0xFC000000->%d 0xFCE00000->%d [PASS]%n", underOk, atCap);
 
-        System.out.println("PASS: K5Imx071Harness verified live FR80 IMX071 SPI, PGA, BayerNR, HDMI, 4GB, and stock bugs.");
+        K5FileTags tags = new K5FileTags(mem, cpu, emu);
+        K5RawChecks still = new K5RawChecks(mem, cpu, emu, tags);
+        still.verifyStores();
+        still.verifyHuffman();
+        still.verifyFiles();
+        new K5LensChecks(mem, cpu, emu, tags).verifyLens(new File(image.getParentFile(), "bodycpu_fr.bin"));
+        System.out.println("PASS: K5Imx071Harness verified FR80 IMX071 SPI, PGA, BayerNR, HDMI, 4GB, RAW and lens checks.");
     }
 }

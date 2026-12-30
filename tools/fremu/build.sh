@@ -59,6 +59,8 @@ harness_sources=(
     "$here/K5BootProbeHarness.java" "$here/K5MenuDemoHarness.java" "$here/K5VideoHudHarness.java"
     "$here/K5FilmSimHarness.java" "$here/K5Imx071Harness.java" "$here/K5IqVideoHarness.java"
     "$here/K5VideoModHarness.java"
+    "$here/K5StillChecks.java" "$here/K5RawChecks.java" "$here/K5LensChecks.java" "$here/K5LensModel.java"
+    "$here/K5BodyStillChecks.java" "$here/K5BodyIpcChecks.java" "$here/K5LensDriverChecks.java" "$here/K5FileTags.java"
 )
 harness_stamp="$out/harness/.compiled"
 harness_state() {
@@ -141,7 +143,7 @@ if [ $# -gt 0 ]; then
             "$root/fw/fwdc218b_dec.bin" "$out/ml_filmsim_poc.json" "$out_dir"
     elif [ "$1" = "--imx071-probe" ]; then
         shift
-        "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*" K5Imx071Harness "$root/fw/fwdc218b_dec.bin" "$@"
+        "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*:$here/fixtures" K5Imx071Harness "$root/fw/fwdc218b_dec.bin" "$@"
     elif [ "$1" = "--verify-bugfix" ]; then
         shift
         patched_fw="${1:?missing patched decoded FR80 image path}"

@@ -215,7 +215,7 @@
 1060b0ce	Autorun_handshake_cleanup
 1060b7ba	Autorun_broker_call
 1060bc24	Autorun_broker_dispatch
-1048e586	settings_get
+1048e586	settings_set
 1048d0b8	settings_tx_begin
 1048d0dc	settings_tx_end
 1048bd74	settings_commit
@@ -381,7 +381,7 @@
 104054d2	ui_sprite_get_desc
 104a5a40	SysParam_instance
 104a5ace	SysParam_get
-1049f7ba	body_ipc_hw_write
+1049f7ba	body_ipc_set_header
 104b437a	fwup_main_flow
 104b4eae	fwup_check_markers
 104b4fe0	fwup_decode_sections
@@ -526,7 +526,11 @@
 104cd90e	sprite_worker_ctor
 104cd980	sprite_worker_dtor
 104cd9f2	sprite_worker_post
+104cdb6a	prime2_codec_encode_raw
 104cdf1c	sprite_stage2_decode
+104ce09e	prime2_codec_table_size
+104ce0a2	prime2_codec_export_table
+104ce1bc	prime2_codec_import_table
 1052467a	prime2_codec_start
 10524a36	prime2_codec_wait_done
 10524a70	prime2_codec_get_size
@@ -539,6 +543,9 @@
 10695688	prime2_codec_get_src
 1069569a	prime2_codec_set_dst
 106956ac	prime2_codec_get_dst
+106956e0	prime2_codec_set_huffman
+10695754	prime2_codec_get_huffman
+106957ec	prime2_codec_read_byte_count
 104bc3ba	sprite_graphics_inst
 104bd67c	sprite_graphics_ctor
 104ff30c	sprite_logger_inst
@@ -556,13 +563,13 @@
 1069df14	video_core_check_register
 1069edae	video_dma_check_register
 105001fa	fs_get_free_bytes
-1078e2b8	jpeg_std_luma_qtable
-1078e2f8	jpeg_std_chroma_qtable
-1078e436	jpeg_std_dht_ac
-107813ec	video_res_table
-1078f844	video_encoder_dims
-107a232c	movie_avi_hdr_template
-107a25c8	movie_avi_fourcc_table
+1078e2b8	jpeg_std_luma_qtable	data
+1078e2f8	jpeg_std_chroma_qtable	data
+1078e436	jpeg_std_dht_ac	data
+107813ec	video_res_table	data
+1078f844	video_encoder_dims	data
+107a232c	movie_avi_hdr_template	data
+107a25c8	movie_avi_fourcc_table	data
 104eae70	custom_image_matmul_q13
 104eaf18	custom_image_mat_postproc
 104eb782	makernote_modeprm_inst
@@ -608,8 +615,8 @@
 104cd650	jpeg_rate_control_pass2
 1050a5b8	isp_dfs_tv_ratio_calc
 1050fc02	isp_setup_7stage_gain
-105104ce	isp_bayer_filter_gate
-10510700	isp_fine_sharpness_gate
+105103f4	isp_bayer_filter_gate
+105106b6	isp_fine_sharpness_gate
 10520854	jpeg_encode_job_setup
 10524820	prime2_codec_default_huffman
 1052a230	isp_rolling_still_setup
@@ -680,12 +687,12 @@
 106aeb46	cis_spi_write_range
 106aece8	cis_spi_read_reg
 106aeffa	cis_apply_hd_vd_timing
-1078c274	isp_default_clamp_table
-1078c364	isp_svd_gain_table
-107a25b4	movie_avi_uspf_table
-107c53dc	cis_hd_timing_table
-107c5494	cis_vd_timing_table
-107c554c	cis_vlines_table
+1078c274	isp_default_clamp_table	data
+1078c364	isp_svd_gain_table	data
+107a25b4	movie_avi_uspf_table	data
+107c53dc	cis_hd_timing_table	data
+107c5494	cis_vd_timing_table	data
+107c554c	cis_vlines_table	data
 10494c42	af_get_iccd_pint
 10494c9e	af_get_pint_shift
 10494cfa	af_get_poweron_info
@@ -714,15 +721,15 @@
 106af2d0	cis_timing_get_vd_us
 106af37e	cis_timing_get_th_ns
 106af49c	cis_timing_get_vlines
-1078bbcc	movie_rate_table_1080p
-1078bbdc	movie_rate_table_720p
-1078bbec	movie_rate_table_vga
-107b3ef2	isp_gamma_lut_std_4k
-107b4ef2	isp_gamma_lut_lift_4k
-107b5fb4	isp_tonecurve_bank_14b
-107b8bb6	isp_gamma_lut_scurve_4k
-107b9bb6	isp_gamma_lut_lift_scurve_4k
-107c821c	movie_df_lut_bank_3x256
+1078bbcc	movie_rate_table_1080p	data
+1078bbdc	movie_rate_table_720p	data
+1078bbec	movie_rate_table_vga	data
+107b3ef2	isp_gamma_lut_std_4k	data
+107b4ef2	isp_gamma_lut_lift_4k	data
+107b5fb4	isp_tonecurve_bank_14b	data
+107b8bb6	isp_gamma_lut_scurve_4k	data
+107b9bb6	isp_gamma_lut_lift_scurve_4k	data
+107c821c	movie_df_lut_bank_3x256	data
 104c2f92	dpc_init_table_layout
 104c38ae	dpc_check_table_sentinel
 104c3956	dpc_slot_ptr_by_index
@@ -740,14 +747,16 @@
 1052fab2	bulb_calc_subst_ratio_dead
 1052fd68	slice_bulb_calc_k_value
 1053001c	slice_bulb_avg_ob_window
-10530380	slice_bulb_subtract_frame
+10530370	slice_bulb_subtract_frame
 1053061a	bulb_apply_dfs_offset_dead
+10530804	slice_bulb_pack12
+10530880	slice_bulb_store14_be16
 10530972	slice_bulb_luma_check
 1053511e	capture_probe_free_sdram_dead
 1055fdc2	cdynamic_memory_pool_create
 10574e80	tiff_decode_compression_tag
 10690534	dpc_get_hw_variant
-106f1d90	uitron_mpl_region_table
+106f1d90	uitron_mpl_region_table	data
 1040ac1a	movie_menu_id_from_res_fps
 1040ac7a	movie_menu_select_item
 1040aea8	movie_menu_commit_res_fps
@@ -774,12 +783,13 @@
 1051075c	isp_lens_corr_gate
 1051805c	stub_ret0_1051805c
 105565aa	preprowd_awb_grid_dump
-10588a5a	makernote_tag_dispatch
+10588a38	makernote_tag_dispatch
 1058affa	mn_write_0068_awb_info
 1058b068	mn_write_0069_drange_exp
 1058b2c2	mn_write_0071_high_iso_nr
 1058b50e	mn_write_0079_shadow_corr
 1058b638	mn_write_007d_lens_corr
+1058bb74	mn_write_0220_codec_table
 1058c50e	mn_write_022d_wb_levels
 1058d1b0	mn_xor_obfuscate_u16
 1064f1da	digital_filter_hdr_ctor
@@ -790,18 +800,18 @@
 10674c4e	combine_hdr_hw_merge_init
 10674fce	combine_hdr_hw_cmd2
 106bb6e2	high_iso_nr_table_instance
-10782618	digital_filter_dispatch_tbl
-1078bd20	math_log2_q8_mantissa_lut
+10782618	digital_filter_dispatch_tbl	data
+1078bd20	math_log2_q8_mantissa_lut	data
 1039bae0	bkt_format_osd_str
 1045b320	bkt_format_ev_and_count
 1048fc42	user_settings_get_by_id
 1049513a	body_rx_dispatch
 1049dc10	body_flag_bitfield_set
-10745ddc	bkt_osd_fmt_strings
-1076e6f8	bkt_ev_step_strings
-1077c5ea	body_rx_hdr_len_tbl
-1077eb74	body_rx_handler_tbl
-1077f6dc	body_flag_bitfield_tbl
+10745ddc	bkt_osd_fmt_strings	data
+1076e6f8	bkt_ev_step_strings	data
+1077c5ea	body_rx_hdr_len_tbl	data
+1077eb74	body_rx_handler_tbl	data
+1077f6dc	body_flag_bitfield_tbl	data
 104886d6	uset_write_ci_field
 1048872a	uset_read_ci_field
 102378d0	ci_load_active_sliders
@@ -813,3 +823,213 @@
 1023d4f8	ci_update_radar_polygon
 10482f62	nvram_flash_write
 1048b47e	uset_save_to_nvram
+1049479e	body_rx_get_lens_info
+104957b4	body_rx_set_lens_info
+10496886	lens_info_ctor
+10496914	lens_info_get_value
+1049695c	lens_info_test_field
+104969d0	lens_info_apply_full
+104969de	lens_info_apply_short
+104bbe36	isp_copy_frame_params
+104d272a	tiff_bind_image_slots
+1050933c	isp_import_frame_params
+1050d38e	isp_prepare_raw_job
+1050d414	isp_apply_raw_result
+10510186	isp_select_output_format
+105117f6	isp_build_raw_descriptors
+10512fee	isp_frame_byte_count
+1052b458	isp_export_frame_params
+1052d4c2	isp_init_capture_modes
+1052d8f4	isp_get_capture_mode
+1057cae6	dng_prepare_strips
+1057cc24	dng_tag_writer_ctor
+1057cd3a	dng_dispatch_ifd
+1057ce16	dng_bind_descriptors
+1057ce68	dng_write_tag
+1057d0aa	dng_write_compression
+1057d3e6	dng_write_white_level
+10584242	pef_tag_writer_ctor
+105842bc	pef_dispatch_ifd
+1058439a	pef_bind_descriptors
+105843d8	pef_write_tag
+10584400	pef_write_compression
+10585d4e	tiff_write_image_tag
+1058666c	tiff_write_bits_per_sample
+1058684e	tiff_write_strip_byte_count
+105874e6	tiff_set_image_slot
+105874f8	tiff_get_image_slot
+1062081c	dng_sof3_header_size
+10620830	dng_write_sof3_header
+10620970	dng_write_eoi
+1062097c	dng_build_huffman_dht
+10620a8c	dng_lookup_point_transform
+1049cbf8	body_ipc_cmd_1049cbf8
+1049cc1a	body_ipc_cmd_1049cc1a
+1049cc3a	body_ipc_cmd_1049cc3a
+1049cc5a	body_ipc_cmd_1049cc5a
+1049cc7a	body_ipc_cmd_1049cc7a
+1049cc9a	body_ipc_cmd_1049cc9a
+1049ccd6	body_ipc_cmd_1049ccd6
+1049ccfc	body_ipc_cmd_1049ccfc
+1049cd1e	body_ipc_cmd_1049cd1e
+1049cd40	body_ipc_cmd_1049cd40
+1049cd62	body_ipc_cmd_1049cd62
+1049cd86	body_ipc_cmd_1049cd86
+1049cdee	body_ipc_cmd_1049cdee
+1049ce14	body_ipc_cmd_1049ce14
+1049ce3a	body_ipc_cmd_1049ce3a
+1049ce80	body_ipc_cmd_1049ce80
+1049cea2	body_ipc_cmd_1049cea2
+1049cede	body_ipc_cmd_1049cede
+1049cf2c	body_ipc_cmd_1049cf2c
+1049cf68	body_ipc_cmd_1049cf68
+1049cf8a	body_ipc_cmd_1049cf8a
+1049cfac	body_ipc_cmd_1049cfac
+1049cfec	body_ipc_cmd_1049cfec
+1049d00c	body_ipc_cmd_1049d00c
+1049d02c	body_ipc_cmd_1049d02c
+1049d04c	body_ipc_cmd_1049d04c
+1049d072	body_ipc_cmd_1049d072
+1049d098	body_ipc_cmd_1049d098
+1049d0b8	body_ipc_cmd_1049d0b8
+1049d0da	body_ipc_cmd_1049d0da
+1049d0fc	body_ipc_cmd_1049d0fc
+1049d11e	body_ipc_cmd_1049d11e
+1049d140	body_ipc_cmd_1049d140
+1049d160	body_ipc_cmd_1049d160
+1049d180	body_ipc_cmd_1049d180
+1049d1a0	body_ipc_cmd_1049d1a0
+1049d1c0	body_ipc_cmd_1049d1c0
+1049d1e2	body_ipc_cmd_1049d1e2
+1049d204	body_ipc_cmd_1049d204
+10410526	ui_composition_save
+10410580	ui_composition_restore
+1041063e	ui_composition_change_y
+10410702	ui_composition_change_x
+104107c6	ui_composition_rotate
+1041083e	ui_composition_reset
+10410902	ui_composition_can_rotate
+10410924	ui_composition_max_shift_index
+10410938	ui_composition_min_shift_index
+1041094c	ui_composition_max_rotation_index
+10410966	ui_composition_min_rotation_index
+10410980	ui_composition_shift_value
+1041098a	ui_composition_shift_index
+104109ac	ui_composition_rotation_value
+104109b6	ui_composition_rotation_index
+10488494	settings_write_flat
+104884ea	settings_read_flat
+10488c38	settings_write_banked
+10488d2a	settings_read_banked
+1048e68a	settings_get
+1048f936	settings_select_bank
+10494e0e	body_rx_get_auto_horizontal
+10495eaa	body_rx_set_auto_horizontal
+10497bfc	af_pint_shift_ctor
+10498154	body_rx_auto_horizontal_ctor
+104981e4	body_rx_auto_horizontal_value
+10498202	body_rx_auto_horizontal_test
+1049c05e	body_ipc_register_reply_headers
+1049c0d2	body_ipc_send_80
+1049c0f6	body_ipc_send_81
+1049d244	body_ipc_send_9f
+1049d266	body_ipc_find_reply_group
+1049d2ac	body_ipc_send_direct
+1049d526	body_ipc_pack_request
+1049d744	body_ipc_split_reply
+1049e88c	body_ipc_send_settings
+1049e8b4	body_ipc_send_setting
+1049eaaa	body_ipc_pack_settings_request
+1049f136	body_ipc_copy_tx
+1049f162	body_ipc_masked_tx_store
+1049f194	body_ipc_get_tx
+1049f3b0	body_ipc_get_rx
+1049f7c2	body_ipc_bind_payload
+1049f7dc	body_ipc_set_length
+1049f7e8	body_ipc_set_observer
+1049f7f4	body_ipc_set_event
+104ba894	body_ipc_build_initial_settings
+104bb45e	body_ipc_send_initial_settings
+104f83a8	test65_af_mode_readback
+104f8428	test65_af_corr_cached
+104fa5ae	body_state_set_composition_x
+104fa632	body_state_set_composition_y
+104fa6b6	body_state_set_composition_rotation
+104fa788	body_state_get_composition_x
+104fa7e6	body_state_get_composition_y
+104fa844	body_state_get_composition_rotation
+104fa8a2	body_state_restore_composition_enabled
+104bc196	lens_engine_worker_ctor
+104bc2b2	lens_engine_worker_event
+104bc2d4	lens_engine_worker_dispatch
+104c8bf8	lens_worker_ctor
+104c8e46	lens_worker_init
+104c8f32	lens_worker_event
+104c8f90	lens_worker_dispatch
+104c91d0	lens_process_image_job
+104caace	lens_prepare_grid
+104cacd2	lens_enqueue_grid
+1050dff6	isp_build_lens_job
+1051080c	isp_set_lens_stage_gate
+105157e6	isp_enqueue_lens_job
+10518b28	lens_driver_ctor
+10518c62	lens_driver_event
+10518c8e	lens_driver_start
+10518f14	lens_driver_stop
+1051f6f0	lens_driver_irq
+1052020a	isp_dispatch_irq_observers
+10646ad4	lens_init_profile
+10646d46	lens_bind_workspaces
+10646d74	lens_build_commands
+10646da2	lens_count_tiles
+10646f38	lens_select_tile_size
+10646f78	lens_unpack_coefficients
+10647580	lens_rescale_coefficients
+10647636	lens_init_radius_table
+106476e2	lens_init_trig_tables
+106477f8	lens_generate_grid
+10648a90	lens_compute_center_offset
+10649102	lens_distance_q11
+10649218	lens_radial_scale_q19
+106493ea	lens_project_corner_q8
+1068750a	lens_driver_set_reset
+10687536	lens_driver_set_start
+1068773e	lens_driver_set_source
+106877c8	lens_driver_set_destination
+10687a3e	lens_driver_set_command_count
+10687a52	lens_driver_set_command_address
+1056ce18	tiff_find_tag
+1056cec0	tiff_serialize_ifd
+1056d1ba	tiff_tag_ctor
+1056d350	tiff_tag_value_size
+1056d39e	tiff_write_ifd_entry
+1056d45e	tiff_read_ifd_entry
+1056d860	makernote_directory_ctor
+1056d8d8	makernote_serialize_directory
+1056d8fa	makernote_set_directory_origin
+1056d92e	makernote_directory_size
+1056dbb8	makernote_create_tag
+10579730	tiff_input_ctor
+10579ae2	tiff_input_set_origin
+10579b28	tiff_input_set_buffer
+10579f52	tiff_type_size
+1057abc4	dng_build_primary_ifd
+1057b112	dng_build_raw_ifd
+1057b728	dng_build_exif_ifd
+1057bcce	dng_build_makernote_ifd
+1057d19a	dng_write_black_level
+1057d432	dng_write_default_crop_origin
+1057d4a4	dng_write_default_crop_size
+1058280a	pef_build_primary_ifd
+10582b1e	pef_build_exif_ifd
+10583390	pef_build_makernote_ifd
+105844f6	pef_write_exif_tag
+1058452a	pef_write_cfa_pattern
+10585cfe	tiff_bind_metadata
+10586334	tiff_write_orientation
+105868b2	tiff_write_cfa_pattern
+105869de	tiff_expand_cfa_order
+10589a52	makernote_bind_metadata
+1058b894	mn_write_0207_lens_info
+1058c438	mn_write_022b_auto_horizontal
+1058e5fa	tiff_output_ctor

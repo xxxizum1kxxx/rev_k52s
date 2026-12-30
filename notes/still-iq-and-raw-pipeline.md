@@ -48,15 +48,16 @@ English | [简体中文](still-iq-and-raw-pipeline.zh-CN.md)
 ## 5. Direct-Offset Audit of 0-Getter `SYSPARAM` Keys (Corrected in Wave 3)
 
 - **Live via direct reads**: `DISABLE_V_SHADING_CORR` (`+0x127`), `DISABLE_H_SHADING_CORR` (`+0x128`, target dead **S2-B1**), `CIS_DIRECT_GAIN` (`+0x058`, `+0x060..+0x06C`), `DISABLENR` (`+0x090`, gated on `sysparam_get_hw_flag_104A5AAE @ 0x104A5AAE` → `0x104F7936()` — **not** `is_sysparam_loaded`).
-- **Live via getter**: `FORCENR` (`idx 0x17` @ `0x1050F3F0`), `DISABLENR` (`idx 0x18` @ `0x1050F40C`, overrides `FORCENR`), `FORCE_FINE_SHARPNESS` (`idx 0x19` @ `0x10510702`), `ENABLE_V_SHADING_COEF_FIXED` (`idx 0x38` @ `0x104C0708`).
+- **Live via getter**: `FORCENR` (`idx 0x17` @ `0x1050F3F0`), `DISABLENR` (`idx 0x18` @ `0x1050F40C`, overrides `FORCENR`), `FORCE_FINE_SHARPNESS` (`idx 0x19` @ `0x10510706`), `ENABLE_V_SHADING_COEF_FIXED` (`idx 0x38` @ `0x104C0708`).
 - **Unreferenced in FW 1.07**: `ENABLE_SUPER_HIGH_ISO_NR` (`idx 0x31`, 0 consumers), `ENABLE_SET_ADD_DFS_OFFSET`, `WAIT_CLOSING_CURTAIN`, `TESE0/1/2`, `STOREVFPNDATA`, `BULB_DEBUG`, `DA_TONE_FLAT`, `STORE_CIS_INFO`, `STOREDP`.
 
 ## 6. Wave 3: DPC, Slice Bulb, PEF/DNG, Lens Corrections, HDR & D-Range
 
 - **`(DpcService)` (`0x104C2E50..0x104C7452`) — Zero dynamic hot-pixel filter**: Purely static-table interpolation over 6 ADJ/flash slots (`0x4F..0x54`), capped at **`0x2A94` (10,900)** entries/slot (`125,712 B` total Variant A). Astrophotographers disabling `BayerPreFilter` face **no secondary dynamic star-eater** in DPC or `(BayerFrameOperation)`.
 - **`[Slice Bulb Operation]` (`0x1052FD68..0x10530A70`)**: Exact K formula: `dt_mid = max(0, (T_exp - T_dark_end) * 0.05)`, `K = 1.43 * 2^(dt_mid / 5.6)` (doubling temp `5.6 °C`), truncated `int(K * 4096)`. Hardcodes `1.43f ≈ 10/7` ignoring `ENABLE_DARK_FRAME_TV_RATIO`, clamps cooling `ΔT < 0` to `0`, and subtraction kernels apply channel 0 (`R8+0xCCC`) across all 4 Bayer phases (**`W3A-B5/B6`**).
-- **PEF vs DNG & SDRAM Pools**: `prime2_codec_start` (`0x1052467A`) programs a valid 15-symbol Huffman table (Kraft sum = `1.0000000000`) into `0x4009001A..36` (`0xFFFF` = PEF lossless vs `1` = DNG uncompressed). `uitron_mpl_region_table` (`0x106F1D90`) lists `pool[0]=0xE0000000/512 MB`, `pool[1]=0xC0980000/502.5 MB`. `ENABLE_ROLLING_STILL` has **no silent electronic shutter / EFCS** (**`W3A-B7`**).
-- **Lens Corrections (`id 0x52` Distortion, `id 0x53` Lateral CA)**: Both gate on `*(lens_obj)->vtable+0x18` (arg `0x09`); turning either ON **automatically forces Fine Sharpness (`R8+0x48`) ON** (`0x105106E2..F6`).
+- [RAW storage and framing](still-raw-storage.md) follows the two 14-bit still buffers and all 15 Huffman entries from the stack through registers, MakerNote and DNG. Compressed PEF and DNG use TIFF `0xFFFF` and `7` respectively. Both use `1` on fallback.
+- `uitron_mpl_region_table` (`0x106F1D90`) lists `pool[0]=0xE0000000/512 MB` and `pool[1]=0xC0980000/502.5 MB`. `ENABLE_ROLLING_STILL` has **no silent electronic shutter / EFCS** (**`W3A-B7`**).
+- [Lens payload](lens-correction.md) byte 2 bit `0x20` gates distortion (`0x52`) and lateral CA (`0x53`). Each setting must equal 1. Either active correction enables Fine Sharpness (`ISP+0x48`). Both flags also appear in MakerNote `0x007D`.
 - **HDR**: `(DigitalFilterHdr)` (`0x1064F218`) is a single-frame YUV 3×3 filter; **`(CombineHighDynamicRangeImage)`** (`0x1066ACC8`) is the real multi-frame align+merge operating on **8-bit YUV422 planar** (software quarter-scale auto-align `0x1066B40A`; cannot output DNG/RAW).
 - **D-Range**: **Highlight Correction (`id 0x69`)** clamps min ISO to `160` and lowers `SvdGain` + OB clamp by **`-1 EV` (`sv8 - 8`)** (V-Shading omits this `-8` shift → **`W3C-B1`**); **Shadow Correction (`id 0x6A`)** has zero effect on RAW gain or OB clamp.
 - **MakerNote `0x022D` (`WBLevels`)**: XOR-obfuscated via `((val + 0x3039) ^ 0xFFFF) & 0xFFFF` (`0x1058D1B0`).

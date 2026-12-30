@@ -2,13 +2,68 @@
 from __future__ import annotations
 
 import pathlib
+import struct
 
+import gen_stubs
 import inspect_imx071_modes as iim
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FR80_FW = ROOT / "fw" / "fwdc218b_dec.bin"
 SUB_FW = ROOT / "fw" / "subcpu_arm.bin"
+
+
+def test_still_function_entries_match_native_references():
+    if not FR80_FW.exists():
+        pytest.skip("fw/fwdc218b_dec.bin not present")
+    symbols = {name: addr for addr, name in gen_stubs.load_names(ROOT / "tools" / "names.tsv")}
+    assert symbols["isp_bayer_filter_gate"] == iim.BAYER_FILTER_GATE_VA
+    references = {
+        "isp_bayer_filter_gate": 0x1078C678,
+        "isp_fine_sharpness_gate": 0x1078C688,
+        "isp_lens_corr_gate": 0x1078C698,
+        "makernote_tag_dispatch": 0x107942FC,
+        "slice_bulb_subtract_frame": 0x1052EDE0,  # LDI:32 immediate before CALL:D
+        "dng_write_tag": 0x10793118,
+        "pef_write_tag": 0x10793620,
+    }
+    with FR80_FW.open("rb") as fw:
+        for symbol, reference in references.items():
+            fw.seek(reference - iim.BASE)
+            assert int.from_bytes(fw.read(4), "big") == symbols[symbol], symbol
+            fw.seek(symbols[symbol] - iim.BASE)
+            assert int.from_bytes(fw.read(2), "big") == 0x1781, symbol  # ST RP,@-R15
+
+
+def test_huffman_tracks_store_destinations_and_reused_registers(monkeypatch):
+    """Build a synthetic initializer with the first two symbol destinations exchanged."""
+    monkeypatch.setattr(iim, "BASE", iim.PRIME2_HUFF_START)
+    words = []
+    for i, code in enumerate(iim.PRIME2_HUFF_CODES_EXPECTED):
+        words.extend([0x9B00, code] if code else [0xC000])
+        words.append(0x5E00 + 16 * (1 - i if i < 2 else i))
+    registers = {}
+    for i, length in enumerate(iim.PRIME2_HUFF_LENS_EXPECTED):
+        reg = int(length == 2)
+        if registers.get(reg) != length:
+            words.append(0xC000 + (length << 4) + reg)
+            registers[reg] = length
+        if i == 14:
+            words.extend([0xA804, 0xE304, 0x9F8C, 0x1052, 0x49CA, 0x9F0C])
+        words.append(0x5EF0 + 16 * (1 - i if i < 2 else i) + reg)
+    data = struct.pack(f">{len(words)}H", *words)
+    report = iim.parse_prime2_huffman(data)
+    assert report["codes_12b_msb"][:2] == ["0x0C00", "0x0F00"]
+    assert report["bit_lengths"][:6] == [3, 5, 3, 2, 2, 3]
+    assert report["verified_code_bytes_present"] == 13
+    with pytest.raises(ValueError, match="Truncated"):
+        iim.parse_prime2_huffman(data[:-2])
+    with pytest.raises(ValueError, match="branch"):
+        iim.parse_prime2_huffman(data[:-4] + bytes(2) + data[-2:])
+    with pytest.raises(ValueError, match="store"):
+        iim.parse_prime2_huffman(data[:-2] + data[-16:-14])  # duplicate previous destination
+    with pytest.raises(ValueError, match="prefix"):
+        iim.parse_prime2_huffman(data[:-1] + bytes([0xD1]))  # wrong length from R1
 
 
 def test_pga_curve_formula():
@@ -76,6 +131,7 @@ def test_real_firmware_imx071_tables_gated():
     p2 = iim.parse_prime2_huffman(fw)
     assert p2["num_symbols"] == 15
     assert p2["verified_code_bytes_present"] == 15
+    assert p2["bit_lengths"] == iim.PRIME2_HUFF_LENS_EXPECTED
 
 
 def test_real_subcpu_sr_constants_gated():

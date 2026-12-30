@@ -2,18 +2,23 @@ English | [简体中文](camera-subsystems.zh-CN.md)
 
 # Camera subsystems and command brokers
 
-> Provenance: static analysis of `fw/fwdc218b_dec.bin` (disassembly, jump-table dumps, and xref counts) plus FrEmulator verification for the `AUTORUN.541` handshake path. No claims are made from real-camera execution.
+> Provenance: static analysis of `fw/fwdc218b_dec.bin` (disassembly, jump-table dumps, and xref counts) plus FrEmulator verification for settings, IPC and the `AUTORUN.541` handshake. No claims are made from real-camera execution.
 
 ## 1. Central settings store & EEPROM commit
 
 | Address | Role | Notes |
 | --- | --- | --- |
-| `0x1048E586` | `settings_get` | Reads from a `0x1994`-byte settings struct; if `id >= 0x100`, subtracts `0x100` and dispatches to `0x10488494` |
-| `0x1048D0B8` | `settings_tx_begin` | Transaction snapshot compare (`memcmp`) |
-| `0x1048D0DC` | `settings_tx_end` | Transaction apply (`memcpy`) |
+| `0x1048E586` | `settings_set` | Updates the local and shared copies via `0x10488C38` (banked) or `0x10488494` (flat) |
+| `0x1048E68A` | `settings_get` | Reads the local copy via `0x10488D2A` (banked) or `0x104884EA` (flat) |
+| `0x1048D0B8` | `settings_tx_begin` | Compares `0x1994` bytes and returns 1 if the copies differ, otherwise 0 |
+| `0x1048D0DC` | `settings_tx_end` | Refreshes the local copy from the shared copy |
 | `0x1048BD74` | `settings_commit` | Persists dirty settings to EEPROM/flash |
 | `0x10483F04..0x10483FF8` | `flags_*` | Accessors for `DEBUG_MODE`, `CFDOOR_OPEN`, `SCRIPT_EN_MODE`, `SW_DEBUG_MENU` |
 | `0x10615F40..0x1061618C` | `SysFlags_*` | High-level persistent flag setters + `SysFlags_commit` (`0x1061618C`) |
+
+Local storage starts at `store+0x14` and shared storage at `*(store+0x0C)`. Profile `FF` selects the current byte at `store+0x19A8`. For keys `00..FF`, `0x1048F936` reads the bank halfword at `0x1077AF5C + 14 × id + 2 × profile`. The resulting byte offset is `0x420 + 0x368 × bank + id`. Flat keys `100..1AF` have byte offset `0x108 + id − 0x100`.
+
+[K5BodyIpcChecks](../tools/fremu/K5BodyIpcChecks.java) checks 1,792 banked reads/writes across seven profiles and 176 flat keys. Of the 256 rows, 215 preserve the profile, 26 always map to 0, eight remap only 1 to 0, and seven (keys `62..68`) map to `0,1,0,0,0,0,0`. This covers the stored [composition values](lens-correction.md). The probe runs in RAM and makes no EEPROM persistence claim.
 
 ## 2. Flash partition manager
 
@@ -67,10 +72,8 @@ Distinct from `InternalCmdBroker`, `UsbVendorBroker_instance` (`0x105CD426`) dis
 
 ## 6. Body-CPU IPC & state gate
 
-- **`body_ipc_send` (`0x1049D3EA`)** has **61** `LDI:32` callers across `0x1049C13C..0x1049CBC6`, sending commands to the Section C Body Control CPU (`KB541CPU.BIN`).
-- Verified AF test commands ([debug-mode-consumers.md](debug-mode-consumers.md)):
-  - `0x1049C792`: IPC cmd `0x24` (`mode 0..3`)
-  - `0x1049C7C0`: IPC cmd `0x25` (signed BE16 `FocusCorr [um]`)
+- [101 wrappers of `body_ipc_send`](bodycpu-fr.md) reach `0x1049D3EA` via 61 absolute references and 40 relative calls, covering 100 subcommands.
+- [AF test](debug-mode-consumers.md) uses `0x1049C792` (`R7=24`) to send `85 13 mode` for modes 0..3 and `0x1049C7C0` (`R7=25`) to send `85 14 hi lo` for the signed big-endian correction.
 - **`0x1049E2F8(mgr, field_id)`** reads body/camera state fields through `vtable+0x68` (used by `AUTORUN.541` outer gate `field=2 ∈ {2,3}` and inner gate `field=0 == 1`, verified dynamically in FrEmulator).
 
 ## 7. Capture, Live View, Movie, and SR hooks

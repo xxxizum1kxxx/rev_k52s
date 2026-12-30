@@ -2,6 +2,8 @@
 
 # ARM Cortex-M3 副处理器（`fw/subcpu_arm.bin`，富士通 FM3）
 
+[构图微调实验](lens-correction.zh-CN.md)使用同一批 18 对合成报文，分别在 FR 与 ARM 模拟器中核对命令 `05`、符号反转、限位及后续 `5B` 状态。
+
 ## 1. 三核架构修正
 
 将 `fw/fwdc218b.bin` 的三个分段与实机只读备份逐段比对后，确认 K-5 IIs 实际采用**三处理器**架构：

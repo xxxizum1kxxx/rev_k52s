@@ -2,7 +2,7 @@ English | [简体中文](roadmap.zh-CN.md)
 
 # PENTAX K-5 IIs 1.07 Reverse-Engineering Roadmap & Status
 
-> Tracks reverse-engineering milestones across the triple-CPU architecture of the PENTAX K-5 IIs (v1.07): FR80 main SoC (`815` verified symbols), Fujitsu FR `MB91Fxxx` Body-CPU (`128` named addresses), and Fujitsu FM3 ARM Cortex-M3 SR Sub-CPU (`57` named addresses) — **`1000` named addresses in total**. For modular firmware improvements built upon this research, see [../mods/README.md](../mods/README.md).
+> Tracks reverse-engineering milestones across the triple-CPU architecture of the PENTAX K-5 IIs (v1.07): FR80 main SoC (`1035` verified symbols), Fujitsu FR `MB91Fxxx` Body-CPU (`176` named addresses), and Fujitsu FM3 ARM Cortex-M3 SR Sub-CPU (`63` named addresses) — **`1274` named addresses in total**. For modular firmware improvements built upon this research, see [../mods/README.md](../mods/README.md).
 
 ---
 
@@ -13,7 +13,7 @@ English | [简体中文](roadmap.zh-CN.md)
 | **S1** | IMX071 256-register SPI, 4-ch PGA, 23-row timing & CIS bugs | **Done** | [../../notes/imx071-sensor-modes.md](../../notes/imx071-sensor-modes.md), `tools/inspect_imx071_modes.py`, `--imx071-probe` |
 | **S2** | `BayerPreFilter` (Star Eater), 7-stage gain chain, OB clamp, overscan & Bulb/DFS | **Done** | [../../notes/still-iq-and-raw-pipeline.md](../../notes/still-iq-and-raw-pipeline.md), `tools/analyze_imx071_raw.py`, 11 zero-flash `SYSPARAM.TXT` presets ([sysparam-and-raw-diagnostics.md](sysparam-and-raw-diagnostics.md)) |
 | **S3** | 18 LV/video readout modes, `LV_MODE` overrides, active-low Clean HDMI | **Done** | [../../notes/imx071-sensor-modes.md](../../notes/imx071-sensor-modes.md), `tools/inspect_video_tables.py` (`fps-table`/`hdmi-regs`/`exp-luts`) |
-| **S4** | FM3 Hall resolution, RRS, AstroTracer bugs, Body-CPU 62 IPCs & PRIME II Huffman | **Done** | [../../notes/subcpu-arm.md](../../notes/subcpu-arm.md), [../../notes/firmware-bugs-and-audit.md](../../notes/firmware-bugs-and-audit.md), `tools/emulate_subcpu.py` |
+| **S4** | FM3 Hall resolution, RRS, AstroTracer bugs, 100 Body-CPU subcommands & PRIME II Huffman | **Done** | [../../notes/subcpu-arm.md](../../notes/subcpu-arm.md), [../../notes/firmware-bugs-and-audit.md](../../notes/firmware-bugs-and-audit.md), `tools/emulate_subcpu.py` |
 | **Wave 2.5–3** | `WM8978` codec, exact M-JPEG/Gamma/`SVR-SHR`, DPC/Slice Bulb, SAFOX X `COLOR CORT` & 47-item bug audit closure | **Done** | [../../notes/firmware-bugs-and-audit.md](../../notes/firmware-bugs-and-audit.md) (20 `FIXED` in `mods/bugfix`, 21 `WONTFIX`, 1 `FALSE_POSITIVE`, 5 `INFO`), `--iq-video-demo` |
 
 ---
@@ -55,4 +55,4 @@ English | [简体中文](roadmap.zh-CN.md)
 1. **K-5 1.16 symbol porting (P2-6)**: Import `k5_v116m.zip` locally and run `tools/port_names.py`.
 2. **Hardware bench measurements**: `WM8978` slave 48 kHz divider bits at `0x5C009000/04` (requires oscilloscope/logic analyzer; `1080p30 / YUV 4:2:2 / 48p` PRIME II & SDHC throughput limits, `WM8978` manual PGA + `R0x2F/30=0x100` ALC-OFF, `LV_SVR_SHR_SETTING` IMX071 silicon boundaries, and `AUTORUN.541` non-cable `boot_class` paths are now **hardware-verified** — see [video-mjpeg-and-limits.md](../../notes/video-mjpeg-and-limits.md), [video-audio-hdmi-isp.md](../../notes/video-audio-hdmi-isp.md), [video-sensor-and-raw.md](../../notes/video-sensor-and-raw.md), and [autorun.md](../../notes/autorun.md)).
 3. **Body-CPU low-level coil drivers**: Physical screw-drive / SDM / aperture-lever / EFCS coil waveforms and intervalometer / multiple-exposure (`2..9`) runtime clamps.
-4. **Low-priority static items**: Per-lens distortion/CA table implementation behind `*(lens_obj)->vtable+0x18` (`param 0x09`) and `store`-stage 14-bit DNG/PEF bit-packing loop.
+4. [Still RAW storage](../../notes/still-raw-storage.md) verifies PEF/DNG directories, the status 1 fallback and MakerNote offsets. [Lens correction](../../notes/lens-correction.md) follows Body profiles through grid generation and interrupt callbacks. Compare camera-produced strips and profiles, determine the hardware fallback trigger and measure interpolation on real pixels.

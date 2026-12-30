@@ -22,6 +22,12 @@ def test_load_and_verify_real_names_tsv():
     assert out_path.read_text(encoding="utf-8") == expected
     assert "NSTUB(0x1047E176, fwhdr_get_model_code)" in expected
     assert "NSTUB(0x101F5510, mutex_lock)" in expected
+    assert "NSTUB_DATA(0x1078C364, isp_svd_gain_table)" in expected
+    assert "NSTUB_DATA(0x106F1D90, uitron_mpl_region_table)" in expected
+    assert expected.count("\nNSTUB_DATA(") == len(entries.data) == 30
+    assert not entries.data.intersection(
+        int(s, 16) for s in (ROOT / "notes/seed_functions.txt").read_text().splitlines()
+    )
 
 
 def test_verify_rejects_bad_entries(tmp_path: pathlib.Path):

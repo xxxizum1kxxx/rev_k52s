@@ -2,7 +2,7 @@
 """Minimal symbolic Fujitsu FR80/FR81 (big-endian) micro-assembler.
 
 Reads symbolic firmware addresses from Magic Lantern-style C stub headers
-(``NSTUB(0x..., name)``) or two-column TSV files (``addr<TAB>name``), and
+(NSTUB / NSTUB_DATA) or the address and name columns of TSV files, and
 assembles FR80 patch/menu sources into a JSON bundle for FrEmulator loading.
 
 Every instruction encoding in this module is verified directly against
@@ -24,7 +24,7 @@ if __package__:
 else:
     from verified_io import write_derived_text
 
-NSTUB_RE = re.compile(r"NSTUB\s*\(\s*(0x[0-9a-fA-F]+)\s*,\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)")
+NSTUB_RE = re.compile(r"\bNSTUB(?:_DATA)?\s*\(\s*(0x[0-9a-fA-F]+)\s*,\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)")
 REG_RE = re.compile(r"^R(1[0-5]|[0-9])$", re.IGNORECASE)
 
 BRANCH_OPCODES: dict[str, int] = {

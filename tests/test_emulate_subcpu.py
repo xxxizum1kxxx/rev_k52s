@@ -1,12 +1,14 @@
 """Unit tests for Unicorn ARM Cortex-M3 Sub-CPU emulator helper."""
 import importlib
 import pathlib
+import struct
 
 import pytest
 
 pytest.importorskip("unicorn")
 emulate_subcpu = importlib.import_module("emulate_subcpu")
 SUBCPU_PATH = pathlib.Path(__file__).resolve().parent.parent / "fw" / "subcpu_arm.bin"
+COMPOSITION = SUBCPU_PATH.parents[1] / "tools" / "fremu" / "fixtures" / "composition.tsv"
 
 
 def test_call_thumb_synthetic_add():
@@ -27,6 +29,68 @@ def test_invalid_probes_fail_before_mutating_an_emulator():
     for size in (0, 257):
         with pytest.raises(ValueError, match="nonempty"):
             emulate_subcpu.probe_mfs4_txrx(None, bytes(size), bytes(size))
+
+
+@pytest.mark.skipif(not SUBCPU_PATH.exists(), reason="fw/subcpu_arm.bin not present")
+def test_composition_packets_match_the_body_and_fr80_vectors():
+    """Run the FM3 half of the shared 05/5B cases, with zero calibration and sensor state."""
+    image = SUBCPU_PATH.read_bytes()
+    seen = set()
+    addr = 0x20002000
+    for line in COMPOSITION.read_text(encoding="ascii").splitlines():
+        if line.startswith("#"):
+            continue
+        x, y, rotation, tx, rx = line.split("\t")
+        axes = int(x), int(y), int(rotation)
+        seen.add(axes)
+        command, expected = bytes.fromhex(tx), bytes.fromhex(rx)
+        assert command[:6] == bytes([5, 0, 7]) + struct.pack("bbb", *axes)
+        assert len(command) == 16 and command[15] == sum(command[:15]) & 255
+        mu = emulate_subcpu.make_emulator(image)
+        mu.mem_write(addr, command)
+        emulate_subcpu.call_thumb(mu, 0xDE7C, (addr,))  # command 05, all three axes
+        assert mu.mem_read(0x1FFFC16C, 3) == command[3:6]
+        emulate_subcpu.call_thumb(mu, 0xC7A8)
+        emulate_subcpu.call_thumb(mu, 0xD5DA)  # apply composition or neutral branch
+        applied = struct.unpack("bbb", mu.mem_read(0x1FFFC12A, 3))
+        limit = 16 if axes[2] else 24
+        assert applied == tuple(max(-n, min(n, a)) for n, a in zip((limit, limit, 8), axes, strict=True))
+        emulate_subcpu.call_thumb(mu, 0xB480)  # update the status cache
+        mu.mem_write(addr + 32, bytes([0xA5]) * 16)
+        emulate_subcpu.call_thumb(mu, 0xF0A, (addr + 32,))  # build a later 5B report
+        report = bytes(mu.mem_read(addr + 32, 16))
+        assert report == expected, axes
+        assert report[15] == sum(report[:15]) & 255
+        assert struct.unpack_from("bbb", report, 7) == (applied[0], applied[1], 2 * applied[2])
+        assert emulate_subcpu.probe_mfs4_txrx(mu, report, command) == (report, command)
+    assert len(seen) == 18
+
+
+@pytest.mark.skipif(not SUBCPU_PATH.exists(), reason="fw/subcpu_arm.bin not present")
+def test_composition_partial_updates_axis_sign_and_saturation():
+    mu = emulate_subcpu.make_emulator(SUBCPU_PATH.read_bytes())
+    request = 0x20002000
+    for mask in range(8):
+        mu.mem_write(0x1FFFC16C, bytes([11, 12, 13]))
+        mu.mem_write(request, bytes([5, 0, mask, 1, 2, 3]) + bytes(10))
+        emulate_subcpu.call_thumb(mu, 0xDE7C, (request,))
+        assert mu.mem_read(0x1FFFC16C, 3) == bytes(i + (1 if mask & (1 << i) else 11) for i in range(3))
+
+    # The sign flags in calibration block zero apply before the signed clamps.
+    # Arm's byte store wraps -(-128) back to -128.
+    cal = emulate_subcpu.call_thumb(mu, 0x86BC, (0,))
+    for flags in range(8):
+        mu.mem_write(cal + 4, struct.pack("<H", flags << 8))
+        for axis in range(3):
+            for value in range(-128, 128):
+                raw = [22, -23, 0]
+                raw[axis] = value
+                mu.mem_write(0x1FFFC12A, struct.pack("bbb", *raw))
+                emulate_subcpu.call_thumb(mu, 0xD42C)
+                signed = [-a if flags & (1 << i) and a != -128 else a for i, a in enumerate(raw)]
+                limit = 16 if signed[2] else 24
+                expected = tuple(max(-n, min(n, a)) for n, a in zip((limit, limit, 8), signed, strict=True))
+                assert struct.unpack("bbb", mu.mem_read(0x1FFFC12A, 3)) == expected
 
 
 @pytest.mark.skipif(not SUBCPU_PATH.exists(), reason="fw/subcpu_arm.bin not present")

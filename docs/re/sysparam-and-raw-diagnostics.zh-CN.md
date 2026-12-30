@@ -39,11 +39,14 @@ python3 tools/analyze_imx071_raw.py compare baseline.dng tuned.dng
 python3 tools/analyze_imx071_raw.py vfpn VFPND.csv
 ```
 
-关键判定指标：
-- `bayer_nr_suspected`：`True -> False`（`lag2_corr` 降至 `0` 附近）证实高感 RAW 空间涂抹已消除；
-- `black_clipping_suspected`：`True -> False` 证实负噪声截断消失；
-- `combing_suspected`：`True -> False` 证实数字增益梳状断层消除；
-- `overscan_unlocked == True` 证实已成功导出 `5056 × 3346` 含顶部虚拟/暗区数据。
+分析器读取未压缩的 16 位字存储。压缩 DNG 需先另行无损转换。存在多个目录时优先选有 CFA 标签的单通道图像。计算 `white_sat_pct` 时优先使用有效的单值 `WhiteLevel`，缺失或无效时使用位深上限。原厂回退 DNG 可把 14 位采样装在 16 位字中。[文件实验](../../notes/still-raw-storage.zh-CN.md)确认两套原厂静态配置的文件标签均为 BGGR。裸数据的起点须独立核实，确认一致后可指定 `--cfa BGGR`。分析器按字节数识别 `4992 × 3284` 和 `4992 × 3344` 的裸帧。
+
+以下指标用于筛查。请在相同曝光、温度和照明条件下复核变化。
+
+- `bayer_nr_suspected` 根据同色邻点的相关性判断平滑迹象。
+- `black_clipping_suspected` 使用零值像素占比。
+- `combing_suspected` 使用直方图的空档比例。
+- `overscan_unlocked` 表示对照帧未命中尺寸条件，而测试帧宽至少 5056、高至少 3340。虚拟区和光学黑区仍需与读出模式核对。
 
 ## 3. 对应逆向分析笔记
 

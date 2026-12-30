@@ -3,7 +3,8 @@
 
   port_names.py SRC_IMG DST_IMG NAMES_TSV OUT_TSV
 
-Pass 1 (bytes): the leading code of every named SRC function (up to the first
+Pass 1 (bytes): rows marked "data" use literal bytes. The leading code of every
+named SRC function (up to the first
 RET, at most WINDOW bytes, grown to MAX_WINDOW while ambiguous) becomes a
 pattern in which build-dependent fields are wildcards: the imm32 of
 `LDI:32 #imm,Ri`, the imm20 of `LDI:20`, and the displacement of `CALL rel11`.
@@ -124,20 +125,30 @@ def main(src_path, dst_path, names_path, out_path):
     src = pathlib.Path(src_path).read_bytes()
     dst = pathlib.Path(dst_path).read_bytes()
     names = []
+    data = set()
     for line in pathlib.Path(names_path).read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if line and not line.startswith("#"):
-            a, n = line.split("\t")[:2]
+            fields = line.split("\t")
+            a, n = fields[:2]
             if a == "-":  # Preserve compatibility with previous port_names output.
                 continue
             names.append((int(a, 16), n))
+            if len(fields) >= 3 and fields[2] == "data":
+                data.add(n)
 
     found, method, cand, toks_of = {}, {}, {}, {}
     for addr, name in names:
         off = addr - BASE
         size = WINDOW
         while True:
-            toks, used = tokens(src, off, size)
+            if name in data:
+                if off < 0 or off % 2 or off + 2 > len(src):
+                    raise ValueError(f"Invalid source data address {addr:#x}")
+                block = src[off:off + size]
+                toks, used = [(block, False, None, None)], len(block)
+            else:
+                toks, used = tokens(src, off, size)
             hits = find_all(regex(toks), dst)
             if len(hits) <= 1 or used < size or size >= MAX_WINDOW:
                 break

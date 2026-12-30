@@ -147,6 +147,73 @@ def test_tile_padding_and_truncated_final_tile(tmp_path):
         air.load_dng(path)
 
 
+def test_still_slot_geometry():
+    for size, height in [(32_787_456, 3284), (33_386_496, 3344)]:
+        assert air.infer_raw_geometry(size) == (4992, height, f"active_padded_4992x{height}")
+        assert air.infer_raw_geometry(size - 1) is None
+        assert air.infer_raw_geometry(size + 2) is None
+
+
+def test_dng_bggr_subifd(tmp_path):
+    # Miniature uncompressed control with separate primary, RAW and preview directories.
+    # Preserve the native types for CFA, four black levels and the white level.
+    path = tmp_path / "bggr.dng"
+    buf = bytearray(512)
+    struct.pack_into(">2sHI", buf, 0, b"MM", 42, 8)
+
+    def ifd(offset, entries):
+        struct.pack_into(">H", buf, offset, len(entries))
+        for i, entry in enumerate(entries):
+            struct.pack_into(">HHII", buf, offset + 2 + 12 * i, *entry)
+
+    ifd(8, [(256, 4, 1, 8), (257, 4, 1, 4), (277, 3, 1, 3 << 16),
+            (330, 4, 2, 80), (0xC612, 1, 4, 0x01010000)])
+    struct.pack_into(">II", buf, 80, 128, 320)
+    ifd(128, [(256, 4, 1, 16), (257, 4, 1, 16), (258, 3, 1, 16 << 16), (259, 3, 1, 1 << 16),
+              (273, 4, 1, 512), (277, 3, 1, 1 << 16), (278, 4, 1, 16), (279, 4, 1, 512),
+              (0x828D, 3, 2, 0x00020002), (0x828E, 1, 4, 0x02010100),
+              (0xC61A, 4, 4, 384), (0xC61D, 4, 1, 16383)])
+    ifd(320, [(256, 4, 1, 4), (257, 4, 1, 4), (259, 3, 1, 7 << 16)])
+    struct.pack_into(">4I", buf, 384, 11, 22, 33, 44)
+    buf.extend((struct.pack(">HH", 100, 200) * 8 + struct.pack(">HH", 300, 400) * 8) * 8)
+    path.write_bytes(buf)
+    report = air.analyze_frame(path)
+    meta = report["meta"]
+    assert (meta["width"], meta["height"], meta["bits"], meta["cfa"]) == (16, 16, 16, "BGGR")
+    assert meta["black_level"] == [11, 22, 33, 44]
+    assert meta["white_level"] == [16383]
+    channels = report["zones"]["active_area"]["channels"]
+    assert {k: v["mean"] for k, v in channels.items()} == {"B": 100, "Gb": 200, "Gr": 300, "R": 400}
+
+    # The fallback writer stores 14-bit samples in 16-bit words. A pixel at
+    # WhiteLevel counts as saturated even when the storage limit is higher.
+    struct.pack_into(">6H", buf, 512, 16382, 200, 16383, 200, 16384, 200)
+    path.write_bytes(buf)
+    channels = air.analyze_frame(path)["zones"]["active_area"]["channels"]
+    assert channels["B"]["white_sat_pct"] == 3.125
+    assert channels["Gb"]["white_sat_pct"] == 0.0
+
+    # A full-size preview must not displace the CFA SubIFD.
+    struct.pack_into(">I", buf, 8 + 2 + 8, 16)
+    struct.pack_into(">I", buf, 8 + 2 + 12 + 8, 16)
+    path.write_bytes(buf)
+    assert air.load_dng(path)[4]["cfa"] == "BGGR"
+
+
+def test_white_level_fallback(tmp_path):
+    path = tmp_path / "untagged.dng"
+    _write_uncompressed_dng(path, 4, 4, [65535, 16383, 200, 0] * 4)
+    channels = air.analyze_frame(path)["zones"]["active_area"]["channels"]
+    assert channels["R"]["white_sat_pct"] == 50.0
+    assert channels["Gr"]["white_sat_pct"] == 0.0
+
+    # Replace the optional SamplesPerPixel entry with a zero-valued WhiteLevel.
+    buf = bytearray(path.read_bytes())
+    struct.pack_into("<HHII", buf, 10 + 5 * 12, 0xC61D, 4, 1, 0)
+    path.write_bytes(buf)
+    assert air.analyze_frame(path)["zones"]["active_area"]["channels"] == channels
+
+
 def test_raw_geometry_and_sample_limit(tmp_path):
     import array
 

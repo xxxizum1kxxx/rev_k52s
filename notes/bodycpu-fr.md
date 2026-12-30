@@ -40,28 +40,51 @@ PASS: Body-CPU FR image verified and reset slice executed in FrEmulator.
 ```
 The reset code initializes `SP = 0x0003FFFC`, zeroes BSS (`0xDEADBEEF → 0x00000000`), copies initialized data from `0x000FCA54`, and jumps into its RAM-resident boot stub at `0x0003E30A` (`RP = 0x000C68CA`).
 
-## 3. FR80 ↔ Body-CPU IPC protocol (62 wrappers, `cmd 0x00–0x3C`)
+## 3. FR80 requests and Body-CPU dispatch
 
-Main CPU calls `body_ipc_send` (`0x1049D3EA`), indexing two 2-byte-stride descriptor tables:
-- **Packet group headers (`0x1077F418`, 16 entries indexed by `R6`)**: `[0]=0x80, [1]=0x81, [2]=0x82, [3]=0x83, [4]=0x84, [5]=0x85, [6]=0x86, [7]=0x87, [8]=0x88, [9]=0x90, [10]=0x91, [11]=0x92, [12]=0x93, [13]=0x94, [14]=0x95, [15]=0x99`.
-- **Subcommand/length table (`0x1077F43A`, 62 entries indexed by `R7 = 0x00..0x3D`)**: pairs `(subcmd, wire_len)` (notable long payloads: `0x04` → `0x27` / 39 B, `0x38` → `0x1A` / 26 B, `0x2B` & `0x34` → `0x07` / 7 B).
+`python3 tools/callers.py 1049d3ea` finds 61 absolute references from `LDI:32` and 40 relative calls. [K5BodyIpcChecks](../tools/fremu/K5BodyIpcChecks.java) executes **101 wrappers for 100 subcommands** from entry through `body_ipc_send` (`0x1049D3EA`). It assumes lock acquisition succeeds and stops at the event service before transport. Each wrapper supplies two indices. `R6` selects one of 17 header records at `0x1077F418` and `R7` selects one of 100 (selector, length) pairs at `0x1077F43A`. Reply tables start at `0x1077F502` and `0x1077F524`. All records are two bytes. `0x1049D266` returns index 17 if none of the 17 reply headers match, tested for all 256 input bytes.
 
-Complete mapping of all 62 FR80 wrapper functions (`0x1049C11A..0x1049CBF6`):
+Header, index and wrapper addresses below are hex. Lengths are decimal bytes in selector order, starting at selector 0 within each header. The first pending bit is relative to bit 0 of `0x342EC`, least significant bit first. The two wrappers for `R7=10` share the same `84/04` row. `0x1049C3F0` requests the two reply data bytes, `0x1049C432` supplies a null destination.
 
-| Group (`R6`) | Header (`0x1077F418`) | Command IDs (`R7`) | FR80 wrapper range | Notable commands |
-| --- | --- | --- | --- | --- |
-| `0x02` | `0x82` | `0x00..0x07` (8) | `0x1049C11A..0x1049C258` | `0x04` (39 B payload), `0x05` (4 B) |
-| `0x03` | `0x83` | `0x08..0x0B` (4) | `0x1049C286..0x1049C30E` | `0x0A` (3 B) |
-| `0x04` | `0x84` | `0x0C..0x10` (6 wrappers; `0x10` ×2) | `0x1049C334..0x1049C432` | `0x10` (4 B) |
-| `0x05` | `0x85` | `0x11..0x26` (22) | `0x1049C45A..0x1049C7F2` | **`0x24`** (`body_ipc_af_mode`, `0..3`), **`0x25`** (`body_ipc_af_corr`, BE16 µm) |
-| `0x06` | `0x86` | `0x27..0x29` (3) | `0x1049C824..0x1049C880` | `0x27/0x28` (2 B) |
-| `0x07` | `0x87` | `0x2A..0x39` (16) | `0x1049C8A6..0x1049CB58` | `0x2B/0x34` (7 B), `0x2D/0x33` (5 B), `0x38` (26 B) |
-| `0x08` | `0x88` | `0x3A..0x3C` (3) | `0x1049CB86..0x1049CBF6` | 1 B each (`0x3C` @ `0x1049CBD6`, caller `0x105D5016`) |
+| R6 | Header | R7 | First..last entry | TX lengths | Reply lengths | First bit |
+| --- | --- | --- | --- | --- | --- | ---: |
+| `02` | `82` | `00..07` | `1049C11A..1049C258` | `2,2,2,2,39,4,1,2` | `1,1,1,1,1,1,1,1` | 2 |
+| `03` | `83` | `08..0B` | `1049C286..1049C30E` | `2,1,3,1` | `1,1,1,1` | 10 |
+| `04` | `84` | `0C..10` | `1049C334..1049C432` | `3,2,2,2,4` | `1,1,1,1,3` | 14 |
+| `05` | `85` | `11..26` | `1049C45A..1049C7F2` | `1,1,3,3,2,2,2,2,1,1,1,1,1,1,1,2,3,3,3,2,3,3` | `1,1,2,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1` | 24 |
+| `06` | `86` | `27..29` | `1049C824..1049C880` | `2,2,1` | `1,1,1` | 48 |
+| `07` | `87` | `2A..39` | `1049C8A6..1049CB58` | `1,7,1,5,1,1,1,1,3,5,7,1,1,1,26,2` | `1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1` | 56 |
+| `08` | `88` | `3A..41` | `1049CB86..1049CC7A` | `1,1,1,1,1,1,1,1` | `65,13,13,13,1,1,1,1` | — |
+| `09` | `90` | `42..4A` | `1049CC9A..1049CE14` | `1,2,1,1,1,2,2,3,2` | `10,2,2,39,182,182,6,3,3` | 80 |
+| `0A` | `91` | `4B..4C` | `1049CE3A..1049CE80` | `1,1` | `4,78` | 96 |
+| `0B` | `92` | `4D` | `1049CEA2` | `1` | `91` | 104 |
+| `0C` | `93` | `4E..4F` | `1049CEDE..1049CF2C` | `2,1` | `3,39` | 105 |
+| `0D` | `94` | `50..58` | `1049CF68..1049D098` | `1,1,52,39,39,9,2,2,4` | `5,11,26,9,39,9,3,3,1` | 112 |
+| `0E` | `95` | `59..63` | `1049D0B8..1049D204` | `1,1,1,1,1,1,1,13,1,1,1` | `5,11,11,3,1,1,1,26,26,8,8` | 128 |
 
-Correction from `K5BodyCpuHarness --disasm`: on the Body-CPU side, `0x000EC658` (60 entries) is a 3×3 neighborhood `uint16_t` averaging routine table (`>> 3`), not the wire IPC command dispatcher (`notes/bodycpu-names.tsv`). The real prologue-backed Body-CPU dispatch tables (`0x000EF0B0` 40 entries, `0x000F0B0C` 22 entries, `0x000F5FA4` 342 entries — K-mount lens serial/command dispatcher) and K-mount lens / `KB541ADJ.CSV` protocols are documented in [lens-and-body-ipc.md](lens-and-body-ipc.md). Confirmed Body-CPU bugs (**S4-B7** unchecked `0x000F5FA4` index, **S4-B8** `0xFF→0x00` open-bus timeout collision) are tracked in [firmware-bugs-and-audit.md](firmware-bugs-and-audit.md).
+- `0x1049F7BA` writes the descriptor header in RAM. `0x1049D526` inserts the selector at offsets 0, 13, 26, … and consumes one source byte at each other position. TX lengths include all selectors, excluding the header. `0x1049D744` splits off just the first byte and copies the remaining `n−1` reply bytes unchanged. The probe tests the reply splitter separately with synthetic data for each length, up to 182.
+- Four additional wrappers (`0x1049C0D2`, `0x1049C0F6`, `0x1049D226`, `0x1049D244`) call `0x1049D2AC` with direct headers `80,81,99,9F` and lengths `0,0,0,1`. Bulk and individual settings use a [separate message family](lens-correction.md).
+- [K5BodyStillChecks](../tools/fremu/K5BodyStillChecks.java) copies the 101 packed requests to an independent Body FR instance. It supplies the header at `0x342CE`, segment at `0x342D6` and up to 13 bytes at `0x34344` with zero padding. `0xDFC00..0xDFC10` dispatches each segment via `0xEFC04 + 4 × header`. Post-processing at `0xD54B8` uses `0xD57C0/0xD57D8` and `0xF0044` indexed relative to `0x80`.
+- **92 distinct commands** set one pending bit in `0x342EC..0x342FD`. Add the selector to the base in the last column, except `94/08` uses bit 127. For all eight `88` selectors the bitmap stays clear. The TX, RX and post-processing entries point to simple returns at `0xD54B6`, `0xD7C7C` and `0xD5F52`. This only establishes the behavior of these dispatchers.
+- For `82/04` the TX length is 39 including three selectors. `0xD904C` assembles 25 data bytes (12 + 12 + 1) at `0x34A73`. The TX length alone does not give the size consumed by a particular handler.
 
-## 4. Major Body-CPU pointer tables
+Run `tools/fremu/build.sh --imx071-probe` with both FR images present. These checks establish packet layout and selected handler effects in RAM. They leave the physical transport, command reachability in ordinary use and resulting mechanical actions open.
 
-Static scan of `0x00080100..0x000F7FFF` found 29 ROM jump/dispatch tables (≥16 entries each), led by:
-- `0x000EC658` (60 entries — `0x00..0x3B` command table)
-- `0x000EC908` (545 entries), `0x000EF804` / `0x000EFC04` (two back-to-back 256-entry TX/RX IPC framing tables), `0x000F1724` (1,756 entries), `0x000F68A0` (809 entries). See also Wave 3 SAFOX X `COLOR CORT` (`0x000E5EE6`) and **`W3D-B1/B4/B5/B6`** in [lens-and-body-ipc.md](lens-and-body-ipc.md) and [firmware-bugs-and-audit.md](firmware-bugs-and-audit.md).
+## 4. AF test from OK to the reported correction
+
+The dirty path at `0x1022ADFC` sends two requests. The mode goes through `0x104F8366 → 0x1049C792`. The correction adds the signed delta at `menu+0xA4` to the previous value from `0x104F8428`. `0x104F83F2` updates two 32-bit log copies through `0x1062DB2E` and sends the low halfword through `0x1049C7C0`.
+
+| R7 | Header and payload | Body handler | RAM |
+| --- | --- | --- | --- |
+| `24` | `85 13 mode` | `0xD919E → 0xD9260` | `0x34608` |
+| `25` | `85 14 hi lo` | `0xD919E → 0xD9288` | signed BE16 at `0x3460A` |
+
+The probe varies four modes and eleven signed values, including both 16-bit limits. `0xD40BE → 0xDBA0C` sends header `57`, the original signed correction, the mode, a second BE16 from `0x3511A` (test value −79) and eight pad bytes. FR80 `0x1049513A` selects slot 2 and `0x10495D42`. `0x10494C9E` retrieves the record and `0x10497C7A` exposes keys 0, 1 and 2. `0x104F83A8` reads the mode. All 44 round trips preserve the values.
+
+The defocus calculation uses a separate conversion at `0xE6238/0xE62C8`. With `[0x34B3F]=08`, halfwords `[0x350B6]=[0x350BA]=0100`, `[0x350B4]=34` and starting defocus 200, the contribution at `0x34F62` equals `correction >> 2` and `0x34F14` becomes `200 + contribution`. The arithmetic shift maps −1 to −1 and +1 to 0. Setting `0x350B4` to `3C` inhibits the term. Other inputs can change the scaling and saturation at `0xE6444`. These tests do not calibrate the physical units.
+
+## 5. Interpreting pointer scans
+
+A scan of `0x80100..0xF7FFF` found 29 runs with at least 16 code pointers. Adjacent tables can form one run. `0xEC658` contains 60 neighborhood averaging handlers (3 × 3, `>> 3`). `0xEF804` and `0xEFC04` are separate 256-entry TX/RX tables. The 342 pointers starting at `0xF5FA4` span 21 tables, of which only the first 64 entries belong to the K-mount serial dispatcher. Other large runs start at `0xEC908` (545), `0xF1724` (1,756) and `0xF68A0` (809).
+
+See [lens IPC and service formats](lens-and-body-ipc.md), [lens correction and composition](lens-correction.md) and [firmware audit](firmware-bugs-and-audit.md) for the related S4 and W3D findings.

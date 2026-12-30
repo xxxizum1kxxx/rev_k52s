@@ -2,18 +2,23 @@
 
 # 相机子系统与命令代理
 
-> 数据来源：对 `fw/fwdc218b_dec.bin` 的静态分析（反汇编、跳转表导出、交叉引用统计）及 `AUTORUN.541` 握手的 FrEmulator 动态验证。本文未在实机上验证。
+> 数据来源：对 `fw/fwdc218b_dec.bin` 的静态分析（反汇编、跳转表导出、交叉引用统计）及设置库、IPC 和 `AUTORUN.541` 握手的 FrEmulator 动态验证。本文未在实机上验证。
 
 ## 1. 中央设置库与 EEPROM 提交
 
 | 地址 | 角色 | 说明 |
 | --- | --- | --- |
-| `0x1048E586` | `settings_get` | 访问 `0x1994` 字节设置结构；`id >= 0x100` 时减 `0x100` 并转调 `0x10488494` |
-| `0x1048D0B8` | `settings_tx_begin` | 事务快照比对（`memcmp`） |
-| `0x1048D0DC` | `settings_tx_end` | 事务写回（`memcpy`） |
+| `0x1048E586` | `settings_set` | 更新本地和共享两份副本，分组设置经 `0x10488C38`，固定区经 `0x10488494` |
+| `0x1048E68A` | `settings_get` | 读取本地副本，分组设置经 `0x10488D2A`，固定区经 `0x104884EA` |
+| `0x1048D0B8` | `settings_tx_begin` | 比较两份副本的 `0x1994` 字节，相同返回 0，有差异返回 1 |
+| `0x1048D0DC` | `settings_tx_end` | 将共享副本复制到本地 |
 | `0x1048BD74` | `settings_commit` | 将脏设置持久化到 EEPROM/Flash |
 | `0x10483F04..0x10483FF8` | `flags_*` | `DEBUG_MODE`、`CFDOOR_OPEN`、`SCRIPT_EN_MODE`、`SW_DEBUG_MENU` 访问器 |
 | `0x10615F40..0x1061618C` | `SysFlags_*` | 高层持久化标志设置器及 `SysFlags_commit`（`0x1061618C`） |
+
+本地副本起点为 `store+0x14`，共享副本起点为 `*(store+0x0C)`。当配置编号是 `FF`，使用 `store+0x19A8` 的当前编号。键 `00..FF` 通过 `0x1048F936` 读取 `0x1077AF5C + 14 × id + 2 × profile` 的半字，得到分组号。对应字节偏移为 `0x420 + 0x368 × bank + id`。键 `100..1AF` 在固定区，偏移为 `0x108 + id − 0x100`。
+
+[K5BodyIpcChecks](../tools/fremu/K5BodyIpcChecks.java) 在七种配置下检查 1,792 次分组读写，另测 176 个固定键。256 行中，215 行原样映射配置号，26 行全部映射到 0，8 行仅把 1 重映射为 0，其余 7 行（键 `62..68`）映射为 `0,1,0,0,0,0,0`。这解释了[构图微调](lens-correction.zh-CN.md)的保存位置。实验限定在 RAM，未验证 EEPROM 落盘。
 
 ## 2. Flash 分区管理
 
@@ -67,10 +72,8 @@
 
 ## 6. 机身控制 CPU IPC 与状态闸门
 
-- **`body_ipc_send`（`0x1049D3EA`）** 在 `0x1049C13C..0x1049CBC6` 区间有 **61** 处 `LDI:32` 调用点，用于向 C 段机身控制 CPU（`KB541CPU.BIN`）发送指令。
-- 已确认的 AF 测试指令（[debug-mode-consumers.zh-CN.md](debug-mode-consumers.zh-CN.md)）：
-  - `0x1049C792`：IPC 命令 `0x24`（`mode 0..3`）
-  - `0x1049C7C0`：IPC 命令 `0x25`（有符号 BE16 `FocusCorr [um]`）
+- [`body_ipc_send` 的 101 个入口](bodycpu-fr.zh-CN.md)经 61 处绝对地址引用和 40 处相对调用进入 `0x1049D3EA`，覆盖 100 个子命令。
+- [AF 测试](debug-mode-consumers.zh-CN.md)的 `0x1049C792` 选择 `R7=24`，发送 `85 13 mode`（模式 0..3）。`0x1049C7C0` 选择 `R7=25`，发送 `85 14 hi lo`（有符号大端修正值）。
 - **`0x1049E2F8(mgr, field_id)`** 通过虚表 `+0x68` 读取机身/相机状态字段（被 `AUTORUN.541` 外层闸门 `field=2 ∈ {2,3}` 与内层闸门 `field=0 == 1` 调用，已在 FrEmulator 中动态验证）。
 
 ## 7. 拍摄、Live View、摄像与 SR 挂钩点

@@ -46,15 +46,16 @@
 ## 5. 零 getter `SYSPARAM` 键直接读取审计（Wave 3 修正）
 
 - **实装（直接读结构体）**：`DISABLE_V_SHADING_CORR` (`+0x127`)、`DISABLE_H_SHADING_CORR` (`+0x128`，目标为死代码 **S2-B1**)、`CIS_DIRECT_GAIN` (`+0x058`, `+0x060..+0x06C`)、`DISABLENR` (`+0x090`，受 `sysparam_get_hw_flag_104A5AAE @ 0x104A5AAE` → `0x104F7936()` 门控，**非** `is_sysparam_loaded`)。
-- **实装（经 getter）**：`FORCENR`（`idx 0x17` @ `0x1050F3F0`）、`DISABLENR`（`idx 0x18` @ `0x1050F40C`，覆盖 `FORCENR`）、`FORCE_FINE_SHARPNESS`（`idx 0x19` @ `0x10510702`）、`ENABLE_V_SHADING_COEF_FIXED`（`idx 0x38` @ `0x104C0708`）。
+- **实装（经 getter）**：`FORCENR`（`idx 0x17` @ `0x1050F3F0`）、`DISABLENR`（`idx 0x18` @ `0x1050F40C`，覆盖 `FORCENR`）、`FORCE_FINE_SHARPNESS`（`idx 0x19` @ `0x10510706`）、`ENABLE_V_SHADING_COEF_FIXED`（`idx 0x38` @ `0x104C0708`）。
 - **1.07 未引用**：`ENABLE_SUPER_HIGH_ISO_NR`（`idx 0x31`，0 消费方）、`ENABLE_SET_ADD_DFS_OFFSET`、`WAIT_CLOSING_CURTAIN`、`TESE0/1/2`、`STOREVFPNDATA`、`BULB_DEBUG`、`DA_TONE_FLAT`、`STORE_CIS_INFO`、`STOREDP`。
 
 ## 6. Wave 3：DPC、Slice Bulb、PEF/DNG、镜头矫正、HDR 与 D-Range
 
 - **`(DpcService)`（`0x104C2E50..0x104C7452`）—— 无动态杀星滤波**：仅对 6 槽静态坏点表（`0x4F..0x54`，每槽上限 `0x2A94 = 10,900` 项，总计 `125,712 B`）做插值，关闭 `BayerPreFilter` 后**无额外动态热噪/中值滤波**。
 - **`[Slice Bulb Operation]`（`0x1052FD68..0x10530A70`）**：精确系数 `K = 1.43 * 2^(max(0, dT*0.05) / 5.6)`（倍增温度 `5.6 °C`），截断为 `int(K * 4096)`；硬编码 `1.43f ≈ 10/7` 无视 `ENABLE_DARK_FRAME_TV_RATIO`，冷却 `ΔT < 0` 被钳为 `0`，且减法核仅用 R 通道系数套用全部 4 相位（**`W3A-B5/B6`**）。
-- **PEF/DNG 与内存池**：`prime2_codec_start`（`0x1052467A`）向 `0x4009001A..36` 写入合法 15 符号哈夫曼表（Kraft 和 = `1.0000000000`）；`uitron_mpl_region_table`（`0x106F1D90`）列出 `pool[0]=0xE0000000/512 MB`、`pool[1]=0xC0980000/502.5 MB`；`ENABLE_ROLLING_STILL` **无隐藏电子快门/EFCS**（**`W3A-B7`**）。
-- **镜头矫正（`id 0x52` 畸变、`id 0x53` 横向色差）**：均受 `*(lens_obj)->vtable+0x18`（参数 `0x09`）门控；任一开启即**自动强制开启精细锐度（`R8+0x48`）**（`0x105106E2..F6`）。
+- [RAW 写入与文件封装](still-raw-storage.zh-CN.md)追踪了两套静态配置的 14 位中间缓冲区，以及 15 项哈夫曼表从栈、寄存器到 MakerNote 和 DNG 头的变化。压缩时 PEF 和 DNG 分别写入 `0xFFFF` 和 `7`，回退时均写入 `1`。
+- `uitron_mpl_region_table`（`0x106F1D90`）列出 `pool[0]=0xE0000000/512 MB`、`pool[1]=0xC0980000/502.5 MB`。`ENABLE_ROLLING_STILL` **无隐藏电子快门/EFCS**（**`W3A-B7`**）。
+- [镜头信息](lens-correction.zh-CN.md)载荷第 2 号字节的 `0x20` 位允许畸变（`0x52`）、横向色差（`0x53`）两项校正。对应设置须等于 1。任一项生效都会开启精细锐度（`ISP+0x48`），两个校正标志也能在 MakerNote `0x007D` 中读到。
 - **HDR**：`(DigitalFilterHdr)`（`0x1064F218`）为单帧 YUV 3×3 滤镜；**`(CombineHighDynamicRangeImage)`**（`0x1066ACC8`）才是真正的多帧对齐合成，运行在 **8-bit YUV422 平面**（软件 1/4 缩放自动对齐 `0x1066B40A`，无法输出 DNG/RAW）。
 - **D-Range**：**高光矫正（`id 0x69`）**将最低 ISO 钳制为 `160` 并将 `SvdGain` 与 OB 钳位降低 **`-1 EV`（`sv8 - 8`）**（V-Shading 漏减 `8` → **`W3C-B1`**）；**阴影矫正（`id 0x6A`）**对 RAW 增益/OB 无任何影响。
 - **MakerNote `0x022D`（`WBLevels`）**：异或混淆公式 `((val + 0x3039) ^ 0xFFFF) & 0xFFFF`（`0x1058D1B0`）。

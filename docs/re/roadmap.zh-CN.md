@@ -2,7 +2,7 @@
 
 # PENTAX K-5 IIs 1.07 逆向工程路线图与完成状态
 
-> 本文件专用于跟踪 PENTAX K-5 IIs（固件 1.07）三核逆向工程各阶段的完成状态与开放线索：FR80 主 SoC（**`815`** 个已验证符号）+ 富士通 FR `MB91Fxxx` 机身控制 CPU（**`128`** 个已命名地址）+ 富士通 FM3 ARM Cortex-M3 防抖副核（**`57`** 个已命名地址），合计 **`1000` 个已命名地址（按处理器分别去重）**。基于上述逆向成果构建的模块化固件改进（Bug 修复、胶片模拟与视频增强）已独立归口至 [../mods/README.zh-CN.md](../mods/README.zh-CN.md)。
+> 本文件专用于跟踪 PENTAX K-5 IIs（固件 1.07）三核逆向工程各阶段的完成状态与开放线索：FR80 主 SoC（**`1035`** 个已验证符号）+ 富士通 FR `MB91Fxxx` 机身控制 CPU（**`176`** 个已命名地址）+ 富士通 FM3 ARM Cortex-M3 防抖副核（**`63`** 个已命名地址），合计 **`1274` 个已命名地址（按处理器分别去重）**。基于上述逆向成果构建的模块化固件改进（Bug 修复、胶片模拟与视频增强）已独立归口至 [../mods/README.zh-CN.md](../mods/README.zh-CN.md)。
 
 ---
 
@@ -13,7 +13,7 @@
 | **S1** | IMX071 256 寄存器 SPI、4 通道 PGA、23 行时序与 CIS 缺陷 | **已完成** | [../../notes/imx071-sensor-modes.zh-CN.md](../../notes/imx071-sensor-modes.zh-CN.md)、`tools/inspect_imx071_modes.py`、`--imx071-probe` |
 | **S2** | `BayerPreFilter`（Star Eater）、7 级增益链、OB 钳位、过扫描与 B 门/DFS | **已完成** | [../../notes/still-iq-and-raw-pipeline.zh-CN.md](../../notes/still-iq-and-raw-pipeline.zh-CN.md)、`tools/analyze_imx071_raw.py`、11 套零刷机 `SYSPARAM.TXT` 预设（[sysparam-and-raw-diagnostics.zh-CN.md](sysparam-and-raw-diagnostics.zh-CN.md)） |
 | **S3** | 18 种 LV/视频读出模式、`LV_MODE` 覆盖与低有效 Clean HDMI | **已完成** | [../../notes/imx071-sensor-modes.zh-CN.md](../../notes/imx071-sensor-modes.zh-CN.md)、`tools/inspect_video_tables.py`（`fps-table`/`hdmi-regs`/`exp-luts`） |
-| **S4** | FM3 霍尔精度/RRS/AstroTracer 缺陷、Body-CPU 62 项 IPC 与 PRIME II 哈夫曼 | **已完成** | [../../notes/subcpu-arm.zh-CN.md](../../notes/subcpu-arm.zh-CN.md)、[../../notes/firmware-bugs-and-audit.zh-CN.md](../../notes/firmware-bugs-and-audit.zh-CN.md)、`tools/emulate_subcpu.py` |
+| **S4** | FM3 霍尔精度/RRS/AstroTracer 缺陷、机身 CPU 100 个子命令 与 PRIME II 哈夫曼 | **已完成** | [../../notes/subcpu-arm.zh-CN.md](../../notes/subcpu-arm.zh-CN.md)、[../../notes/firmware-bugs-and-audit.zh-CN.md](../../notes/firmware-bugs-and-audit.zh-CN.md)、`tools/emulate_subcpu.py` |
 | **Wave 2.5–3** | `WM8978` 编解码、精确 M-JPEG/Gamma/`SVR-SHR`、DPC/Slice Bulb、SAFOX X `COLOR CORT` 与 47 项 Bug 台账收官 | **已完成** | [../../notes/firmware-bugs-and-audit.zh-CN.md](../../notes/firmware-bugs-and-audit.zh-CN.md)（20 项已在 `mods/bugfix` 修复、21 项 `WONTFIX`、1 项误报勘误、5 项 `INFO`）、`--iq-video-demo` |
 
 ---
@@ -55,4 +55,4 @@
 1. **K-5 1.16 跨代移植（P2-6）**：本地导入 `k5_v116m.zip` 后执行 `tools/port_names.py`。
 2. **实机台架测量项**：`WM8978` 从机 48 kHz 对应的 `0x5C009000/04` 分频位（需示波器/逻辑分析仪；`1080p30 / YUV 4:2:2 / 48p` 的 PRIME II 与 SDHC 吞吐极限、`WM8978` 手动 PGA + `R0x2F/30=0x100` ALC-OFF、`LV_SVR_SHR_SETTING` IMX071 硅片边界与 `AUTORUN.541` 无数据线 `boot_class` 路径均已**完成实机验证**，详见 [video-mjpeg-and-limits.zh-CN.md](../../notes/video-mjpeg-and-limits.zh-CN.md)、[video-audio-hdmi-isp.zh-CN.md](../../notes/video-audio-hdmi-isp.zh-CN.md)、[video-sensor-and-raw.zh-CN.md](../../notes/video-sensor-and-raw.zh-CN.md) 与 [autorun.zh-CN.md](../../notes/autorun.zh-CN.md)）。
 3. **机身 CPU 底层线圈驱动**：物理螺杆/SDM/光圈拨杆/EFCS 线圈例程及间隔拍摄/多重曝光（`2..9`）运行时钳位。
-4. **低优先级静态余项**：`*(lens_obj)->vtable+0x18`（参数 `0x09`）具体镜头 ID 畸变/色差表实现与 `store` 级 `14b` DNG/PEF 打包循环。
+4. [静态 RAW 封装](../../notes/still-raw-storage.zh-CN.md)已验证 PEF/DNG 目录、状态 1 的回退路径和 MakerNote 偏移。[镜头校正](../../notes/lens-correction.zh-CN.md)已从机身参数追至 FR80 网格及中断回调。后续可用相机生成的文件核对编码条带和镜头参数，并确认回退触发条件及实际插值结果。

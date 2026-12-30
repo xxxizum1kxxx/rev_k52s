@@ -51,6 +51,7 @@ public class SetupK5MemoryAndNames extends GhidraScript {
 
 		int renamed = 0;
 		int created = 0;
+		int dataLabels = 0;
 		for (String raw : Files.readAllLines(namesFile)) {
 			monitor.checkCancelled();
 			String line = raw.trim();
@@ -67,6 +68,17 @@ public class SetupK5MemoryAndNames extends GhidraScript {
 			if (!currentProgram.getMemory().contains(addr)) {
 				continue;
 			}
+			// Data can decode as valid FR instructions. Do not disassemble tables
+			// or rename an existing function that overlaps a user-defined label.
+			if (parts.length >= 3 && "data".equals(parts[2].trim())) {
+				if (getFunctionContaining(addr) != null) {
+					printerr("Existing function covers data at " + addr + " (" + name + ")");
+					continue;
+				}
+				createLabel(addr, name, true, SourceType.USER_DEFINED);
+				dataLabels++;
+				continue;
+			}
 			if (getInstructionAt(addr) == null) {
 				new DisassembleCommand(addr, null, true).applyTo(currentProgram, monitor);
 			}
@@ -81,6 +93,6 @@ public class SetupK5MemoryAndNames extends GhidraScript {
 				renamed++;
 			}
 		}
-		println("SetupK5MemoryAndNames: created=" + created + " renamed=" + renamed);
+		println("SetupK5MemoryAndNames: created=" + created + " renamed=" + renamed + " data=" + dataLabels);
 	}
 }
