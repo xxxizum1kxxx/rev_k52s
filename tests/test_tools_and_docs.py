@@ -2,6 +2,7 @@
 import pathlib
 import re
 import struct
+from urllib.parse import unquote
 
 import callers
 import gen_seeds
@@ -162,6 +163,22 @@ def test_port_odd_table_with_one_changed_halfword(tmp_path):
     assert "10000005\tcolors\t10000004\tdelta+score0.88\t15\t0/0\tdata" in out.read_text()
 
 
+def _markdown_anchors(text: str) -> set[str]:
+    """GitHub-style fragments for the ATX headings used in these notes."""
+    ids: set[str] = set()
+    for title in re.findall(r"^#{1,6}[ \t]+(.+)$", text, flags=re.MULTILINE):
+        label = re.sub(r"\[([^\]]*)\]\([^)]+\)", r"\1", title)
+        base = re.sub(r"[^\w -]", "", label.strip().lower()).replace(" ", "-")
+        name = base
+        suffix = 0
+        while name in ids:
+            suffix += 1
+            name = f"{base}-{suffix}"
+        ids.add(name)
+    ids.update(re.findall(r"""<a\s+(?:id|name)=["']([^"']+)["']""", text))
+    return ids
+
+
 def test_all_markdown_relative_links_and_bilingual_pairs_exist():
     md_files = [
         *ROOT.glob("README*.md"),
@@ -181,16 +198,24 @@ def test_all_markdown_relative_links_and_bilingual_pairs_exist():
 
     fence_re = re.compile(r"```.*?```", re.DOTALL)
     link_re = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+    anchors: dict[pathlib.Path, set[str]] = {}
 
     for md in md_files:
         stripped = fence_re.sub("", md.read_text(encoding="utf-8"))
         for raw_target in link_re.findall(stripped):
             target = raw_target.strip()
-            if target.startswith(("http://", "https://", "mailto:", "#")):
+            if target.startswith(("http://", "https://", "mailto:")):
                 continue
-            rel_path = target.split("#", 1)[0]
-            resolved = (md.parent / rel_path).resolve()
+            rel_path, _, fragment = target.partition("#")
+            resolved = (md.parent / unquote(rel_path)).resolve() if rel_path else md.resolve()
             assert resolved.exists(), f"broken link {raw_target!r} in {md.relative_to(ROOT)}"
+            if fragment and resolved.suffix == ".md":
+                if resolved not in anchors:
+                    page = fence_re.sub("", resolved.read_text(encoding="utf-8"))
+                    anchors[resolved] = _markdown_anchors(page)
+                assert unquote(fragment) in anchors[resolved], (
+                    f"bad section {raw_target!r} in {md.relative_to(ROOT)}"
+                )
 
 
 def test_bilingual_indexes_follow_symbol_tables_and_notes():

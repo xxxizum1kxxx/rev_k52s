@@ -10,7 +10,7 @@
 
 - 机身固件必须是 **1.07**：按住 MENU 开机，液晶屏中央会显示版本号。
   - 其他版本的脚本编号可能不同，`make_debug_card.py` 会从对应固件头读取编号。
-  - 如果不是 1.07，先按理光官方流程升级，见根目录 [README](../../README.zh-CN.md#获取固件)。
+  - 如果不是 1.07，先按理光官方流程升级，见根目录 [README](../../README.zh-CN.md#获取官方固件运行模拟器与-mods-构建所需)。
 - 电池充满。使用一张已经在本机格式化过的 SD 卡，**卡槽 1**。
 - 在电脑上生成卡文件（也可以直接复制 `sdcard/` 下预生成的文件）：
 
@@ -125,7 +125,7 @@ K-5 IIs 1.07 `SWITCH TEST` 实测确认：**`DISP`（按键码 10）为回放键
 #
 ```
 
-静态分析与实机测试表明：`0x1052AE12` 对连拍第 2..10 张（9 个间隔）求均值写入 `half[0x6E8]` 并派发事件 `0x00D00027`，但 UI 消费方 `0x102AA564` 仅在 `obj+0x350 == 1` 时更新显示，因此常规单拍与连拍界面不会叠加显示耗时（详见 [notes/sysparam.zh-CN.md](../../notes/sysparam.zh-CN.md#5-高价值消费方与-ui-门控)）。
+静态分析与实机测试表明：`0x1052AE12` 对连拍第 2..10 张（9 个间隔）求均值写入 `half[0x6E8]` 并派发事件 `0x00D00027`，但 UI 消费方 `0x102AA564` 仅在 `obj+0x350 == 1` 时更新显示，因此常规单拍与连拍界面不会叠加显示耗时（详见 [notes/sysparam.zh-CN.md](../../notes/sysparam.zh-CN.md#5-高价值消费者与-sysparam_get-索引摘录)）。
 
 11 套经 FrEmulator 验证的安全 `SYSPARAM.TXT` 预设与离线 DNG/RAW 诊断方法详见 [sysparam-and-raw-diagnostics.zh-CN.md](sysparam-and-raw-diagnostics.zh-CN.md)；其余全部 93 个键名与对象偏移见 [notes/sysparam.zh-CN.md](../../notes/sysparam.zh-CN.md) 与 [notes/sd-file-entrypoints.zh-CN.md](../../notes/sd-file-entrypoints.zh-CN.md)。
 

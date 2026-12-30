@@ -10,7 +10,7 @@ English | [简体中文](debug-mode-guide.zh-CN.md)
 
 - The camera must be on firmware **1.07**. To check, power on while holding MENU; the version appears in the middle of the LCD.
   - Other versions may use a different script number. `make_debug_card.py` reads the number from the firmware header.
-  - If you are not on 1.07, update with Ricoh's official procedure first (top-level [README](../../README.md#getting-the-firmware)).
+  - If you are not on 1.07, update with Ricoh's official procedure first (top-level [README](../../README.md#getting-official-firmware-required-for-emulation--mods)).
 - Use a fully charged battery and an SD card formatted in this camera, in **slot 1**.
 - Generate the card files on a computer, or copy the pre-generated ones from `sdcard/`:
 
@@ -127,7 +127,7 @@ The safest first experiment is `sdcard/sysparam-laptime/SYSPARAM.TXT`:
 #
 ```
 
-Static analysis and hardware tests show `0x1052AE12` averages burst frames 2..10 (9 intervals) into `half[0x6E8]` and dispatches event `0x00D00027`, while the UI consumer `0x102AA564` only updates when `obj+0x350 == 1` — so no overlay appears on normal single or continuous shooting UI (see [notes/sysparam.md](../../notes/sysparam.md#5-high-value-consumers-and-ui-gating)).
+Static analysis and hardware tests show `0x1052AE12` averages burst frames 2..10 (9 intervals) into `half[0x6E8]` and dispatches event `0x00D00027`, while the UI consumer `0x102AA564` only updates when `obj+0x350 == 1` — so no overlay appears on normal single or continuous shooting UI (see [notes/sysparam.md](../../notes/sysparam.md#5-high-value-consumers--sysparam_get-index-highlights)).
 
 For all 11 FrEmulator-verified zero-flash presets and offline DNG/RAW diagnostics, see [sysparam-and-raw-diagnostics.md](sysparam-and-raw-diagnostics.md). The full 93-key reference is in [notes/sysparam.md](../../notes/sysparam.md) and [notes/sd-file-entrypoints.md](../../notes/sd-file-entrypoints.md).
 
