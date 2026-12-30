@@ -38,6 +38,13 @@ final class K5BodyLink extends K5StillChecks {
 
     private int u8(int a) { return mem.loadUnsigned8(a); }
 
+    private void begin(int pc) {
+        start(pc);
+        cpu.setPS(0x001F0010, false);
+        cpu.setReg(FrCPUState.TBR, K5BodyCpuHarness.TBR_BASE);
+        cpu.setReg(FrCPUState.SP, SP);
+    }
+
     void prepare() throws Exception {
         // Use the same synthetic type as the isolated profile probe, without a lens bus.
         mem.store16(0x34126, 0x10);
@@ -52,10 +59,7 @@ final class K5BodyLink extends K5StillChecks {
         for (int i = 0; i < 16; i++) expect("Body FD lookup", u8(0x34160 + i), u8(0xF34A4 + i));
 
         // Start at the consecutive stock calls to A6B88 and A706C. Stop before E4CDC.
-        start(START_REPORTS);
-        cpu.setPS(0x001F0010, false);
-        cpu.setReg(FrCPUState.TBR, K5BodyCpuHarness.TBR_BASE);
-        cpu.setReg(FrCPUState.SP, SP);
+        begin(START_REPORTS);
         mem.store8(0x511, 0xE2); // Clock status, C6BF8 returns active mode 2.
         mem.store8(0x34090, 1);
         mem.store8(0x340A3, 1);
@@ -69,9 +73,54 @@ final class K5BodyLink extends K5StillChecks {
         stop = RETURN;
         mem.store8(0x34102, selector);
         mem.store8(0x34108, marker);
-        start(0xA709C);
-        cpu.setReg(FrCPUState.SP, SP);
+        begin(0xA709C);
         until(READY);
+    }
+
+    // Supply a mode input. Let the stock selector and report builder derive the
+    // internal mode, the wire code and both ISO bytes. Do not seed the output.
+    void modeReport(int input) throws Exception {
+        expect("mode report at rest", request(), 0);
+        stop = RETURN;
+        mem.store8(0x34001, (u8(0x34001) & 0xF0) | input);
+        begin(0x9D4C4);
+        until(RETURN);
+        expect("selected mode", u8(0x34A00), input == 6 ? 6 : 0);
+        begin(0xDDE42);
+        until(0xDE19E);
+        until(RETURN);
+        expect("encoded mode", u8(0x34500), input == 6 ? 15 : 2);
+        begin(0xD39C6);
+        until(READY);
+    }
+
+    void checkMode6(int expected) {
+        expect("mode after notification", u8(0x34A00), 6);
+        expect("mode 6 report byte", u8(0x34A46), expected);
+        for (int p = 0x34A4C; p <= 0x34A4F; p++) expect("mode 6 ISO", u8(p), expected);
+    }
+
+    private void singleIso(int id, int value) throws Exception {
+        int old = u8(0x34A4F);
+        until(0xD8654);
+        until(id == 2 ? 0xD9582 : 0xD95D6);
+        until(0x9B95A);
+        expect("single ISO write", u8(id == 2 ? 0x34A4E : 0x34A49), value);
+        expect("ISO dirty", u8(0x3462E) & (1 << id), 1 << id);
+        if (id == 2) {
+            expect("unchanged source", u8(0x34A4F), old);
+            until(0x9C9C6);
+            until(0x9E090);
+            expect("recomputed from source", cpu.getReg(4), old);
+            until(0x9D156);
+        }
+        until(0xDFC10);
+        if (id == 2) checkMode6(old);
+        else {
+            expect("control mode", u8(0x34A00), 0);
+            expect("control source", u8(0x34A49), value);
+            expect("control result", u8(0x34A48), value);
+        }
     }
 
     int request() { return (u8(4) >> 1) & 1; }
@@ -81,7 +130,7 @@ final class K5BodyLink extends K5StillChecks {
     }
 
     private void receiveInterrupt() throws Exception {
-        expect("Body interrupted PC", cpu.pc, END_REPORTS);
+        expect("Body interrupted PC", cpu.pc, stop);
         expect("Body external interrupt enabled", u8(IRQ_ENABLE) & 2, 2);
         mem.store8(IRQ_STATUS, 2);
         savedPs = cpu.getPS();
@@ -143,17 +192,20 @@ final class K5BodyLink extends K5StillChecks {
                 expect("Body state word", mem.loadUnsigned16(0x34AA2), main[10] * 256 + main[11]);
             }
             case 5 -> {
-                expect("settings segment", main[1], settings++);
+                expect("settings segment", main[1], settings++ % 6);
                 until(0xD7DBA);
                 until(mem.load32(0xF62AC + main[1] * 4));
                 until(0x9B95A);
-                if (main[1] == 1) {
+                if (main[1] == 0) {
+                    expect("bulk ISO source", u8(0x34A4F), main[4]);
+                } else if (main[1] == 1) {
                     expect("XY dirty", u8(0x34631) & 0xC0, 0xC0);
                     expect("rotation dirty", u8(0x34632) & 1, 1);
                     for (int i = 0; i < 3; i++) expect("composition", u8(0x3458A + i), main[12 + i]);
                 }
                 until(0xDFC10);
             }
+            case 0x1E -> singleIso(main[2], main[3]);
             case 0 -> expect("empty Body RX", cpu.getReg(0), 0xD7C7C);
             default -> throw new AssertionError("Unexpected main command " + main[0]);
         }
@@ -182,9 +234,9 @@ final class K5BodyLink extends K5StillChecks {
         expect("Body pending request", request(), moreReports ? 1 : 0);
     }
 
-    void verify() {
-        expect("Body interrupts", interrupts, 8);
-        expect("settings", settings, 6);
+    void verify(int expectedInterrupts, int segments) {
+        expect("Body interrupts", interrupts, expectedInterrupts);
+        expect("settings", settings, segments);
         if (comparedUnequal == 0) throw new AssertionError("Missing unequal trailer comparison");
     }
 }

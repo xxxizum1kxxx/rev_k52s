@@ -98,6 +98,8 @@ def test_fremu_boot_and_scheduler() -> None:
     if FR80_FW.with_name("bodycpu_fr.bin").is_file():
         assert "26 paired frames, 17 request IRQs, 8 Body IRQs, 6 settings segments [PASS]" in proc.stdout
         assert "30 serial IRQs, 91/26/26-byte lens records and both live buffers [PASS]" in proc.stdout
+        assert "CPUCOM: 50 frames" in proc.stdout
+        assert "ISO 3200 requested, mode 6 returned 100 via 1E and 3200 via 05 [PASS]" in proc.stdout
     else:
         assert "CPUCOM: missing bodycpu_fr.bin [SKIP]" in proc.stdout
 
@@ -136,6 +138,10 @@ def test_fremu_imx071_probe_gated() -> None:
     assert "404 serialized entries read back, PEF TIFF-relative and DNG block-relative [PASS]" in proc.stdout
     if FR80_FW.with_name("bodycpu_fr.bin").is_file():
         assert "Body dispatch: 92 pending bits, 8 group 88 stubs, 44 AF round trips [PASS]" in proc.stdout
+        assert "Body 1E: 117 handlers x 256 values, including skips and paired writes [PASS]" in proc.stdout
+        assert "Body 05: 272 profiles x 6 segments, 16 adjacent FF combinations [PASS]" in proc.stdout
+        assert "Body 06: 512 short profiles including both defaults [PASS]" in proc.stdout
+        assert "Body ISO: 38 values x 4 limit pairs x 4 routes, 4 notification states [PASS]" in proc.stdout
         assert "Body FR to FR80: 4096 profile cases, 21/18 type codes, FD row invariant [PASS]" in proc.stdout
         assert "Body FR to FR80: serial input, full/compact RX and 5B centers [PASS]" in proc.stdout
         assert "18 bulk/single writes, conditional Body 05 and FM3 5B replay [PASS]" in proc.stdout

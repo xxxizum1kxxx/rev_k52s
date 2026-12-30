@@ -17,6 +17,8 @@ final class K5CpuComChecks extends K5Rtos {
     private int link, serial, txBytes, rxBytes, frames, dispatched, notices, bulk, updates;
     private int requestIrqs, serialIrqs, waitCalls, decoded, firstTick, alert, registered;
     private int expectedLength, expectedHeader, expectedFlags, expectedResult;
+    private int control, store, options, receiver;
+    private TaskFrame pendingBulk;
 
     private K5CpuComChecks(File image) throws Exception {
         super(image, new Services());
@@ -69,6 +71,13 @@ final class K5CpuComChecks extends K5Rtos {
             for (int i = 8; i < 15; i++) expect("version padding", tx[i], 0);
         } else if (header == 5) {
             for (int i = 0; i < 13; i++) expect("settings or padding", tx[i + 2], settings[13 * segment + i]);
+            if (segment == 0 && pendingBulk != null) {
+                // Task 10 blocks before the asynchronous submitter returns to task 46.
+                expect("ISO in packed profile", tx[4], 0x48);
+                pendingBulk.finish(1);
+                pendingBulk.restore();
+                pendingBulk = null;
+            }
         }
         runTo(IDLE_WAIT, 300_000);
         expect("task waiting for IRQ", u16(tcb(COMM) + 30), 0x403);
@@ -170,7 +179,7 @@ final class K5CpuComChecks extends K5Rtos {
             boolean state = i == 0 || i == 7;
             transfer(body, state ? 1 : 5, state ? 0 : i - 1, 0, 0, 0, false);
         }
-        body.verify();
+        body.verify(8, 6);
         expect("settings submissions", bulk, 1);
         expect("FR80 version + state + settings notices", notices, 5);
         expect("startup transactions", frames, 26);
@@ -196,6 +205,136 @@ final class K5CpuComChecks extends K5Rtos {
         expect("diagnostic bytes", log.length(), 0);
         for (int id : new int[]{RECEIVE, COMM, STARTUP}) expect("guard", word(word(tcb(id) + 16)), 0x5AA55AA5);
         System.out.println("CPUCOM: 30 serial IRQs, 91/26/26-byte lens records and both live buffers [PASS]");
+        isoSession(body);
+    }
+
+    // Borrow the live stack before a delay in task 46. It supplies an ordinary task
+    // context for injected calls, not evidence that this task normally sets ISO.
+    private final class TaskFrame {
+        private static final int DELAY = 0x101F5780;
+        private final int[] regs = new int[16];
+        private final int ps, rp, hi, lo, scratch;
+
+        TaskFrame() throws Exception {
+            runTo(IDLE_WAIT, 300_000);
+            runTo(DELAY, 200_000);
+            expect("calling task", current(), 46);
+            for (int i = 0; i < regs.length; i++) regs[i] = r(i);
+            ps = cpu.getPS();
+            rp = r(FrCPUState.RP);
+            hi = r(FrCPUState.MDH);
+            lo = r(FrCPUState.MDL);
+            scratch = regs[15] - 0x60;
+            cpu.setReg(15, scratch);
+            for (int p = scratch; p < regs[15]; p += 4) mem.store32(p, 0);
+        }
+
+        void enter(int entry, int... args) {
+            cpu.pc = entry;
+            cpu.setReg(FrCPUState.RP, RETURN);
+            for (int i = 0; i < args.length; i++) cpu.setReg(i + 4, args[i]);
+        }
+
+        void finish(int result) throws Exception {
+            runTo(RETURN, 150_000);
+            expect("calling task resumed", current(), 46);
+            expect("sender return", r(4), result);
+            expect("caller stack", r(15), scratch);
+        }
+
+        void restore() {
+            expect("caller guard", word(word(tcb(46) + 16)), 0x5AA55AA5);
+            cpu.setPS(ps, false);
+            for (int i = 0; i < regs.length; i++) cpu.setReg(i, regs[i]);
+            cpu.setReg(FrCPUState.RP, rp);
+            cpu.setReg(FrCPUState.MDH, hi);
+            cpu.setReg(FrCPUState.MDL, lo);
+            cpu.pc = DELAY;
+        }
+    }
+
+    private void report(K5BodyLink body, int mode) throws Exception {
+        body.modeReport(mode);
+        for (int j = 0; j < 2; j++) {
+            requestFromBody(body);
+            transfer(body, 0, 0, 0x42, j, 22, j == 0);
+        }
+        expect("mode on wire", message[0], mode == 6 ? 15 : 2);
+    }
+
+    private void readMode6(int dest, int iso) throws Exception {
+        expect("report ISO", message[6], iso);
+        expect("report ISO copy", message[17], iso);
+        call(0x10496436, dest);
+        call(0x1049468A, receiver, dest);
+        expect("report field 0", call(0x104964BA, dest, 0), 15);
+        expect("report field 24", call(0x104964BA, dest, 24), iso);
+        expect("report field 54", call(0x104964BA, dest, 54), iso);
+        call(0x10496486, dest, 2);
+        expect("profile 0 still requests ISO 3200", call(0x1048E68A, store, 0x47, 0), 0x48);
+    }
+
+    private void single(K5BodyLink body, TaskFrame frame, int field, int code,
+                        int entry, int... args) throws Exception {
+        frame.enter(entry, args);
+        transfer(body, 0x1E, 0, 0, 0, 0, false);
+        expect("ISO field", tx[2], field);
+        expect("ISO code", tx[3], code);
+        for (int i = 4; i < 15; i++) expect("ISO padding", tx[i], 0);
+        frame.finish(entry == 0x105E06E4 ? 0 : 1);
+    }
+
+    private void sendIso(K5BodyLink body, int mode) throws Exception {
+        report(body, mode);
+        TaskFrame frame = new TaskFrame();
+        int field = mode == 6 ? 2 : 4;
+        // Numeric input, a report-driven choice of field, and a profile-backed index.
+        single(body, frame, field, 0x48, mode == 6 ? 0x104B9EF4 : 0x104B9BF4, control, 3200, 0);
+        // The two higher-level caller objects below are synthetic. Their members
+        // reference the real service instances captured during startup.
+        int p = frame.scratch;
+        mem.store32(p + 8, receiver);
+        mem.store32(p + 12, control);
+        mem.store32(p + 20, store);
+        single(body, frame, field, 0x40, 0x105E06E4, p, 0x40);
+        mem.store32(p + 16, store);
+        mem.store32(p + 0x24, control);
+        mem.store32(p + 0x4C, call(0x1047E394));
+        single(body, frame, field, 0x48, 0x104F4A7C, p, 25, mode == 6 ? 1 : 0);
+        expect("profile-backed ISO", call(0x1048E68A, store, mode == 6 ? 0x47 : 0x7B, 0), 0x48);
+        frame.restore();
+    }
+
+    private void isoSession(K5BodyLink body) throws Exception {
+        expect("receiver on control", word(control + 0x1C), receiver);
+        sendIso(body, 6);
+        body.checkMode6(0x20);
+        report(body, 6);
+        pendingBulk = new TaskFrame();
+        readMode6(pendingBulk.scratch, 0x20);
+        // Reuse the settings object without another settings_set. Argument 5
+        // selects a full profile including ISO, matching task 61 at startup.
+        mem.store32(pendingBulk.scratch, 1);
+        pendingBulk.enter(0x104BB45E, control, store, options, 0);
+        for (int i = 0; i < 6; i++) transfer(body, 5, i, 0, 0, 0, false);
+        body.checkMode6(0x48);
+        report(body, 6);
+        TaskFrame after = new TaskFrame();
+        readMode6(after.scratch, 0x48);
+        after.restore();
+        sendIso(body, 0);
+        runTo(IDLE_WAIT, 300_000);
+        body.verify(20, 12);
+        expect("ISO frames included", frames, 50);
+        expect("ISO request IRQs included", requestIrqs, 29);
+        expect("serial IRQs", serialIrqs, frames);
+        expect("decoded frames", decoded, frames);
+        expect("wait calls", waitCalls, frames);
+        expect("dispatches", dispatched, 35);
+        expect("profile submissions", bulk, 2);
+        expect("error notifications", alert, 0);
+        expect("diagnostic bytes", log.length(), 0);
+        System.out.println("CPUCOM: 50 frames, ISO 3200 requested, mode 6 returned 100 via 1E and 3200 via 05 [PASS]");
     }
 
     private void received(int table, int descriptor) {
@@ -252,13 +391,24 @@ final class K5CpuComChecks extends K5Rtos {
                 notices++;
             }
             case 0x1049E88C -> {
-                expect("settings task", current(), STARTUP);
+                expect("settings task", current(), bulk == 0 ? STARTUP : 46);
+                expect("settings owner", r(5), control + 4);
+                expect("settings transport", r(4), word(control + 0x18));
                 settings = new int[6 * 13];
                 for (int i = 0; i < 117; i++) {
                     int field = 0x1077FA84 + 8 * i;
                     settings[word(field)] |= (u8(r(6) + i) << u8(field + 5)) & u8(field + 4);
                 }
                 bulk++;
+            }
+            case 0x104BB45E -> {
+                if (bulk == 0) {
+                    control = r(4);
+                    store = r(5);
+                    options = r(6);
+                }
+                expect("settings profile", r(7), 0);
+                expect("include ISO", u8(r(15) + 3), 1);
             }
             case 0x104907D0 -> {
                 link = r(4);
@@ -291,6 +441,8 @@ final class K5CpuComChecks extends K5Rtos {
             case 0x1049F4FA -> received(r(4), r(5));
             case 0x1049513A -> {
                 expect("registered header", r(5), expectedHeader);
+                if (receiver == 0) receiver = r(4);
+                expect("report receiver", r(4), receiver);
                 registered++;
             }
             case 0x10495884 -> checkLens(r(8));

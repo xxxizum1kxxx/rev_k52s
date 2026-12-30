@@ -213,7 +213,7 @@ final class K5BodyIpcChecks extends K5StillChecks {
         System.out.println("Body dispatch: 92 pending bits, 8 group 88 stubs, 44 AF round trips [PASS]");
     }
 
-    private int[] bulk(int[] fields) throws Exception {
+    int[] bulk(int[] fields) throws Exception {
         prepare(0x1077FE70);
         int[] packed = new int[76];
         int[] used = new int[76];
@@ -238,6 +238,34 @@ final class K5BodyIpcChecks extends K5StillChecks {
             expect("packed setting", actual[i], packed[i]);
         }
         for (int i = 0; i < 3; i++) expect("bulk axis", actual[23 + i], fields[30 + i] & 255);
+        return actual;
+    }
+
+    // Explicit calls with synthetic field values. The ordinary API wrappers
+    // below test which values are actually emitted by the camera menu.
+    int[] setting(int field, int value) throws Exception {
+        prepare(0x1077FE70);
+        start(0x1049E8B4, OBJ, CONTROL, field, value);
+        bypass(0x101F39CC);
+        until(0x1049F3D4);
+        descriptor(0x1E, 2);
+        expect("setting id", mem.loadUnsigned8(TX), field);
+        expect("setting value", mem.loadUnsigned8(TX + 1), value);
+        return new int[]{mem.loadUnsigned8(TX), mem.loadUnsigned8(TX + 1)};
+    }
+
+    int[] shortSettings(int[] fields) throws Exception {
+        prepare(0x1077FE70);
+        for (int i = 0; i < fields.length; i++) mem.store8(DATA + i, fields[i]);
+        start(0x1049E8A0, OBJ, CONTROL, DATA);
+        bypass(0x101F39CC);
+        until(0x1049F3D4);
+        descriptor(6, 10);
+        int[] actual = new int[10];
+        for (int i = 0; i < actual.length; i++) {
+            actual[i] = mem.loadUnsigned8(TX + i);
+            expect("short setting", actual[i], fields[i]);
+        }
         return actual;
     }
 

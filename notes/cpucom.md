@@ -35,12 +35,15 @@ Headers, command bytes, addresses and masks below are hexadecimal. Counts and ta
 | 12–18 | `00` | `46` | 91 |
 | 19, 20–25, 26 | `01,05,01` | `00` | 0 each |
 | 27–28, 29–30 | `00` | `46` | 26 each, explicitly invoked |
+| 31–50 | `00,1E,05` | `42,00` | Four two-segment reports, six single settings and a full profile |
 
 Task 61 initiates `04` at `0x1049EF00`. The Body receiver `0xD7D74` copies `01 07 18 10 06 00` to `34570..34575`. Body report `4E` gets seven version bytes from its own ROM at `0xFFBF8`. `0x1049F4FA` dispatches complete messages only. `45` has a separate recipient from `0x1049513A`.
 
 Task 61 reaches `0x1049E88C` with 117 fields. The test independently packs the bits from `0x1077FA84`, compares all 76 data bytes and two padding bytes at the actual FIFO, and observes all six Body `05` handlers via `0xF62AC`. The empty `00` replies still carry 13 bytes from the last lens segment. The main descriptor has length zero and no registered handler. Data left in a FIFO alone does not identify an update.
 
 After the 26 exchanges, two calls to `0xA709C` with distinct cache markers add four frames. The test verifies all 91 bytes of the live [lens record](lens-correction.md) after each update, including fields inherited from the full packet. The receive buffers alternate `1 → 0 → 1`.
+
+The last 20 frames are a [controlled ISO experiment](body-settings.md). The main processor requests ISO 3200 via field `02`. The Body reports ISO 100 until the same settings are sent in a full profile. The session ends with 50 serial interrupts, 29 request interrupts and 20 Body receive interrupts.
 
 ## Independent error controls
 

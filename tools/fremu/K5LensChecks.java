@@ -587,6 +587,7 @@ final class K5LensChecks extends K5StillChecks {
     void verifyLens(File image) throws Exception {
         K5BodyStillChecks body = image.isFile() ? new K5BodyStillChecks(image) : null;
         ipc.verify(body);
+        K5BodySettingsChecks.verify(ipc, image);
         mem.store32(ISP + 0x42C0, 0x1078C554);
         bindWriters();
         mem.store32(0xC005CA00, 1); // The native SysParam singleton is already constructed.

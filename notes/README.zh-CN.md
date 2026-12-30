@@ -50,6 +50,7 @@
 - [mmio-and-interrupts.zh-CN.md](mmio-and-interrupts.zh-CN.md)：FR80 `TBR @ 0x10001C00`（51 个唯一 ISR）、μITRON SRAM 对象池、`IO_HI` 寄存器分布与 FrEmulator 早期复位探测（`tools/fremu/K5BootProbeHarness.java`）
 - [rtos-scheduling.zh-CN.md](rtos-scheduling.zh-CN.md) 记录 60 个任务、36 个邮箱循环、两条 ISP 队列和 15 次设备中断。
 - [双核通信实验](cpucom.zh-CN.md) 在原厂调度器上验证 26 帧启动交互、两次镜头短更新和三条错误路径。
+- [机身设置与 ISO 回读](body-settings.zh-CN.md) 比对 117 个字段，用另外 20 帧追踪 ISO 请求、通知和回读。
 - [board-test-and-mmio.zh-CN.md](board-test-and-mmio.zh-CN.md)：`BOARD TEST`（10–38）硬件外设映射、50 项 μITRON 服务与 110 处 `INT #0x40` 指令
 - [gui-and-input.zh-CN.md](gui-and-input.zh-CN.md)：OSD/界面框架、完整 54 项按键矩阵、16 项模式拨盘跳转表
 - [osd-and-vram.zh-CN.md](osd-and-vram.zh-CN.md)：`osd_draw_string`（`0x1048354A`）/ `24×48` 2-bpp 点阵字库引擎与 FrEmulator HUD PNG 渲染 PoC（`tools/fremu/K5OsdRenderHarness.java`）
