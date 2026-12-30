@@ -52,6 +52,7 @@ The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at
 - [rtos-and-boot.md](rtos-and-boot.md): triple-CPU boot flow, singleton init hub, corrected μITRON `INT #0x40` syscall table, heap
 - [mmio-and-interrupts.md](mmio-and-interrupts.md): FR80 `TBR @ 0x10001C00` (51 unique ISRs), μITRON SRAM object pools, `IO_HI` register map, and FrEmulator early-boot reset probe (`tools/fremu/K5BootProbeHarness.java`)
 - [The scheduler trace](rtos-scheduling.md) covers 60 tasks, 36 mailbox loops, two ISP queues and 15 device interrupts.
+- [The CPUCOM experiment](cpucom.md) exercises 26 startup frames, two short lens updates and three error paths on the native scheduler.
 - [board-test-and-mmio.md](board-test-and-mmio.md): `BOARD TEST` (10–38) hardware-to-driver mapping, 50 μITRON services and 110 `INT #0x40` sites
 - [gui-and-input.md](gui-and-input.md): OSD/screen framework, complete 54-entry key matrix, 16-entry mode dial table
 - [osd-and-vram.md](osd-and-vram.md): `osd_draw_string` (`0x1048354A`) / `24×48` 2-bpp bitmap font engine and FrEmulator HUD PNG rendering PoC (`tools/fremu/K5OsdRenderHarness.java`)

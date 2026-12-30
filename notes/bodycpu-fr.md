@@ -2,6 +2,8 @@ English | [简体中文](bodycpu-fr.zh-CN.md)
 
 # Body Control CPU (`KB541CPU.BIN`, Fujitsu FR `MB91Fxxx`)
 
+[The CPUCOM experiment](cpucom.md) exercises 26 startup frames, two short lens updates and three error paths on the native scheduler.
+
 > Provenance: static disassembly/Ghidra analysis (`ghidra/K5IIs_BodyCPU.gpr`, `fw/bodycpu_fr.bin`, `fw/fwdc218b_dec.bin`) and dynamic verification in FrEmulator (`tools/fremu/K5BodyCpuHarness.java`). No claims are made from real-camera execution.
 
 ## 1. Image layout & Ghidra stats

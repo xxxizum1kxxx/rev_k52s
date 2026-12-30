@@ -20,6 +20,8 @@ abstract class K5Rtos {
     static final int CLOCK = 0x6A014238;
     static final int TASK_ENTRY = 0x10481CFE;
     static final int IDLE = 0x100FBD90;
+    static final int IDLE_WAIT = 0x100FBD96;
+    private static final int SD = 0x67000000;
     static final int RETURN = 0x10ABFFF0;
     final FrCPUState cpu = new FrCPUState();
     final DebuggableMemory mem;
@@ -29,7 +31,7 @@ abstract class K5Rtos {
     private final Services services;
     private int previous = -1;
     private int target;
-    int ticks;
+    int ticks, sdReset, clockReady;
 
     static final class Services {
         private final Map<Integer, Integer> targets = new HashMap<>();
@@ -112,7 +114,7 @@ abstract class K5Rtos {
     final boolean startupIo(int pc, int from) {
         if ((from == 0x100F94FC || from == 0x100F253A) && dispatchRequested()) return true;
         switch (pc) {
-            case 0x100FBD96 -> {
+            case IDLE_WAIT -> {
                 if (u16(0x6A014234) != 0xFFFF) {
                     ticks++;
                     interrupt(0x18);
@@ -123,7 +125,19 @@ abstract class K5Rtos {
                 if (word(r(4) + 36) == 0xA2) mem.store8(0xA2, u8(0xA2) | 2);
             }
             case 0x104A36CA -> {
-                if (word(r(4) + 12) == 0x67000000) mem.store32(0x67000024, word(0x67000024) | 0x20000);
+                if (word(r(4) + 12) == SD) mem.store32(SD + 0x24, word(SD + 0x24) | 0x20000);
+            }
+            case 0x104A3C18 -> {
+                expect("SD reset base", word(r(4) + 12), SD);
+                expect("SD reset requested", u8(SD + 0x2F) & 1, 1);
+                mem.store8(SD + 0x2F, u8(SD + 0x2F) & ~1);
+                sdReset++;
+            }
+            case 0x104A3B14 -> {
+                expect("SD clock base", word(r(4) + 12), SD);
+                expect("internal clock enabled", u16(SD + 0x2C) & 1, 1);
+                mem.store16(SD + 0x2C, u16(SD + 0x2C) | 2);
+                clockReady++;
             }
             case 0x10682A54 -> {
                 if (word(r(4) + 24) == 0x5C005000) mem.store8(0x5C005000, u8(0x5C005000) | 1);

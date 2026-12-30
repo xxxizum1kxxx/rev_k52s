@@ -9,7 +9,6 @@ import java.util.List;
 final class K5ServiceChecks extends K5Rtos {
     private static final int FIRST = 62;
     private static final int LAST = 71;
-    private static final int SD = 0x67000000;
     private record Allocation(int rp, int bytes, int address) {}
     private record Task(int createRp, int startRp, int priority, int size, int vtable, int delta,
                         int entry, int flag, int mask) {}
@@ -18,7 +17,7 @@ final class K5ServiceChecks extends K5Rtos {
     private final int[] objects = new int[tasks.length];
     private final int[] started = new int[tasks.length];
     private final int[] entered = new int[tasks.length];
-    private int created = 1, requests, bytes, usbInits, sdReset, clockReady;
+    private int created = 1, requests, bytes, usbInits;
     private Allocation pending;
 
     K5ServiceChecks(File image) throws Exception {
@@ -81,7 +80,7 @@ final class K5ServiceChecks extends K5Rtos {
         runTo(0x104A3C18, 8_000_000);
         expect("SD worker", current(), 5);
         expect("lowest priority worker still ready", entered[FIRST], 0);
-        runTo(0x100FBD96, 4_000_000);
+        runTo(IDLE_WAIT, 4_000_000);
         expect("idle", current(), 0);
         expect("SD reset", sdReset, 1);
         expect("SD clock ready", clockReady, 1);
@@ -156,18 +155,6 @@ final class K5ServiceChecks extends K5Rtos {
                 expect("task vtable", word(objects[id] + 16), task.vtable);
                 expect("entry this", r(0), objects[id] + task.delta);
                 expect("virtual task entry", r(12), task.entry);
-            }
-            case 0x104A3C18 -> {
-                expect("SD reset base", word(r(4) + 12), SD);
-                expect("SD reset requested", u8(SD + 0x2F) & 1, 1);
-                mem.store8(SD + 0x2F, u8(SD + 0x2F) & ~1);
-                sdReset++;
-            }
-            case 0x104A3B14 -> {
-                expect("SD clock base", word(r(4) + 12), SD);
-                expect("internal clock enabled", u16(SD + 0x2C) & 1, 1);
-                mem.store16(SD + 0x2C, u16(SD + 0x2C) | 2);
-                clockReady++;
             }
         }
     }

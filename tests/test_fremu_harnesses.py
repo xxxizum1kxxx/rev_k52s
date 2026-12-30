@@ -94,6 +94,12 @@ def test_fremu_boot_and_scheduler() -> None:
     assert "Pool 8: 393 units, base 6A017000, exhaustion and coalescing [PASS]" in proc.stdout
     assert "USB startup: 45 pool requests, 65536-byte transfer, 22784 bytes free [PASS]" in proc.stdout
     assert "Services: 70 task entries, 33 flags, 36 mailboxes, 1 delay at idle [PASS]" in proc.stdout
+    assert "CPUCOM: serial error 5, timeout 6 after 51 ticks, bad sum 7 [PASS]" in proc.stdout
+    if FR80_FW.with_name("bodycpu_fr.bin").is_file():
+        assert "26 paired frames, 17 request IRQs, 8 Body IRQs, 6 settings segments [PASS]" in proc.stdout
+        assert "30 serial IRQs, 91/26/26-byte lens records and both live buffers [PASS]" in proc.stdout
+    else:
+        assert "CPUCOM: missing bodycpu_fr.bin [SKIP]" in proc.stdout
 
 
 @needs_fremu

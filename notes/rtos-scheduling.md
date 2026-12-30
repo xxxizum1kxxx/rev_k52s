@@ -2,6 +2,8 @@ English | [简体中文](rtos-scheduling.zh-CN.md)
 
 # From reset to a scheduled lens job
 
+[The CPUCOM experiment](cpucom.md) exercises 26 startup frames, two short lens updates and three error paths on the native scheduler.
+
 On the K-5 IIs 1.07 main CPU, the boot application starts **60 tasks**. A job submitted to the existing ISP controller travels through two mailboxes and two event flags. The stock scheduler runs the workers and returns them to their mailbox waits. Device completion is supplied by the experiment.
 
 ## Reproduction and limits

@@ -2,6 +2,8 @@
 
 # 机身控制 CPU（`KB541CPU.BIN`，富士通 FR `MB91Fxxx`）
 
+[双核通信实验](cpucom.zh-CN.md) 在原厂调度器上验证 26 帧启动交互、两次镜头短更新和三条错误路径。
+
 > 数据来源：静态反汇编 / Ghidra 分析（`ghidra/K5IIs_BodyCPU.gpr`、`fw/bodycpu_fr.bin`、`fw/fwdc218b_dec.bin`）与 FrEmulator 动态验证（`tools/fremu/K5BodyCpuHarness.java`）。本文未在实机上验证。
 
 ## 1. 映像布局与 Ghidra 统计
