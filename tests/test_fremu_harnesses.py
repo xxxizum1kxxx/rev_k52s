@@ -203,4 +203,5 @@ def test_fremu_verify_video_mod_gated(tmp_path: pathlib.Path) -> None:
         check=False,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "480 shutter, 270 Auto ISO, 60 manual ISO at both hooks [PASS]" in proc.stdout
     assert "PASS: K5VideoModHarness" in proc.stdout

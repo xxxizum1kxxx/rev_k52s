@@ -319,6 +319,114 @@ public class K5VideoModHarness {
         return cpu.getReg(4);
     }
 
+    // Feed the same AE value to the service and VSYNC independently. The latter reads a ring slot.
+    private static void checkMovieGain(FrEmulator emu, FrCPUState cpu, DebuggableMemory mem,
+                                       int gain, int expected) throws Exception {
+        int slot = LV_OBJ + 0x3588 + 2 * 4;
+        mem.store16(LV_OBJ + 0x3572, 2);
+        mem.store32(slot, gain);
+        mem.store32(LV_OBJ + 0x3550, gain);
+        for (int entry : new int[]{LV_GAIN_COMMIT_SITE, LV_VSYNC_GAIN_SITE}) {
+            boolean vsync = entry == LV_VSYNC_GAIN_SITE;
+            int end = vsync ? LV_VSYNC_GAIN_END : LV_GAIN_COMMIT_END;
+            mem.store32(VID_STATE + 0x54, -1);
+            cpu.clear();
+            cpu.pc = entry;
+            cpu.setReg(8, LV_OBJ);
+            cpu.setReg(9, 0x76543210);
+            cpu.setReg(FrCPUState.SP, STACK_TOP - 0x40);
+            if (vsync) {
+                cpu.setReg(13, 0x3572);
+                cpu.setReg(0, 0x3588);
+            }
+            for (int step = 0; cpu.pc != end && step < 5000; step++) {
+                if (!handleTraps(cpu, mem)) emu.onClockTick();
+            }
+            if (cpu.pc != end || cpu.getReg(0) != expected || mem.load32(VID_STATE + 0x54) != expected
+                    || mem.load32(LV_OBJ + 0x3550) != expected || mem.load32(slot) != gain
+                    || cpu.getReg(9) != 0x76543210 || cpu.getReg(FrCPUState.SP) != STACK_TOP - 0x40) {
+                throw new AssertionError(String.format(
+                        "V2: %08X gain=%d AE=%d applied=%d expected=%d got=%d pc=%08X",
+                        entry, gain, mem.load32(VID_STATE + 0x4C), mem.load32(VID_STATE + 0x50),
+                        expected, cpu.getReg(0), cpu.pc));
+            }
+        }
+    }
+
+    private static int compensatedGain(int gain, int ae, int applied) {
+        if (ae == 0 || applied == 0) return gain;
+        return (int) Math.max(0x2000, Math.min(0x100000, (long) gain * ae / applied));
+    }
+
+    private static void checkMovieExposure(FrEmulator emu, FrCPUState cpu, DebuggableMemory mem)
+            throws Exception {
+        // Synthetic CCisDriver periods in us and line times in ns. Exercise all menu Tv positions.
+        int[] times = {0, 0, 41666, 40000, 33333, 20833, 20000, 16667, 10417, 10000,
+                       8000, 5556, 4000, 2857, 2000, 1333, 1000, 667, 500, 250};
+        int count = 0;
+        for (int[] timing : new int[][]{{41666, 38518}, {40000, 20000}, {33333, 22222}}) {
+            mockCisTvdUs = timing[0];
+            mockCisThNs = timing[1];
+            int lines = mockCisTvdUs * 1000 / mockCisThNs;
+            for (int mode = 0; mode <= 3; mode++) {
+                for (int tv = 0; tv < times.length; tv++) {
+                    int shr = tv == 19 ? lines - 1 : tv == 18 ? lines - 11 : 41;
+                    int ae = Math.max(250, (lines - shr) * mockCisThNs / 1000);
+                    int gain = tv == 19 ? 0x4000 : 0x4001;
+                    int target = tv == 1 ? mockCisTvdUs / 2 : times[tv];
+                    boolean lock = mode >= 2 && tv != 0;
+                    mem.store32(VID_STATE + 8, mode);
+                    mem.store32(VID_STATE + 12, tv);
+                    for (int freeze = 0; freeze <= 1; freeze++) {
+                        mem.store32(VID_STATE + 0x10, freeze == 1 ? 9 : 0);
+                        mem.store32(VID_STATE + 0x14, freeze);
+                        mem.store32(VID_STATE + 0x18, 12345);
+                        mem.store32(VID_STATE + 0x1C, 0x12345);
+                        int applied = freeze == 1 ? 12345 : lock ? Math.min(target, mockCisTvdUs - 64) : ae;
+                        int stop = freeze == 1 || lock ? 0x10556D32 : 0x10556CC0;
+                        runUntil(emu, cpu, mem, LV_SHUTTER_CALC, LV_OBJ, 0, shr, 0, stop, 5000);
+                        if (mem.load32(VID_STATE + 0x4C) != ae || mem.load32(VID_STATE + 0x50) != applied
+                                || cpu.getReg(11) != (freeze == 1 || lock ? applied : 0x7D00)) {
+                            throw new AssertionError("V2: wrong shutter mode=" + mode + " Tv=" + tv
+                                    + " period=" + mockCisTvdUs + " freeze=" + freeze);
+                        }
+                        int expected = freeze == 1 ? 0x12345 : lock ? compensatedGain(gain, ae, applied) : gain;
+                        checkMovieGain(emu, cpu, mem, gain, expected);
+                        count++;
+                    }
+                }
+            }
+        }
+        // Include absent timing samples, gain limits, long AE intervals and products wider than 32 bits.
+        mem.store32(VID_STATE + 8, 2);
+        mem.store32(VID_STATE + 12, 19);
+        mem.store32(VID_STATE + 0x10, 0);
+        mem.store32(VID_STATE + 0x14, 0);
+        int ratios = 0;
+        for (int gain : new int[]{0x2000, 0x4000, 0x23457, 0x80000, 0x100000}) {
+            for (int ae : new int[]{0, 250, 251, 423, 3119, 40058, 65536, 262144, 1500000}) {
+                for (int applied : new int[]{0, 250, 500, 1000, 20833, 41602}) {
+                    mem.store32(VID_STATE + 0x4C, ae);
+                    mem.store32(VID_STATE + 0x50, applied);
+                    checkMovieGain(emu, cpu, mem, gain, compensatedGain(gain, ae, applied));
+                    ratios++;
+                }
+            }
+        }
+        // The ISO row can override the mode's initial selection, including TAv's Auto ISO.
+        int[] manual = {0x2000, 0x2D41, 0x4000, 0x5A82, 0x8000, 0xB505, 0x10000, 0x16A0A,
+                        0x20000, 0x2D414, 0x40000, 0x5A828, 0x80000, 0xB5050, 0x100000};
+        for (int mode = 0; mode <= 3; mode++) {
+            mem.store32(VID_STATE + 8, mode);
+            for (int i = 0; i < manual.length; i++) {
+                mem.store32(VID_STATE + 0x10, i + 1);
+                checkMovieGain(emu, cpu, mem, 0x23457, manual[i]);
+            }
+        }
+        System.out.printf("Video exposure: %d shutter, %d Auto ISO, %d manual ISO at both hooks [PASS]%n",
+                count, ratios, 4 * manual.length);
+    }
+
     static int turnDialNative(FrEmulator emu, FrCPUState cpu, DebuggableMemory mem,
                               int keyCode, int signedDelta) throws Exception {
         clearKeys(mem);
@@ -923,88 +1031,41 @@ public class K5VideoModHarness {
             }
         }
 
-        // 2) Cinema TAv (exp_mode=2, tv_idx=1 180-degree shutter, iso_idx=0 AUTO):
-        //    - @ 24.00 fps (T_VD_us=41666, T_H_ns=38518, V_lines=1081) -> 20833 us (1/48s, SHR=541)
-        //    - @ 48.00 fps (T_VD_us=20833, T_H_ns=9574,  V_lines=2176) -> 10416 us (1/96s, SHR=1089)
+        checkMovieExposure(emu, cpu, mem);
+
+        // 2) Continue past the override into the stock SVR/SHR conversion at all three rates.
         mem.store32(VID_STATE + 0x08, 2);
-        mem.store32(VID_STATE + 0x0C, 1); // 180d
-        mem.store32(VID_STATE + 0x10, 0); // AUTO ISO
-        mem.store32(VID_STATE + 0x14, 0); // AE-L off
-
-        mockCisTvdUs = 41666;
-        mockCisThNs = 38518;
-        runUntil(emu, cpu, mem, LV_SHUTTER_CALC, LV_OBJ, 0, 42, 0, LV_SHUTTER_AFTER_DIV, 50_000);
-        if (mem.load32(VID_STATE + 0x50) != 20833 || cpu.getReg(9) != 0 || Math.abs(cpu.getReg(10) - 541) > 2) {
-            throw new AssertionError("V2: 24p 180-degree shutter failed: us="
-                    + mem.load32(VID_STATE + 0x50) + " SHR=" + cpu.getReg(10));
+        mem.store32(VID_STATE + 0x0C, 1);
+        mem.store32(VID_STATE + 0x10, 0);
+        mem.store32(VID_STATE + 0x14, 0);
+        for (int[] t : new int[][]{{41666, 38518, 42, 541}, {40000, 20000, 100, 1000},
+                                   {33333, 22222, 100, 750}}) {
+            mockCisTvdUs = t[0];
+            mockCisThNs = t[1];
+            runUntil(emu, cpu, mem, LV_SHUTTER_CALC, LV_OBJ, 0, t[2], 0, LV_SHUTTER_AFTER_DIV, 50_000);
+            if (mem.load32(VID_STATE + 0x50) != t[0] / 2 || cpu.getReg(9) != 0
+                    || Math.abs(cpu.getReg(10) - t[3]) > 2) {
+                throw new AssertionError("V2: 180-degree shutter failed: period=" + t[0]
+                        + " us=" + mem.load32(VID_STATE + 0x50) + " SHR=" + cpu.getReg(10));
+            }
         }
 
-        //    - @ 30.00 fps (T_VD_us=33333, T_H_ns=22222, V_lines=1500) -> 16666 us (1/60s, SHR=750)
-        mockCisTvdUs = 33333;
-        mockCisThNs = 22222;
-        runUntil(emu, cpu, mem, LV_SHUTTER_CALC, LV_OBJ, 0, 100, 0, LV_SHUTTER_AFTER_DIV, 50_000);
-        if (mem.load32(VID_STATE + 0x50) != 16666 || cpu.getReg(9) != 0 || Math.abs(cpu.getReg(10) - 750) > 2) {
-            throw new AssertionError("V2: 30p 180-degree shutter failed: us="
-                    + mem.load32(VID_STATE + 0x50) + " SHR=" + cpu.getReg(10));
-        }
-
-        // 3) Cinema TAv compensated Auto-ISO: AE asks ~40048 us (svr=0, shr=41 @ 24p) @ ISO 200 (0x4000),
-        //    user locks 1/100s (tv_idx=9 -> 10000 us) -> compensated gain ~ 0x10000 (ISO 800, +2 EV)!
+        // 3) Cinema TAv: 40058 us at ISO 200, locked at 10000 us. Expect floor(16384 * 40058 / 10000).
         mockCisTvdUs = 41666;
         mockCisThNs = 38518;
-        mem.store32(VID_STATE + 0x0C, 9); // 1/100s = 10000 us
+        mem.store32(VID_STATE + 0x0C, 9);
         runUntil(emu, cpu, mem, LV_SHUTTER_CALC, LV_OBJ, 0, 41, 0, LV_SHUTTER_AFTER_DIV, 50_000);
-        mem.store32(LV_OBJ + 0x3550, 0x4000); // AE baseline ISO 200
-        cpu.clear();
-        cpu.pc = LV_GAIN_COMMIT_SITE;
-        cpu.setReg(8, LV_OBJ);
-        cpu.setReg(FrCPUState.SP, STACK_TOP - 0x40);
-        while (cpu.pc != LV_GAIN_COMMIT_END) {
-            if (handleTraps(cpu, mem)) continue;
-            emu.onClockTick();
-        }
-        int tavGain = mem.load32(LV_OBJ + 0x3550);
-        if (Math.abs(tavGain - 0x10000) > 0x600) {
-            throw new AssertionError(String.format("V2: TAv Auto-ISO compensation failed: got 0x%X exp ~0x10000",
-                    tavGain));
-        }
+        checkMovieGain(emu, cpu, mem, 0x4000, 65631);
 
         // 4) Manual M (exp_mode=3, tv_idx=11 -> 1/180s = 5556 us, iso_idx=9 -> ISO 1600 = 0x20000)
         mem.store32(VID_STATE + 0x08, 3);
         mem.store32(VID_STATE + 0x0C, 11);
         mem.store32(VID_STATE + 0x10, 9);
         runUntil(emu, cpu, mem, LV_SHUTTER_CALC, LV_OBJ, 0, 500, 0, LV_SHUTTER_AFTER_DIV, 50_000);
-        mem.store32(LV_OBJ + 0x3550, 0x2000);
-        cpu.clear();
-        cpu.pc = LV_GAIN_COMMIT_SITE;
-        cpu.setReg(8, LV_OBJ);
-        cpu.setReg(FrCPUState.SP, STACK_TOP - 0x40);
-        while (cpu.pc != LV_GAIN_COMMIT_END) {
-            if (handleTraps(cpu, mem)) continue;
-            emu.onClockTick();
-        }
-        if (mem.load32(VID_STATE + 0x50) != 5556 || mem.load32(LV_OBJ + 0x3550) != 0x20000) {
-            throw new AssertionError("V2: Manual M Tv/ISO lock failed");
-        }
+        if (mem.load32(VID_STATE + 0x50) != 5556) throw new AssertionError("V2: Manual M Tv lock failed");
+        checkMovieGain(emu, cpu, mem, 0x2000, 0x20000);
+        checkMovieGain(emu, cpu, mem, 0x4000, 0x20000);
 
-        // 4b) Per-VSYNC WYSIWYG LiveView / Histogram & Movie frames 1..N gain commit (0x1054755E)
-        //     + Standby -MV LiveView AE gate (0x10551A62): locks gain every VSYNC, immune to +-EV!
-        mem.store16(LV_OBJ + 0x3572, 2);             // VSYNC ring index = 2
-        mem.store32(LV_OBJ + 0x3588 + 2 * 4, 0x4000); // auto-AE + EV wants ISO 200 (0x4000)
-        cpu.clear();
-        cpu.pc = LV_VSYNC_GAIN_SITE;
-        cpu.setReg(8, LV_OBJ);
-        cpu.setReg(13, 0x3572);
-        cpu.setReg(0, 0x3588);
-        cpu.setReg(FrCPUState.SP, STACK_TOP - 0x40);
-        while (cpu.pc != LV_VSYNC_GAIN_END) {
-            if (handleTraps(cpu, mem)) continue;
-            emu.onClockTick();
-        }
-        if (cpu.getReg(0) != 0x20000) {
-            throw new AssertionError("V2: Per-VSYNC gain hook failed to lock ISO 1600: 0x"
-                    + Integer.toHexString(cpu.getReg(0)));
-        }
         // Standby -MV LV gate (R0 == 0): when Manual M / TAv / AE-L active, applies 0x400 unity
         // scale and enters LV_GAIN_COMMIT_SITE (0x10551A6E); in Auto P or Still LV, skips to 0x10551B8E.
         lastCisScale = -1;
@@ -1047,17 +1108,8 @@ public class K5VideoModHarness {
         mem.store32(VID_STATE + 0x0C, 2);
         mem.store32(VID_STATE + 0x10, 1);
         runUntil(emu, cpu, mem, LV_SHUTTER_CALC, LV_OBJ, 0, 100, 0, LV_SHUTTER_AFTER_DIV, 50_000);
-        cpu.clear();
-        cpu.pc = LV_GAIN_COMMIT_SITE;
-        cpu.setReg(8, LV_OBJ);
-        cpu.setReg(FrCPUState.SP, STACK_TOP - 0x40);
-        while (cpu.pc != LV_GAIN_COMMIT_END) {
-            if (handleTraps(cpu, mem)) continue;
-            emu.onClockTick();
-        }
-        if (mem.load32(VID_STATE + 0x50) != 5556 || mem.load32(LV_OBJ + 0x3550) != 0x20000) {
-            throw new AssertionError("V2: AE-L freeze drifted when settings changed");
-        }
+        if (mem.load32(VID_STATE + 0x50) != 5556) throw new AssertionError("V2: AE-L shutter drifted");
+        checkMovieGain(emu, cpu, mem, 0x4000, 0x20000);
         tapKeyNative(emu, cpu, mem, KEY_AEL);
         if (mem.load32(VID_STATE + 0x14) != 0) {
             throw new AssertionError("V2: Second AE-L press failed to unfreeze");

@@ -56,6 +56,7 @@ udiv32:
     BEQ udiv_zero
     .half 0xB354                // MOV R4, MDL
     .half 0x9755                // DIV0U R5
+udiv32_steps:                   // D0=D1=0, MDH:MDL / R5, requires MDH < R5
     .half 0x9765, 0x9765, 0x9765, 0x9765, 0x9765, 0x9765, 0x9765, 0x9765
     .half 0x9765, 0x9765, 0x9765, 0x9765, 0x9765, 0x9765, 0x9765, 0x9765
     .half 0x9765, 0x9765, 0x9765, 0x9765, 0x9765, 0x9765, 0x9765, 0x9765
@@ -1076,30 +1077,30 @@ vog_chk_tav:
     CMP #0x0, R0
     BEQ vog_record_stock
 
-    // comp_g_q13 = ((ae_g_q13 >> 4) * (last_ae_exp_us >> 2)) / max(1, last_applied_exp_us >> 6)
+    // Keep the full product until division. At 1/4000 s, dropping six bits
+    // from the denominator would turn a 250 us exposure into just 192 us.
+    // Keep the incoming AE gain if either timing sample is zero.
     LDI:8 #0x4C, R13
     LD @(R13,R10), R0           // last_ae_exp_us
-    LSR #2, R0
-    MOV R9, R4
-    LSR #4, R4
-    MUL R0, R4
-    MOV MDL, R4
+    CMP #0x0, R0
+    BEQ vog_record_stock
     LDI:8 #0x50, R13
     LD @(R13,R10), R5           // last_applied_exp_us
-    LSR #6, R5
     CMP #0x0, R5
-    BNE vog_div_tav
-    LDI:8 #0x01, R5
-vog_div_tav:
-    CALL udiv32                 // R4 = compensated g_q13
+    BEQ vog_record_stock
+    .half 0xAB09                // MULU R0, R9 -> MDH:MDL = ae_g_q13 * last_ae_exp_us
+    .half 0xB744                // MOV MDH, R4
+    LDI:32 #0x00100000, R9      // ceiling ISO 12800
+    CMP R5, R4
+    BNC vog_overridden          // high word >= divisor: quotient exceeds 32 bits
+    .half 0x9755                // DIV0U R5 clears MDH and the division flags
+    .half 0xB344                // MOV R4, MDH restores the high word
+    CALL udiv32_steps
+    CMP R9, R4
+    BNC vog_overridden
     LDI:20 #0x02000, R12        // floor ISO 100 (0x2000)
     CMP R12, R4
-    BHI vog_hi_clamp
-    MOV R12, R4
-vog_hi_clamp:
-    LDI:32 #0x00100000, R12     // ceiling ISO 12800 (0x100000)
-    CMP R12, R4
-    BLS vog_tav_ok
+    BHI vog_tav_ok
     MOV R12, R4
 vog_tav_ok:
     MOV R4, R9
