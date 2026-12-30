@@ -85,3 +85,15 @@ A saved register context represents Cortex-M exception stacking and return. The 
 | −128, 127, −128 | −16, 16, −8 | −128, 127, −128 |
 
 The last two rows use out-of-menu inputs to distinguish control from status through the low-level setters. The experiment does not measure physical sensor travel, image pixels or camera response time. It leaves camera control logic unchanged.
+
+## Resetting the axes and reading the previous position
+
+Keep all three processors running after the 24 active callbacks of the `(12, −9, 1)` case. The extension brings the FR80–Body link from 35 to 45 frames and the Body–FM3 link from 38 to 53.
+
+1. The initial `[0x34561]` is zero. A minimal menu object on the borrowed stack points at the live camera object through `+54`. Running `0x1041083E(menu, 0)` skips display notifications, restores indices `24,24,8` and sends three `1E` updates to zero the Body settings. The Body changes the FM3's first `5B` payload byte from `21` to `01`. `0xE4D36` sends only `02` with byte 3 clear. After 24 interrupts with the input held high, both staged and control values remain `(12, −9, 1)`. The FR80 still reads `(12, −9, 2)`.
+2. The menu block `0x1040E4F4..0x1040E500` calls `0x104F46CC` with decimal index 26. A separate call on the startup object to `0x105EC0EA → 0x1049E4C8` publishes `01`. Body handler `0xD7C7E` stores `19` at `0x34561`. With the same zero settings, the Body now sends `02` with byte 3 set to `02`, followed by `05 00 07 00 00 00`. The FM3 staging area clears immediately and `0xDF00..0xDF1A` clears bit `02` of `0x1FFFD16C`. The update mask at `0x1FFFC170` remains `07`. The control and response bytes still have their old values after another 24 interrupts.
+3. Both `02` packets copy bit 0 of byte 3 to bit 0 of `0x1FFFD16C` at `0x10DA..0x10E6`, clearing it in both cases. `0x12DD8` samples the pin through `0xE852` and keeps the previous level at `0x1FFFCF5D`. Let the loop see low and then high. The FR80 still reads the previous position after nine active interrupts. Both control and response reach zero at ten. The FM3 now sends `01` as the first status byte and the Body forwards `21`.
+
+The Body can clear the flag while the reported axes are nonzero and set it while they are zero. The probe invokes menu code, state publication and Body control separately. Their timing after a physical key press remains unknown, so the evidence does not establish a user-visible reset fault.
+
+After its separate 50-frame session, `--boot-probe` exercises all 38 entries in the camera object's table at `+D0` against `0x1049E2F8(state, 1)` and the reverse lookup at `0x104F46EC`. There are 37 distinct codes. Decimal indices 25 and 37 share `0x18` and the reverse lookup returns the first match, 25. Only index 26 maps to `0x19`.

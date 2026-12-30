@@ -58,7 +58,14 @@ final class K5CompositionProbe {
         K5StillChecks.expect("calibration source bytes", next - 1, 232);
     }
 
-    private void run(byte[] axes) throws Exception {
+    private void control(boolean sendAxes) throws Exception {
+        body.subCommand(0xE4D36);
+        exchange(false); // 02
+        if (sendAxes) exchange(false); // conditional 05
+        body.until(K5StillChecks.RETURN);
+    }
+
+    private void run(byte[] axes, boolean reset) throws Exception {
         main.startup(body);
         K5StillChecks.expect("Body after startup reports", body.cpu.pc, 0xC6EC0);
         if (axes == null) markCalibration();
@@ -67,22 +74,32 @@ final class K5CompositionProbe {
         if (axes == null) return;
 
         // Align the first 02 with the FM3's queued 4E version report.
-        body.subCommand(0xE4D36);
-        exchange(false);
-        body.until(K5StillChecks.RETURN);
+        control(false);
         K5StillChecks.expect("FM3 version", body.mem.load32(0x34898), 0x01071810);
 
         main.setAxes(body, axes);
         poll(); // C82F8 derives the composition bit from the newly received settings
-        body.subCommand(0xE4D36);
-        exchange(false); // 02
-        if ((axes[0] | axes[1] | axes[2]) != 0) exchange(false); // conditional 05
-        body.until(K5StillChecks.RETURN);
+        control((axes[0] | axes[1] | axes[2]) != 0);
         for (int i = 0; i < 5; i++) poll(); // input low, then active ticks 9, 10, 11 and 23
+        main.verifyComposition(35);
+        if (reset) {
+            main.resetAxes(body);
+            poll();
+            control(false);
+            poll();
+            main.enterComposition(body);
+            poll();
+            control(true);
+            poll(); // input held high
+            poll(); // ninth active tick after a new edge
+            poll(); // tenth active tick
+            main.verifyComposition(45);
+        }
     }
 
     public static void main(String[] args) throws Exception {
-        new K5CompositionProbe().run(args.length == 0 ? null : HexFormat.of().parseHex(args[0]));
+        byte[] axes = args.length == 0 ? null : HexFormat.of().parseHex(args[0]);
+        new K5CompositionProbe().run(axes, args.length == 2 && args[1].equals("reset"));
         System.out.println("DONE");
     }
 }

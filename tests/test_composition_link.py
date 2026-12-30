@@ -99,6 +99,7 @@ class Link:
         self.tx = bytearray()
         self.rx = bytearray()
         self.events = []
+        self.frames = 0
         for pc in (0x1A9C, 0xE052, 0xE666, 0xD65A, 0xC7A8, 0xB480, 0xD42C):
             self.mu.hook_add(uc.UC_HOOK_CODE, self.record, begin=pc, end=pc)
         self.mu.hook_add(
@@ -174,6 +175,7 @@ class Link:
         self.send("LOW")
         self.run_to(end)
         assert self.read(0x1FFFC020) == 0  # no handshake timeout
+        self.frames += 1
         return packet, bytes(self.tx)
 
     def boot(self, marked=False):
@@ -261,6 +263,13 @@ class Link:
         assert self.read(0x40025050, 1) & 1 == 0
         assert self.events[0] == 0x1A9C
 
+    def sample_input(self, level):
+        self.pin(0x42666220, level)
+        self.run_to(0x13396)
+        self.run_to(LOOP)
+        assert self.read(0x1FFFCF5D, 1) == level
+        assert self.read(0x1FFFD16C, 1) & 1 == level
+
     def run(self, axes):
         self.boot()
         active = any(axes)
@@ -272,16 +281,15 @@ class Link:
         if active:
             setting, reply = self.exchange(5, LOOP)
             assert setting[1:6] == b"\x00\x07" + struct.pack("bbb", *axes) and reply == ZERO
+            assert self.read(0x1FFFC170, 1) == 7
+            assert self.read(0x1FFFD16C, 1) & 3 == 2
         assert self.mu.mem_read(0x1FFFC16C, 3) == struct.pack("bbb", *axes)
         # Identical IRQs with the input held low do not advance the phase.
         for i in range(1, 13):
             self.tick(i)
             assert self.read(0x1FFFC028) == 0 and 0xC7A8 not in self.events
         self.poll(active, zero)
-        self.pin(0x42666220, 1)
-        self.run_to(0x13396)
-        self.run_to(LOOP)
-        assert self.read(0x1FFFD16C, 1) & 1
+        self.sample_input(1)
         x, y, theta = axes
         cached = (x, y, max(-128, min(127, 2 * theta)))
         limit = 16 if theta else 24
@@ -305,6 +313,49 @@ class Link:
             if tick in (9, 10, 11, 23):
                 self.poll(active, status)
 
+    def inactive_ticks(self, first, pending):
+        # The input has not changed since the first rising edge. Command 02
+        # cleared the enable bit, and receiving 05 alone cannot restart phase 1.
+        assert self.read(0x1FFFCF5D, 1) == 1
+        assert self.read(0x1FFFD16C, 1) & 1 == 0
+        for i in range(first, first + 24):
+            self.tick(i)
+            assert self.read(0x1FFFC028) == 0 and 0xC7A8 not in self.events
+            assert self.mu.mem_read(0x1FFFC16C, 3) == pending
+            assert self.mu.mem_read(0x1FFFC12A, 3) == bytes.fromhex("0cf701")
+            assert self.mu.mem_read(0x1FFFC169, 3) == bytes.fromhex("0cf702")
+
+    def reset(self):
+        cached = (12, -9, 2)
+        # Reset in state 00. The Body clears bit 5 in the forwarded report.
+        assert self.poll(False, cached)[2] == 0x21
+        command, reply = self.exchange(2, LOOP)
+        assert command[3] == 0 and reply == ZERO
+        self.inactive_ticks(37, bytes.fromhex("0cf701"))
+        assert self.poll(False, cached)[2] == 0x21
+
+        # Same zero settings, now with FR80 state 19. The Body sends 05.
+        self.poll(True, cached)
+        command, reply = self.exchange(2, LOOP)
+        assert command[3] == 2 and reply == ZERO
+        assert self.read(0x1FFFD16C, 1) & 3 == 2
+        setting, reply = self.exchange(5, LOOP)
+        assert setting[1:6] == b"\x00\x07\x00\x00\x00" and reply == ZERO
+        assert self.read(0x1FFFC170, 1) == 7
+        assert self.read(0x1FFFD16C, 1) & 3 == 0
+        self.inactive_ticks(61, bytes(3))
+        self.poll(True, cached)
+        self.sample_input(0)
+        self.sample_input(1)
+        for i in range(85, 95):
+            self.tick(i)
+            assert (0xC7A8 in self.events) == (i == 94)
+            if i == 93:
+                self.poll(True, cached)
+        assert self.mu.mem_read(0x1FFFC12A, 3) == bytes(3)
+        assert self.mu.mem_read(0x1FFFC169, 3) == bytes(3)
+        assert self.poll(True, (0, 0, 0))[2] == 1
+
 
 @pytest.mark.parametrize(
     "axes", [None, (0, 0, 0), (12, -9, 1), (-24, 24, 0), (127, -128, 127), (-128, 127, -128)]
@@ -312,13 +363,21 @@ class Link:
 def test_composition_link(java_peer, axes):
     """None labels calibration inputs. Last two vectors exceed the menu limits."""
     args = java_peer if axes is None else [*java_peer, struct.pack("bbb", *axes).hex()]
+    reset = axes == (12, -9, 1)
+    if reset:
+        args.append("reset")
     with subprocess.Popen(args, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0) as peer:
         try:
             link = Link(peer)
             if axes is None:
                 link.boot(marked=True)
+                assert link.frames == 23
             else:
                 link.run(axes)
+                assert link.frames == 37 + any(axes)
+                if reset:
+                    link.reset()
+                    assert link.frames == 53
             assert link.line() == "DONE"
             assert peer.wait(timeout=15) == 0
         finally:

@@ -17,8 +17,8 @@ final class K5CpuComChecks extends K5Rtos {
     private int link, serial, txBytes, rxBytes, frames, dispatched, notices, bulk, updates;
     private int requestIrqs, serialIrqs, waitCalls, decoded, firstTick, alert, registered;
     private int expectedLength, expectedHeader, expectedFlags, expectedResult;
-    private int control, store, options, receiver, camera;
-    private TaskFrame pendingBulk;
+    private int control, store, options, receiver, camera, stateOwner;
+    private TaskFrame submitter;
 
     K5CpuComChecks(File image) throws Exception {
         super(image, new Services());
@@ -71,13 +71,13 @@ final class K5CpuComChecks extends K5Rtos {
             for (int i = 8; i < 15; i++) expect("version padding", tx[i], 0);
         } else if (header == 5) {
             for (int i = 0; i < 13; i++) expect("settings or padding", tx[i + 2], settings[13 * segment + i]);
-            if (segment == 0 && pendingBulk != null) {
-                // Task 10 blocks before the asynchronous submitter returns to task 46.
-                expect("ISO in packed profile", tx[4], 0x48);
-                pendingBulk.finish(1);
-                pendingBulk.restore();
-                pendingBulk = null;
-            }
+            if (segment == 0 && submitter != null) expect("ISO in packed profile", tx[4], 0x48);
+        }
+        if (submitter != null) {
+            // Task 10 blocks before the asynchronous submitter returns to task 46.
+            submitter.finish(1);
+            submitter.restore();
+            submitter = null;
         }
         runTo(IDLE_WAIT, 300_000);
         expect("task waiting for IRQ", u16(tcb(COMM) + 30), 0x403);
@@ -207,6 +207,7 @@ final class K5CpuComChecks extends K5Rtos {
         for (int id : new int[]{RECEIVE, COMM, STARTUP}) expect("guard", word(word(tcb(id) + 16)), 0x5AA55AA5);
         System.out.println("CPUCOM: 30 serial IRQs, 91/26/26-byte lens records and both live buffers [PASS]");
         isoSession(body);
+        checkStateTable();
     }
 
     // Borrow the live stack before a delay in task 46. This provides a task
@@ -217,6 +218,10 @@ final class K5CpuComChecks extends K5Rtos {
         private final int ps, rp, hi, lo, scratch;
 
         TaskFrame() throws Exception {
+            this(0x60);
+        }
+
+        TaskFrame(int bytes) throws Exception {
             runTo(IDLE_WAIT, 300_000);
             runTo(DELAY, 46, 200_000); // Task 54 also calls the same delay service.
             expect("calling task", current(), 46);
@@ -225,7 +230,7 @@ final class K5CpuComChecks extends K5Rtos {
             rp = r(FrCPUState.RP);
             hi = r(FrCPUState.MDH);
             lo = r(FrCPUState.MDL);
-            scratch = regs[15] - 0x60;
+            scratch = regs[15] - bytes;
             cpu.setReg(15, scratch);
             for (int p = scratch; p < regs[15]; p += 4) mem.store32(p, 0);
         }
@@ -297,6 +302,61 @@ final class K5CpuComChecks extends K5Rtos {
         body.verify(11, 6);
     }
 
+    void resetAxes(K5BodyLink body) throws Exception {
+        TaskFrame frame = new TaskFrame(0xE0);
+        // Minimal menu receiver. Argument 0 skips the six display notifications.
+        mem.store32(frame.scratch + 0x54, camera);
+        frame.enter(0x1041083E, frame.scratch, 0);
+        for (int i = 0; i < 3; i++) {
+            transfer(body, 0x1E, 0, 0, 0, 0, false);
+            expect("reset axis", tx[2], 0x1E + i);
+            expect("reset value", tx[3], 0);
+            expect("menu center", u8(frame.scratch + 0xDA + i), i == 2 ? 8 : 24);
+        }
+        frame.finish(1);
+        frame.restore();
+        body.verify(14, 6);
+    }
+
+    void enterComposition(K5BodyLink body) throws Exception {
+        submitter = new TaskFrame();
+        int menu = submitter.scratch;
+        mem.store32(menu + 0x54, camera);
+        expect("initial state index", call(0x104F46EC, camera), 0);
+        // Only the menu block selecting index 26. Reuse the actual state
+        // publisher captured at startup to send the new value separately.
+        cpu.setReg(8, menu);
+        submitter.enter(0x1040E4F4);
+        runTo(0x1040E502, 50_000);
+        expect("state setter result", r(4), 1);
+        expect("composition state index", call(0x104F46EC, camera), 26);
+        expect("state owner vtable", word(stateOwner), 0x1079BBEC);
+        expect("shared state", word(stateOwner + 0x28), word(camera + 0x14));
+        submitter.enter(0x105EC0EA, stateOwner);
+        transfer(body, 1, 0, 0, 0, 0, false);
+        expect("composition state", tx[3], 0x19);
+        body.verify(15, 6);
+    }
+
+    private void checkStateTable() throws Exception {
+        // Exercise the mapping separately, after all transfers in the ISO session.
+        TaskFrame frame = new TaskFrame();
+        int original = call(0x104F46EC, camera);
+        int[] codes = {
+            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+            0x40, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 35, 36, 37, 38, 24
+        };
+        for (int i = 0; i < codes.length; i++) {
+            expect("camera state code", word(camera + 0xD0 + 4 * i), codes[i]);
+            expect("camera state write", call(0x104F46CC, camera, i), 1);
+            expect("state field 1", call(0x1049E2F8, word(camera + 0x14), 1), codes[i]);
+            expect("first matching state index", call(0x104F46EC, camera), i == 37 ? 25 : i);
+        }
+        expect("restore camera state", call(0x104F46CC, camera, original), 1);
+        frame.restore();
+        System.out.println("CPUCOM: 38 state indices, 37 distinct codes, 25 and 37 both map to 0x18 [PASS]");
+    }
+
     byte[] readHorizon(K5BodyLink body) throws Exception {
         body.horizonReport();
         requestFromBody(body);
@@ -316,6 +376,13 @@ final class K5CpuComChecks extends K5Rtos {
         expect("all frames decoded", decoded, frames);
         expect("communication errors", alert, 0);
         return data;
+    }
+
+    void verifyComposition(int expectedFrames) {
+        expect("composition frame count", frames, expectedFrames);
+        expect("communication waits", waitCalls, frames);
+        expect("diagnostic bytes", log.length(), 0);
+        expect("all frames submitted", submitter == null ? 1 : 0, 1);
     }
 
     private void sendIso(K5BodyLink body, int mode) throws Exception {
@@ -344,12 +411,12 @@ final class K5CpuComChecks extends K5Rtos {
         sendIso(body, 6);
         body.checkMode6(0x20);
         report(body, 6);
-        pendingBulk = new TaskFrame();
-        readMode6(pendingBulk.scratch, 0x20);
+        submitter = new TaskFrame();
+        readMode6(submitter.scratch, 0x20);
         // Reuse the settings object without another settings_set. Argument 5
         // selects a full profile including ISO, matching task 61 at startup.
-        mem.store32(pendingBulk.scratch, 1);
-        pendingBulk.enter(0x104BB45E, control, store, options, 0);
+        mem.store32(submitter.scratch, 1);
+        submitter.enter(0x104BB45E, control, store, options, 0);
         for (int i = 0; i < 6; i++) transfer(body, 5, i, 0, 0, 0, false);
         body.checkMode6(0x48);
         report(body, 6);
@@ -419,6 +486,9 @@ final class K5CpuComChecks extends K5Rtos {
         switch (pc) {
             case 0x104FBE8A -> {
                 if (camera == 0 && word(r(4)) == 0x1078AB74) camera = r(4);
+            }
+            case 0x1049E4C8 -> {
+                if (current() == STARTUP) stateOwner = r(5) - 4;
             }
             case 0x1049F3D4 -> {
                 if (u8(r(5)) == 4) {
