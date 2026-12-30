@@ -129,7 +129,7 @@ s117x_tail:
     JMP @R12
 
 // ============================================================================
-// 4 New High-IQ Video Modes: Sensor, Resizer, JPEG Crop, Bitrate & OpenDML AVI
+// Three custom 24p modes: sensor, resizer, JPEG crop, bitrate and OpenDML AVI
 // ============================================================================
 
 // Helper: video_peek_state() -> R4 = 0x6A017100 iff initialized ("VID1"), else 0 (strictly READ-ONLY!).
@@ -556,7 +556,7 @@ video_calc_target_bytes_hook:
     CMP #0x0, R4
     BEQ vctb_stock
 
-    // Load 3-star base target for Mode 1..4
+    // Load 3-star base target for modes 1..3
     LSL #2, R4
     MOV R4, R13
     LDI:32 #tbl_mode_3star_bytes, R12
@@ -822,7 +822,7 @@ vcpg_0111:
     BNE vcpg_111_pop            // only clamp stale 30p (2)
     CALL get_active_vid_mode
     CMP #0x0, R4
-    BNE vcpg_111_ret2           // custom modes 1..4 manage their own fps
+    BNE vcpg_111_ret2           // custom modes 1..3 manage their own fps
     LDI:32 #0x1040AC34, R12
     LDUH @R12, R12
     LDI:20 #0x0A81C, R0         // stock CMP #1, R12 (skip if --unlock-1080p30 active)
@@ -860,8 +860,8 @@ vcpg_stock:
 // Hook @ 0x10556CB0 (lv_shutter_integ_calc(lv_obj=R4, ae_svr=R5, ae_shr=R6)):
 // Replaces 1781 0f02 8ff0 8b48.
 // 1. In -MV mode, computes live ae_exp_us from (ae_svr, ae_shr) using CCisDriver T_VD_us & T_H_ns.
-// 2. When ael_frozen == 1, exp_mode in (2, 3), or tv_idx != 0, overrides R11 = locked_exp_us
-//    (with 180-degree shutter = T_VD_us / 2 across 24p/25p/30p/48p!) and jumps to 0x10556D32.
+// 2. AE-L takes priority. Otherwise only TAv/M with a nonzero tv_idx override R11.
+//    The selected time is capped before the stock conversion at 0x10556D32.
 video_shutter_calc_hook:
     ST RP, @-R15
     ENTER #0x008
@@ -889,7 +889,7 @@ video_shutter_calc_hook:
     LD @(R13,R12), R12
     ADDN R0, R4
     CALL @R12
-    MOV R4, R11                 // R11 = T_VD_us (e.g. 41666 @ 24p, 20833 @ 48p)
+    MOV R4, R11                 // R11 = T_VD_us (e.g. 41666 at 24p, 40000 at 25p)
 
     LDI:8 #0x84, R13
     LD @(R13,R8), R4
@@ -953,16 +953,14 @@ vsc_ae_ok:
     BRA vsc_commit_us
 
 vsc_chk_tv:
-    // 2) Check explicit tv_idx (+0x0C) or TAv/M exp_mode (+0x08)
+    // 2) Check both exp_mode (+0x08) and tv_idx (+0x0C).
     LDI:8 #0x0C, R13
     LD @(R13,R4), R1            // R1 = tv_idx
     LDI:8 #0x08, R13
     LD @(R13,R4), R0            // R0 = exp_mode
     CMP #0x2, R0                // Cinema TAv (2) or Manual M (3)
     BGE vsc_locked_mode
-    // In Auto P (0) or Fixed Av (1): only lock Tv if user manually selected tv_idx >= 1 via ERASE
-    // Wait: default tv_idx is 1 (180d ready for TAv/M), so in P/Av (exp_mode < 2) tv_idx is only
-    // active when exp_mode >= 2! (Live ERASE dial promotes exp_mode -> 2 automatically.)
+    // P and Av follow AE even if a previous Tv selection is still in memory.
     LDI:8 #0x50, R13
     ST R2, @(R13,R4)            // last_applied_exp_us = ae_exp_us
     BRA vsc_stock_tail
@@ -972,7 +970,7 @@ vsc_locked_mode:
     BEQ vsc_auto_in_m
     CMP #0x1, R1
     BNE vsc_manual_tbl
-    // tv_idx == 1: Exact 180.0-degree cinema shutter = T_VD_us / 2 (24p->1/48, 25p->1/50, 30p->1/60, 48p->1/96)
+    // tv_idx == 1: halve the live frame period (24p->1/48, 25p->1/50, 30p->1/60).
     MOV R11, R0
     LSR #1, R0
     BRA vsc_commit_us
@@ -995,7 +993,7 @@ vsc_idx_ok:
     LD @(R13,R12), R0
 
 vsc_commit_us:
-    // Clamp target_us <= (T_VD_us - 64) so shutter never exceeds live frame period (e.g. 48p -> <=20769 us)
+    // Leave a 64 us margin within the live frame period (e.g. 25p -> <=39936 us).
     MOV R11, R12
     LDI:8 #0x40, R1
     CMP R1, R12
