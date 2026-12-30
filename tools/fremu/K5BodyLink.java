@@ -167,6 +167,30 @@ final class K5BodyLink extends K5StillChecks {
         until(READY);
     }
 
+    void applyInterval() throws Exception {
+        // A main-loop call, separate from the serial receive interrupt.
+        subCommand(0xAC3EA);
+        until(RETURN);
+        expect("interval apply stack", cpu.getReg(FrCPUState.SP), SP);
+    }
+
+    void intervalTick() throws Exception {
+        expect("timer at rest", cpu.pc, RETURN);
+        expect("timer enabled, IRQ on, flag clear", u8(0x51A) & 0x83, 0x82);
+        int ps = cpu.getPS();
+        mem.store8(0x51A, u8(0x51A) | 1);
+        controller.processInterrupt(0x29, cpu.pc, frame);
+        until(0xC7CF0);
+        until(0x830CA);
+        until(0xAC5C4);
+        until(0xAC9AE);
+        until(0xC7D6A);
+        until(RETURN);
+        expect("timer acknowledged", u8(0x51A) & 1, 0);
+        expect("timer RETI PS", cpu.getPS(), ps);
+        expect("timer RETI stack", cpu.getReg(FrCPUState.SP), SP);
+    }
+
     int request() { return (u8(4) >> 1) & 1; }
 
     private void input(int level) {
@@ -258,7 +282,14 @@ final class K5BodyLink extends K5StillChecks {
             }
             case 0x1E -> {
                 if (main[2] >= 0x1E && main[2] <= 0x20) axis(main[2], main[3]);
-                else singleIso(main[2], main[3]);
+                else if (main[2] == 0x21) {
+                    until(0xD9972);
+                    until(0x9B95A);
+                    expect("interval enable", u8(0x34590), main[3]);
+                    expect("interval dirty", u8(0x34632) & 2, 2);
+                    until(0xDFC10);
+                    expect("interval acknowledged", u8(0x34632) & 2, 0);
+                } else singleIso(main[2], main[3]);
             }
             case 0 -> expect("empty Body RX", cpu.getReg(0), 0xD7C7C);
             default -> throw new AssertionError("Unexpected main command " + main[0]);

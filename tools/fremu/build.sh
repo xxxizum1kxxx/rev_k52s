@@ -65,7 +65,7 @@ harness_sources=(
     "$here/K5StillChecks.java" "$here/K5RawChecks.java" "$here/K5LensChecks.java" "$here/K5LensModel.java"
     "$here/K5BodyStillChecks.java" "$here/K5BodyIpcChecks.java" "$here/K5LensDriverChecks.java" "$here/K5FileTags.java"
     "$here/K5BodySettingsChecks.java" "$here/K5BodyBootChecks.java" "$here/K5BodySubLink.java"
-    "$here/K5IntervalMenuChecks.java" "$here/K5IntervalTimerChecks.java"
+    "$here/K5IntervalMenuChecks.java" "$here/K5IntervalTimerChecks.java" "$here/K5IntervalChecks.java"
 )
 harness_stamp="$out/harness/.compiled"
 harness_state() {

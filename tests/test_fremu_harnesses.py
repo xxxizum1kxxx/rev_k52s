@@ -99,6 +99,7 @@ def test_fremu_boot_and_scheduler() -> None:
         assert "26 paired frames, 17 request IRQs, 8 Body IRQs, 6 settings segments [PASS]" in proc.stdout
         assert "30 serial IRQs, 91/26/26-byte lens records and both live buffers [PASS]" in proc.stdout
         assert "CPUCOM: 50 frames" in proc.stdout
+        assert "68 clock cases, 4 menu starts, 2449 timer IRQs, 13 count reports [PASS]" in proc.stdout
         assert "ISO 3200 requested, mode 6 returned 100 via 1E and 3200 via 05 [PASS]" in proc.stdout
         assert "RAW IRQ, 780 lens commands, 17 device IRQs, 101 DNG MakerNote tags [PASS]" in proc.stdout
     else:

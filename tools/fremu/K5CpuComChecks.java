@@ -33,6 +33,7 @@ final class K5CpuComChecks extends K5ImageRtos {
             return;
         }
         new K5CpuComChecks(image).session(new K5BodyLink(body));
+        new K5CpuComChecks(image).intervalSession(new K5BodyLink(body));
         // This session needs no FM3. The three-CPU tests additionally feed
         // live 5B records to the same second snapshot.
         K5CpuComChecks rt = new K5CpuComChecks(image);
@@ -214,6 +215,33 @@ final class K5CpuComChecks extends K5ImageRtos {
         expect("all serial IRQs", serialIrqs, frames);
         expect("all frames decoded", decoded, frames);
         verifyComposition(before + 2);
+    }
+
+    private void intervalSession(K5BodyLink body) throws Exception {
+        startup(body);
+        new K5IntervalChecks(this, body, camera, control, store, options).verify();
+        runTo(IDLE_WAIT, 300_000);
+        expect("interval IRQ count", serialIrqs, frames);
+        expect("interval frame count", decoded, frames);
+        expect("interval wait count", waitCalls, frames);
+        expect("interval errors", alert, 0);
+        expect("interval diagnostics", log.length(), 0);
+    }
+
+    void transferSettings(K5BodyLink body) throws Exception {
+        for (int i = 0; i < 6; i++) transfer(body, 5, i, 0, 0, 0, false);
+    }
+
+    int intervalReport(K5BodyLink body) throws Exception {
+        report(body, 0);
+        return message[11] << 8 | message[12];
+    }
+
+    void cancelInterval(K5BodyLink body) throws Exception {
+        TaskFrame frame = new TaskFrame();
+        single(body, frame, 0x21, 0, 0x104F8E28, camera, 0, 0);
+        expect("interval disabled", call(0x104F8EB6, camera), 0);
+        frame.restore();
     }
 
     private void session(K5BodyLink body) throws Exception {
@@ -446,7 +474,7 @@ final class K5CpuComChecks extends K5ImageRtos {
         // selects a full profile including ISO, matching task 61 at startup.
         mem.store32(submitter.scratch, 1);
         submitter.enter(0x104BB45E, control, store, options, 0);
-        for (int i = 0; i < 6; i++) transfer(body, 5, i, 0, 0, 0, false);
+        transferSettings(body);
         body.checkMode6(0x48);
         report(body, 6);
         TaskFrame after = new TaskFrame();
