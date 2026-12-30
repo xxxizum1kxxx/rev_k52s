@@ -19,6 +19,7 @@ final class K5CpuComChecks extends K5ImageRtos {
     private int expectedLength, expectedHeader, expectedFlags, expectedResult;
     private int control, store, options, receiver, camera, stateOwner;
     private TaskFrame submitter;
+    private K5MultiImageChecks multiple;
 
     K5CpuComChecks(File image) throws Exception {
         super(image, new Services());
@@ -34,6 +35,7 @@ final class K5CpuComChecks extends K5ImageRtos {
         }
         new K5CpuComChecks(image).session(new K5BodyLink(body));
         new K5CpuComChecks(image).intervalSession(new K5BodyLink(body));
+        K5MultiExposureChecks.verify(image, body);
         // This session needs no FM3. The three-CPU tests additionally feed
         // live 5B records to the same second snapshot.
         K5CpuComChecks rt = new K5CpuComChecks(image);
@@ -82,7 +84,6 @@ final class K5CpuComChecks extends K5ImageRtos {
             for (int i = 8; i < 15; i++) expect("version padding", tx[i], 0);
         } else if (header == 5) {
             for (int i = 0; i < 13; i++) expect("settings or padding", tx[i + 2], settings[13 * segment + i]);
-            if (segment == 0 && submitter != null) expect("ISO in packed profile", tx[4], 0x48);
         }
         if (submitter != null) {
             // Task 10 blocks before the asynchronous submitter returns to task 46.
@@ -220,16 +221,49 @@ final class K5CpuComChecks extends K5ImageRtos {
     private void intervalSession(K5BodyLink body) throws Exception {
         startup(body);
         new K5IntervalChecks(this, body, camera, control, store, options).verify();
+        verifyTraffic();
+    }
+
+    void verifyTraffic() throws Exception {
         runTo(IDLE_WAIT, 300_000);
-        expect("interval IRQ count", serialIrqs, frames);
-        expect("interval frame count", decoded, frames);
-        expect("interval wait count", waitCalls, frames);
-        expect("interval errors", alert, 0);
-        expect("interval diagnostics", log.length(), 0);
+        expect("serial IRQ count", serialIrqs, frames);
+        expect("decoded frame count", decoded, frames);
+        expect("serial wait count", waitCalls, frames);
+        expect("serial errors", alert, 0);
+        expect("serial diagnostics", log.length(), 0);
+    }
+
+    K5MultiExposureChecks multipleExposureSession(K5BodyLink body) throws Exception {
+        startup(body);
+        multiple = new K5MultiImageChecks(this);
+        return new K5MultiExposureChecks(this, body, multiple, camera, store);
     }
 
     void transferSettings(K5BodyLink body) throws Exception {
         for (int i = 0; i < 6; i++) transfer(body, 5, i, 0, 0, 0, false);
+    }
+
+    void applyCameraProfile(K5BodyLink body, int count) throws Exception {
+        submitter = new TaskFrame();
+        submitter.enter(0x104FA23E, camera);
+        transferSettings(body);
+        expect("multiple exposure enable in 05", settings[19], count == 0 ? 0 : 1);
+        expect("multiple exposure count in 05", settings[20], count);
+    }
+
+    void openCapture(K5BodyLink body, int owner, int formats) throws Exception {
+        submitter = new TaskFrame();
+        submitter.enter(0x10533168, owner);
+        transferField(body, 0x2B, formats);
+        transfer(body, 3, 0, 0, 0, 0, false);
+        for (int i = 2; i < 6; i++) expect("capture status", tx[i], 0);
+        transferField(body, 0x2B, formats);
+    }
+
+    int multipleExposureReport(K5BodyLink body, int enabled, boolean afterImage) throws Exception {
+        report(body, 0, afterImage);
+        expect("multiple exposure mode on wire", message[7] >>> 7, enabled);
+        return message[10] & 15;
     }
 
     int intervalReport(K5BodyLink body) throws Exception {
@@ -317,10 +351,20 @@ final class K5CpuComChecks extends K5ImageRtos {
     }
 
     private void report(K5BodyLink body, int mode) throws Exception {
+        report(body, mode, false);
+    }
+
+    private void report(K5BodyLink body, int mode, boolean afterImage) throws Exception {
         body.modeReport(mode);
         for (int j = 0; j < 2; j++) {
             requestFromBody(body);
-            transfer(body, 0, 0, 0x42, j, 22, j == 0);
+            // After an image the first 42 fragment travels with a state update.
+            int header = afterImage && j == 0 ? 1 : 0;
+            transfer(body, header, 0, 0x42, j, 22, j == 0);
+            if (header == 1) {
+                expect("state byte 3", tx[5], 1);
+                expect("state byte 4", tx[6], 0x20);
+            }
         }
         expect("mode on wire", message[0], mode == 6 ? 15 : 2);
     }
@@ -340,11 +384,15 @@ final class K5CpuComChecks extends K5ImageRtos {
     private void single(K5BodyLink body, TaskFrame frame, int field, int code,
                         int entry, int... args) throws Exception {
         frame.enter(entry, args);
+        transferField(body, field, code);
+        frame.finish(entry == 0x105E06E4 ? 0 : 1);
+    }
+
+    void transferField(K5BodyLink body, int field, int code) throws Exception {
         transfer(body, 0x1E, 0, 0, 0, 0, false);
         expect("setting field", tx[2], field);
         expect("setting code", tx[3], code);
         for (int i = 4; i < 15; i++) expect("setting padding", tx[i], 0);
-        frame.finish(entry == 0x105E06E4 ? 0 : 1);
     }
 
     void setAxes(K5BodyLink body, byte[] axes) throws Exception {
@@ -475,6 +523,7 @@ final class K5CpuComChecks extends K5ImageRtos {
         mem.store32(submitter.scratch, 1);
         submitter.enter(0x104BB45E, control, store, options, 0);
         transferSettings(body);
+        expect("ISO in packed profile", settings[2], 0x48);
         body.checkMode6(0x48);
         report(body, 6);
         TaskFrame after = new TaskFrame();
@@ -536,6 +585,7 @@ final class K5CpuComChecks extends K5ImageRtos {
 
     @Override
     void observe(int pc, int from) {
+        if (multiple != null) multiple.observe(pc, from);
         if (from == SERIAL_RETI) mem.store8(STATUS, u8(STATUS) & ~12);
         if ((from == REQUEST_RETI || from == SERIAL_RETI) && dispatchRequested()) return;
         if (imageIo(pc, from) || startupIo(pc, from)) return;

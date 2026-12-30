@@ -123,6 +123,22 @@ final class K5BodyLink extends K5StillChecks {
         }
     }
 
+    private void multipleExposure(int id, int value) throws Exception {
+        boolean enable = id == 0x19;
+        int pending = enable ? 0x34A1C : 0x34A20;
+        int old = u8(pending), bit = enable ? 2 : 4;
+        until(enable ? 0xD986A : 0xD9894);
+        if (value != 0xFF) {
+            until(0x9B95A);
+            expect("multiple exposure pending", u8(pending), value);
+            expect("multiple exposure dirty", u8(0x34631) & bit, bit);
+            until(enable ? 0x9CE12 : 0x9C842);
+        }
+        until(0xDFC10);
+        expect("multiple exposure single field", u8(pending), value == 0xFF ? old : value);
+        expect("multiple exposure acknowledged", u8(0x34631) & bit, 0);
+    }
+
     private void axis(int id, int value) throws Exception {
         int index = id - 0x1E;
         int target = 0x3458A + index;
@@ -255,6 +271,12 @@ final class K5BodyLink extends K5StillChecks {
         // RX dispatch precedes exchange of byte 15. Neither dispatch nor the trailing
         // comparison is bypassed. The raw comparison result is discarded at A6932.
         switch (main[0]) {
+            case 3 -> {
+                until(0xD7D48);
+                until(0xDFC10);
+                expect("camera status pending", u8(0x34629) & 1, 1);
+                for (int i = 0; i < 4; i++) expect("camera status byte", u8(0x3456C + i), main[i + 2]);
+            }
             case 4 -> {
                 until(0xD7D74);
                 until(0xDFC10);
@@ -281,7 +303,8 @@ final class K5BodyLink extends K5StillChecks {
                 until(0xDFC10);
             }
             case 0x1E -> {
-                if (main[2] >= 0x1E && main[2] <= 0x20) axis(main[2], main[3]);
+                if (main[2] == 0x19 || main[2] == 0x1A) multipleExposure(main[2], main[3]);
+                else if (main[2] >= 0x1E && main[2] <= 0x20) axis(main[2], main[3]);
                 else if (main[2] == 0x21) {
                     until(0xD9972);
                     until(0x9B95A);
@@ -289,6 +312,14 @@ final class K5BodyLink extends K5StillChecks {
                     expect("interval dirty", u8(0x34632) & 2, 2);
                     until(0xDFC10);
                     expect("interval acknowledged", u8(0x34632) & 2, 0);
+                } else if (main[2] == 0x2B) {
+                    until(0xD9AB6);
+                    until(0x9B95A);
+                    expect("capture start setting", u8(0x34A38), main[3]);
+                    expect("capture dirty", u8(0x34633) & 4, 4);
+                    expect("capture dirty copy", u8(0x34629) & 0x20, 0x20);
+                    until(0xDFC10);
+                    expect("capture acknowledged", u8(0x34633) & 4, 0);
                 } else singleIso(main[2], main[3]);
             }
             case 0 -> expect("empty Body RX", cpu.getReg(0), 0xD7C7C);
