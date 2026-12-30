@@ -53,8 +53,8 @@
 - [三核构图联调](composition-link.zh-CN.md) 追踪 FM3 从复位、22 帧标定、定时器更新到主核读回三轴值的过程。
 - [模拟拍摄](still-capture.zh-CN.md)追踪两次取数、RAW 与镜头任务调度，以及 PEF/DNG 文件头的原厂读回。
 - [间隔拍摄](interval-shooting.zh-CN.md)从菜单追踪到机身的计时器和剩余张数回传。
-- [多重曝光](multi-exposure.zh-CN.md)追踪菜单张数、机身倒数、RAW 合成系数和中途停止后的显影。
-- [JPEG 长度反馈](jpeg-feedback.zh-CN.md)核对两套量化表、质量下溢、编码重试和介质状态检查。
+- [多重曝光](multi-exposure.zh-CN.md)追踪菜单张数、机身倒数、RAW 合成系数和提前停止后保留在 `0205` 里的剩余张数。
+- [JPEG 长度反馈与文件写入](jpeg-feedback.zh-CN.md)核对两套量化表、质量下溢、编码重试、文件头和写入失败的处理。
 - [时钟和日期菜单](rtc-calendar.zh-CN.md)复现 RTC 写入失败后仍设置有效标记的路径。
 - [机身设置与 ISO 回读](body-settings.zh-CN.md) 比对 117 个字段，用另外 20 帧追踪 ISO 请求、通知和回读。
 - [board-test-and-mmio.zh-CN.md](board-test-and-mmio.zh-CN.md)：`BOARD TEST`（10–38）硬件外设映射、50 项 μITRON 服务与 110 处 `INT #0x40` 指令

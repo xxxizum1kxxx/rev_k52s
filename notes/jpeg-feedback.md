@@ -104,3 +104,50 @@ After the 49 errors the JPEG reservation is still `DFFF` even though the payload
 Ghidra 12.2 can stop decompiling `104D2CB4` at overlapping instructions. A separate read-only project with `DecompileOptions.setMaxBadData(32)` recovered the grouping logic. Check the delay slots at `104D2CCA..104D2CCC` and `104D33AA..104D33B4` against the instructions. In the emulator inspect the binding arguments at `104D2CFE` and its result at `104D2D00`.
 
 The four additional paired captures exercise capacity boundaries, both sides of the probe cutoff and continuous errors. They contribute 18, 12, 16 and 49 device events, respectively, in addition to the 99 fixed-length events in the multiple-exposure tests.
+
+## 5. What the write requests contain
+
+The [media test](../tools/fremu/K5MediaChecks.java) follows the last exposure through file creation and close. It starts with the same two CPUs and the same task 21 jobs. The last full requests receive four different byte patterns and lengths, so swapping two buffers is observable. The 32 RAW bytes are also markers. These inputs cannot be decoded into a photograph.
+
+### Three separate decisions
+
+In the simulated boot, drive C has a letter but no device in the corresponding vector. Let `M = [TCB(30)+40] − 8` and `S = [TCB(5)+40] − 4`. The test supplies `01 01 00 01 00 00 00` after the last settings snapshot. Task 30 uses `104D1212 → 104D1194` to load this record at `M+40`. Task 5 has a separate copy at `S+4C`. Changing one leaves the other unchanged at submission.
+
+| Task 30 | Task 5 | Device | Observed result |
+|---|---|---|---|
+| Clear | Ready | Absent | `104D272A` rejects both groups. The last status query still reaches the volume lookup. |
+| Ready | Clear | Absent | Both groups reach the service. Open and close report 1 before device access. |
+| Ready | Ready | Absent | The PEF path reaches directory lookup. The empty device slot prevents opening the file. |
+| Ready | Ready | Simulated | Task 62 runs after a successful open. The stock writer runs and returns a result for each file. |
+
+The seven bytes are controlled inputs. These cases do not establish which physical contacts or card events set them. The [header checks](../tools/fremu/K5MediaHeader.java) inspect the memory offered to each write. Within the filesystem, only calls through the device vtable are simulated. There is no emulated FAT volume or SD controller.
+
+| Code | Observed role |
+|---|---|
+| `104D2D00`, `104D2F8A` | Check the binding results for groups `I+1970+C` and `I+1970+12C`. |
+| `104D2436 → 10590E10 → 10591798` | Send operation 1 to task 5 and open a file. |
+| `106C1B3A`, `106C1F00`, `106C17D2` | Request directory creation, scan with `????????.???` and open the selected path. |
+| `105879D6`, `10587658` | Task 62 handles the job and fills its `0x43000`-byte work buffer with `FF`. |
+| `10587582 → 106C1A00 → 106C1984` | Seek to each segment and write the supplied span. The loop advances only on a write return of 1. |
+| `104D25A8 → 10590E88 → 105918FC` | Send operation 4. Check handle information and call `106C188A` to close. |
+| `105924D4 → 10593774 → 106C1E64` | Request the volume values after the group. |
+
+### Filenames, data sources and failure handling
+
+With the boot defaults, both paired captures open `C:\DCIM\100_0101\IMGP0001.JPG` first. The second path has the same number and ends in `.PEF` or `.DNG`. The test does not supply a filename. It provides an empty search result and checks the wildcard and each path. This says nothing about counter rollover or an existing directory full of images.
+
+The four final lengths in slot order are 16,433, 8,251, 4,113 and 12,331 bytes. These examples use the same inputs throughout. All sizes in this table are decimal bytes.
+
+| File | Budget from `1050E554` | Transfers in order | Total requested on success |
+|---|---:|---|---:|
+| JPG | 77,889 | 58,752 header + 16,433 from slot 0 | 75,185 |
+| PEF | 147,548 | 107,680 header + 32 RAW + 12,331 from slot 3 | 120,043 |
+| DNG | 33,053,995 | 162,048 header + 128 RAW + 12,331 from slot 3 | 174,507 |
+
+- All three headers contain slot 1, the 640 × 480 preview. MakerNote `0003` gives its length and `0004` its offset. The origin is the TIFF base in JPEG and PEF, and the `PENTAX` block in DNG. JPEG and PEF also carry slot 2 as a JPEG thumbnail. DNG reserves a 160 × 120 × 3 RGB thumbnail ending at the first RAW byte.
+- The JPEG APP1 starts with `Exif`. Its MakerNote directory has 99 entries, including `0404` and `0406`. PEF and DNG have 101, including the additional `0220` and `0405`. Check the ordered callback sequence separately for each file. The [single-exposure test](still-capture.md) also round-trips the raw metadata through the reader.
+- The [DNG wrapper](still-raw-storage.md) adds 72 header bytes and a two-byte EOI. The strip count is 106. EOI ends there. The write spans 128 bytes, and the preview starts 128 bytes after the strip start. PEF's 32-byte strip needs no such wrapper. The DNG budget still includes a full 32,787,456-byte sensor frame.
+
+`104D16C8` receives `10000` after open, `42000` after the writer, `10002` after close and `10010` after the group status check. The word at `[R6+4]` is zero on these successful replies. Forcing the second write to return zero changes the `42000` result to 1 and produces an extra `1003C` with no body before `10002`. A failed JPG data write still leads to the PEF request. A failed DNG strip write stops before its preview. In both cases the controller gets `00800001` and the three budget words are cleared. Neither the completion nor the close result alone proves the file was saved. The camera's display, card contents and recovery behavior remain untested.
+
+Eleven storage tests add 120 JPEG completions. These cover three readiness controls, four full sequences and four [early stops](multi-exposure.md#what-the-file-remembers-after-an-early-stop). Thirteen files open successfully, including two with a subsequent simulated write failure.

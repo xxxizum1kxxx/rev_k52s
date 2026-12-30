@@ -56,8 +56,8 @@ The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at
 - [Three-CPU composition test](composition-link.md) follows FM3 reset, 22 calibration frames, timer updates and live readback on the FR80.
 - [Simulated capture](still-capture.md) follows two snapshots, scheduled RAW and lens jobs, and native readback of the PEF/DNG headers.
 - [Interval shooting](interval-shooting.md) follows menu settings through the Body timer and remaining count reports.
-- [Multiple exposure](multi-exposure.md) follows the menu count, Body countdown, RAW blend coefficients and development after an early stop.
-- [JPEG feedback](jpeg-feedback.md) checks quantization on both units, quality underflow, retries and the media gate.
+- [Multiple exposure](multi-exposure.md) follows the menu count, Body countdown, RAW blend coefficients and the remaining count stored in `0205` after an early stop.
+- [JPEG feedback and file output](jpeg-feedback.md) checks quantization on both units, quality underflow, retries, file headers and write failures.
 - [The RTC and date menu](rtc-calendar.md) reproduces a failed RTC write that still sets the validity markers.
 - [Body settings and ISO](body-settings.md) compares 117 fields and follows ISO requests through notification and readback in 20 further frames.
 - [board-test-and-mmio.md](board-test-and-mmio.md): `BOARD TEST` (10–38) hardware-to-driver mapping, 50 μITRON services and 110 `INT #0x40` sites

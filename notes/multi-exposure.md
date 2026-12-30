@@ -12,7 +12,7 @@ Prepare [both FR images](README.md) and the local [FrEmulator](fremulator-eval.m
 
 - [K5MultiExposureChecks](../tools/fremu/K5MultiExposureChecks.java) runs 256 input bytes, 57 exit codes, a separate out-of-range session, eight normal sequences and two early stops. Each session starts from FR80 reset. The Body enters the [startup report sequence](cpucom.md) at `0xC6EB4`.
 - The harness borrows task 46's registers and stack at a delay boundary. It provides the menu object, a return instruction for the first view callback, input events and a separate request to apply the camera profile. It calls the Body countdown and report builder explicitly. Each exposure also has an explicit allocation, snapshot and submission on the FR80. These calls test how the stages connect. The automatic transition from a physical key press or shutter signal to each entry remains unverified.
-- [K5MultiImageChecks](../tools/fremu/K5MultiImageChecks.java) supplies ready bits, device completions and artificial byte counts. The stock scheduler, queues, port setup, callbacks and interrupt handlers execute in the emulator. No sensor samples, image arithmetic, DMA payloads, storage writes or hardware timings are emulated. The measurements establish the programmed values. Pixel precision, saturation and the files a camera would save require separate evidence.
+- [K5MultiImageChecks](../tools/fremu/K5MultiImageChecks.java) supplies ready bits, device completions and artificial byte counts. The stock scheduler, queues, port setup, callbacks and interrupt handlers execute in the emulator. The baseline cases emulate no sensor samples, image arithmetic, DMA payloads, storage writes or hardware timings. The measurements establish the programmed values. Pixel precision, saturation and the files a camera would save require separate evidence.
 
 Addresses, structure offsets, keys, IRQ numbers and field identifiers are hexadecimal. Payload offsets, bit numbers, task and flag IDs, counts, dimensions and coefficients are decimal.
 
@@ -83,7 +83,7 @@ For three images the sum of the requested weights is 126 on a scale where 128 re
 
 ## Completion and early stops
 
-Four more [JPEG feedback](jpeg-feedback.md) runs vary lengths and error signals. Their totals are separate.
+Four more [JPEG feedback](jpeg-feedback.md) runs vary lengths and error signals. The four feedback cases and eleven storage cases are excluded from the baseline totals below.
 
 The complete cases select JPEG (2 or 6), PEF (3), DNG (4 or 8), PEF+JPEG (5 or 7) and DNG+JPEG (9). Auto EV Adjustment is off for 2, 5 and 8 and on for the others. Both early stops use JPEG with adjustment on. Together these cases submit 47 exposures, including 37 blends. They drive 2,612 paired filter interrupts, 49 development completions, 36 RAW completions, 609 preview completions and 99 JPEG completions.
 
@@ -91,4 +91,21 @@ A normal run ends with zero remaining and zero requested, while the Body enable 
 
 Stopping after one or two of three JPEG exposures exercises a separate branch. `102B1B82` sends `1A = 0` and `19 = 0`. When the last reported count is strictly between zero and the requested length, `10533278` also signals task 45. The test covers both a 500-tick timeout and the `01110008` response through `102B1976` with the UI route byte `+58` set to 1.
 
-Task 45 calls `1053D730(R,1)`. It takes the held image and selects `R+1AE6`, which starts development again without another blend. It reaches the JPEG worker and finishes at position 22, sends another `1A = 0` and resets both latch and index. The device sequence alone cannot establish whether an early stop saves a file.
+Task 45 calls `1053D730(R,1)`. It takes the held image and selects `R+1AE6`, which starts development again without another blend. It reaches the JPEG worker and finishes at position 22, sends another `1A = 0` and resets both latch and index. The baseline cases have no mounted drive. The following tests cover the storage requests separately.
+
+## What the file remembers after an early stop
+
+**The last Body report survives the stop command.** The first exposure of a three-frame plan leaves 2 in the low nibble of MakerNote `0205` at byte offset `0x0A`. Two exposures leave 1. A completed plan leaves 0, even when the user chose more than two frames. The byte gives a remaining count in this mode. By itself it cannot tell you how many exposures were made.
+
+The [simulated drive](jpeg-feedback.md#5-what-the-write-requests-contain) accepts every write in the four cases below. The firmware opens, writes and closes each listed file before finishing the partial plan. These results cover the requests sent to the device. No SD card or image pixels are involved.
+
+| Planned | Exposed | Stop path | File requests in order | `0205[0A] & 0F` |
+|---:|---:|---|---|---:|
+| 3 | 1 | 500 ticks | JPG | 2 |
+| 3 | 2 | UI reply | JPG | 1 |
+| 4 | 2 | UI reply | JPG, PEF | 2 |
+| 3 | 2 | UI reply | JPG, DNG | 1 |
+
+1. The FR80 receives the 22 bytes of report `42` over two frames. The test keeps a separate copy after the two fragments have been checked. When the exposure is submitted, `104D0E54 → 1049468A` copies the report into the current image at `I+2A8+4`. Byte 7 still has bit 7 set.
+2. During cancellation, `1A` and `19` clear the active count and enable on the Body. The writer uses the retained image. `10589A52` binds its metadata to the MakerNote object at `+14`. `10588A38` dispatches tag `0205` to `1058B834`. The accessor returns the address of the payload at `1058B850`. `1056D284` copies 22 bytes into the tag.
+3. The test compares all 22 bytes at the snapshot, writer and serialized tag with the original wire payload. This also distinguishes the file's count from the unchanged menu selection and the cleared live state. The comparison uses TIFF-relative offsets for JPEG and PEF and MakerNote-relative offsets for DNG.

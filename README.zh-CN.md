@@ -40,8 +40,8 @@
 - [静态 RAW 文件封装](notes/still-raw-storage.zh-CN.md)、[镜头校正与构图微调](notes/lens-correction.zh-CN.md)、[机身通信](notes/bodycpu-fr.zh-CN.md)和[三核联调](notes/composition-link.zh-CN.md)记录了原厂指令在 FrEmulator 和 Unicorn 中的复现实验。
 - [一次模拟拍摄](notes/still-capture.zh-CN.md)从三核报告追到 RAW 任务和 PEF/DNG 文件头，读回全部 101 个 MakerNote 标签。
 - [间隔拍摄](notes/interval-shooting.zh-CN.md)与[时钟测试](notes/rtc-calendar.zh-CN.md)覆盖跨日等待、张数回传和日期保存失败。
-- [多重曝光](notes/multi-exposure.zh-CN.md)追踪菜单张数、机身倒数、RAW 合成系数和中途停止后的显影。
-- [JPEG 长度反馈](notes/jpeg-feedback.zh-CN.md)核对两套量化表、质量下溢、编码重试和介质状态检查。
+- [多重曝光](notes/multi-exposure.zh-CN.md)追踪菜单张数、机身倒数、RAW 合成系数和提前停止后保留在 `0205` 里的剩余张数。
+- [JPEG 长度反馈与文件写入](notes/jpeg-feedback.zh-CN.md)核对两套量化表、质量下溢、编码重试、文件头和写入失败的处理。
 
 ### 第二部分 — 模块化固件改进（[`mods/`](mods/build_fw.py)、[`docs/mods/`](docs/mods/README.zh-CN.md)）
 

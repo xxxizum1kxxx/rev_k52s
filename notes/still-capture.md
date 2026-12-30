@@ -19,6 +19,8 @@ python3 -m pytest -q tests/test_composition_link.py
 - The FR80 starts at reset, the Body FR starts in the report sequence at `0xC6EB4`, and the FM3 starts at reset. See [composition transactions](composition-link.md) for the synthetic lens, GPIO and timer conditions. The [capture test](../tools/fremu/K5CaptureChecks.java) borrows task 46's context to invoke selected routines and instruction ranges, then restores the registers and resumes the scheduler. The stock kernel wakes tasks 15, 19 and 11 through their mailboxes.
 - Pixel buffers are address tokens. The test supplies device completion status, 32 opaque bytes and distinguishable table data. It executes the TIFF header writer and reader. The shutter, sensor, pixel transfers, entropy coding and filesystem are outside this experiment. The harness chooses the invocation order. It produces no decodable photograph.
 
+The separate [file output test](jpeg-feedback.md#5-what-the-write-requests-contain) runs the service and writer tasks with a simulated empty drive. It observes the actual sequence of write requests and distinguishes the writer result from the final image callback.
+
 ## 1. Which snapshot wins?
 
 `I` denotes the `0x42C4`-byte object constructed by `0x105063D6` and `M = I + 0x2A8`. Addresses, offsets, commands and tag IDs are hexadecimal. Task IDs, dimensions, frame counts and byte lengths are decimal.

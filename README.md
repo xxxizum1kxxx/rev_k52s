@@ -40,8 +40,8 @@ Covers the triple-CPU architecture of the K-5 IIs (v1.07) without modifying a si
 - [Still RAW storage](notes/still-raw-storage.md), [lens correction and composition](notes/lens-correction.md), [Body-CPU messages](notes/bodycpu-fr.md) and [the three-CPU test](notes/composition-link.md) document reproducible experiments with stock instructions in FrEmulator and Unicorn.
 - [One emulated still](notes/still-capture.md) connects three-CPU reports to a scheduled RAW job and the PEF/DNG header, including all 101 MakerNote entries.
 - [Interval shooting](notes/interval-shooting.md) and [clock tests](notes/rtc-calendar.md) cover day rollover, count reports and failed date saves.
-- [Multiple exposure](notes/multi-exposure.md) follows the menu count, Body countdown, RAW blend coefficients and development after an early stop.
-- [JPEG feedback](notes/jpeg-feedback.md) checks quantization on both units, quality underflow, retries and the media gate.
+- [Multiple exposure](notes/multi-exposure.md) follows the menu count, Body countdown, RAW blend coefficients and the remaining count stored in `0205` after an early stop.
+- [JPEG feedback and file output](notes/jpeg-feedback.md) checks quantization on both units, quality underflow, retries, file headers and write failures.
 
 ### Part II — Modular Firmware Improvements ([`mods/`](mods/build_fw.py), [`docs/mods/`](docs/mods/README.md))
 
