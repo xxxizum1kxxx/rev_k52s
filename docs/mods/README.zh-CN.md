@@ -20,6 +20,8 @@
 
 启用任一可选模块时，构建器会从 SRAM 第 8 池的低地址端一次性预留 512 字节，池容量由 393 个单元降为 391 个。仅启用 `bugfix` 时池表不变。此内存布局已经过[原厂分配器压力测试和启动模拟](../../notes/rtos-scheduling.zh-CN.md)，尚未实机验证。历史样片和实机记录对应此前的布局。
 
+备好本地原厂固件、Body FR 镜像和 FrEmulator 后，可运行 `python -m pytest -q tests/test_module_sram.py`。拍摄测试分别启动仅启用 FilmSim、仅启用 Video 和两者合用的镜像。每种配置都在内存中模拟三种情况，包括正常保存 JPEG + PEF、提前停止后保存 JPEG + DNG，以及 JPEG 写入失败。每次都对比启动后和输出结束时的全部 512 字节。
+
 ## 2. 刷机安全五铁律
 
 1. **先完成本机全量备份**：首次刷入任何自定义固件前，请先按 [../re/debug-mode-guide.zh-CN.md](../re/debug-mode-guide.zh-CN.md)（`tools/hw_test.py` 步骤 `6a..6d`）将 `KB541CPU.BIN`、`KB541DSP.BIN`、`KB541.ADJ`、`KB541CPU.ADJ`、`KB541CAM.LOG` 完整归档至本地 `backups/` 目录（已被 `.gitignore` 忽略）。

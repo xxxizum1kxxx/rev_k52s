@@ -20,6 +20,8 @@ When `--enable filmsim` / `--enable video` are **omitted**, the builder produces
 
 Enabling either optional module reserves 512 bytes at the low end of SRAM pool 8 once. Capacity falls from 393 units to 391. A bugfix-only build leaves the pool table unchanged. The new layout passed [allocator stress and boot emulation](../../notes/rtos-scheduling.md). Hardware observations and samples predate this change. The new layout has no camera validation.
 
+With the local stock images, Body FR image and FrEmulator installed, run `python -m pytest -q tests/test_module_sram.py`. The capture tests boot FilmSim alone, Video alone and both together. Each configuration runs a complete JPEG + PEF save, an early stop with JPEG + DNG and a simulated JPEG write failure. The tests compare all 512 bytes after startup and after each transfer using an in-memory drive.
+
 ## 2. Flashing Safety Rules
 
 1. **Archive full hardware backups first** — Before flashing any custom image, complete steps `6a..6d` in [../re/debug-mode-guide.md](../re/debug-mode-guide.md) (`tools/hw_test.py`) so `KB541CPU.BIN`, `KB541DSP.BIN`, `KB541.ADJ`, `KB541CPU.ADJ`, and `KB541CAM.LOG` are safely archived in your local git-ignored `backups/` folder.

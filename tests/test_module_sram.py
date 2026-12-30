@@ -2,13 +2,18 @@
 from __future__ import annotations
 
 import struct
+import subprocess
+import tempfile
+from pathlib import Path
 
 import pytest
 
-from mods import common, filmsim, video
+from mods import bugfix, common, filmsim, video
 
 CHANGES = (0x6F1D6E, 0x6F1D8E, 0x6F1E06, 0x6F1E0A)
 NEEDS_IMAGE = pytest.mark.skipif(not common.STOCK_DEC.is_file(), reason="requires local 1.07 image")
+BODY = common.ROOT / "fw/bodycpu_fr.bin"
+EMU = common.TOOLS_DIR / "nikon-firmware-tools/Java/Emulator"
 
 
 @pytest.fixture(scope="module")
@@ -94,3 +99,38 @@ def test_bad_reservation_aborts_before_module_install(install):
     with pytest.raises(SystemExit, match="Partial or conflicting"):
         install(buf, stock)
     assert buf == before
+
+
+@pytest.fixture(scope="module")
+def bugfix_image():
+    # The mandatory patches also touch Section S. Use the same fully decoded input as the builder.
+    stock = common.verify_stock_files()[1]
+    buf = bytearray(stock)
+    bugfix.apply_bugfix_module(buf, stock)
+    return stock, bytes(buf)
+
+
+@NEEDS_IMAGE
+@pytest.mark.skipif(
+    not common.STOCK_ENC.is_file() or not BODY.is_file() or not EMU.is_dir(),
+    reason="requires original firmware, Body FR and FrEmulator",
+)
+@pytest.mark.parametrize("modules", [("filmsim",), ("video",), ("filmsim", "video")], ids="-".join)
+def test_module_sram_after_media_output(fremu_java, bugfix_image, modules, tmp_path):
+    """Check normal output, early stop and a failed JPEG write for each supported overlay set."""
+    stock, patched = bugfix_image
+    buf = bytearray(patched)
+    if "filmsim" in modules:
+        filmsim.apply_filmsim_module(buf, stock)
+    if "video" in modules:
+        video.apply_video_module(buf, stock)
+    check_layout(buf)
+    with tempfile.TemporaryDirectory(dir=tmp_path) as temp:
+        image = Path(temp) / "main.bin"
+        image.write_bytes(memoryview(buf)[:0xA00000])
+        subprocess.run(
+            [*fremu_java, "K5ModuleCaptureProbe", image, BODY, *modules],
+            cwd=common.ROOT,
+            check=True,
+            timeout=180,
+        )

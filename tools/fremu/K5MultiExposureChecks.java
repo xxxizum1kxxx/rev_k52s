@@ -322,6 +322,17 @@ final class K5MultiExposureChecks {
         return new K5CpuComChecks(main).multipleExposureSession(new K5BodyLink(peer));
     }
 
+    void runMedia(K5MediaChecks.Mode mode) throws Exception {
+        medium = mode;
+        switch (mode) {
+            case STOP_TIMEOUT -> run(3, 1, true, 0, false, false);
+            case STOP_EVENT -> run(3, 2, true, 0, false, true);
+            case STOP_PEF -> run(4, 2, true, 2, false, true);
+            case STOP_DNG -> run(3, 2, true, 2, true, true);
+            default -> run(2, 2, true, mode.format, mode.dng, false);
+        }
+    }
+
     static void verify(File main, File peer) throws Exception {
         session(main, peer).boundaries();
         session(main, peer).nonMenu();
@@ -346,17 +357,7 @@ final class K5MultiExposureChecks {
             test.run(2, 2, true, format, dng, false);
         }
         System.out.println("JPEG worker: capacity, sample cutoffs, quality wrap and 49 error IRQs [PASS]");
-        for (var mode : K5MediaChecks.Mode.values()) {
-            K5MultiExposureChecks test = session(main, peer);
-            test.medium = mode;
-            switch (mode) {
-                case STOP_TIMEOUT -> test.run(3, 1, true, 0, false, false);
-                case STOP_EVENT -> test.run(3, 2, true, 0, false, true);
-                case STOP_PEF -> test.run(4, 2, true, 2, false, true);
-                case STOP_DNG -> test.run(3, 2, true, 2, true, true);
-                default -> test.run(2, 2, true, mode.format, mode.dng, false);
-            }
-        }
+        for (var mode : K5MediaChecks.Mode.values()) session(main, peer).runMedia(mode);
         System.out.println("Media: independent gates, JPG/PEF/DNG headers and two failed writes [PASS]");
         System.out.println("Partial output: 4 early stops, 6 files preserve the last 22-byte Body report [PASS]");
     }

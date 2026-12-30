@@ -1,7 +1,6 @@
 """K-5 IIs 1.07 live FR80 / Body FR / FM3 composition transactions."""
 
 import importlib
-import os
 import pathlib
 import select
 import struct
@@ -12,7 +11,6 @@ import pytest
 uc = pytest.importorskip("unicorn")
 arm = importlib.import_module("emulate_subcpu")
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-FREMU = ROOT / "tools/fremu"
 EMU = ROOT / "tools/nikon-firmware-tools/Java/Emulator"
 FW = ROOT / "fw"
 LOOP = 0x1336C
@@ -31,23 +29,6 @@ pytestmark = pytest.mark.skipif(
     ),
     reason="requires all three decoded stock images and FrEmulator",
 )
-
-
-@pytest.fixture(scope="module")
-def java_peer(tmp_path_factory):
-    out = pathlib.Path(os.environ.get("FREMU_OUT") or "/tmp/fremu")
-    java = pathlib.Path(os.environ["JAVA_HOME"]) / "bin" if os.environ.get("JAVA_HOME") else pathlib.Path()
-    classes = tmp_path_factory.mktemp("composition")
-    paths = (classes, out / "harness", out / "classes", EMU / "lib/*", FREMU / "fixtures")
-    cp = os.pathsep.join(map(str, paths))
-    subprocess.run([FREMU / "build.sh"], cwd=ROOT, check=True, timeout=120)
-    subprocess.run(
-        [java / "javac", "-cp", cp, "-d", classes, ROOT / "tests/fremu/K5CompositionProbe.java"],
-        cwd=ROOT,
-        check=True,
-        timeout=60,
-    )
-    return [java / "java", "-cp", cp, "K5CompositionProbe"]
 
 
 def calibration_groups(marked):
@@ -398,9 +379,9 @@ CAPTURES = (
         *(pytest.param(c, "KEEP", id=f"{c[1]}-slot{c[0]}-status{c[2]}") for c in CAPTURES),
     ],
 )
-def test_composition_link(java_peer, capture, snapshot):
+def test_composition_link(fremu_java, capture, snapshot):
     """Check each handshake, then feed the live reports through to the in-memory TIFF."""
-    args = list(java_peer)
+    args = [*fremu_java, "K5CompositionProbe"]
     if capture is not None:
         slot, fmt, status, mode, axes = capture
         args.extend(

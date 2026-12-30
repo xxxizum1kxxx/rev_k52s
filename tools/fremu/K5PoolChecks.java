@@ -6,7 +6,7 @@ final class K5PoolChecks extends K5Rtos {
     static final int VIDEO = FILM + 0x100;
     private static final int LIMIT = 0x6A030000;
     private static final int METADATA = 0x6A02F900;
-    private static final int UNIT = 0x100;
+    static final int UNIT = 0x100;
     private static final int POOLS = 0x6A010E28;
     private final int base;
     private int manager;
@@ -28,9 +28,19 @@ final class K5PoolChecks extends K5Rtos {
         K5ScheduledLensChecks run = new K5ScheduledLensChecks(image, new Services());
         boolean film = run.word(K5FilmSimHarness.CI_ENTER_VTABLE_SITE) != K5FilmSimHarness.CI_SCREEN_ON_SHOW;
         boolean video = run.word(K5VideoModHarness.S117_SHOW_VTABLE_SITE) != K5VideoModHarness.S117_STOCK_ON_SHOW;
-        if (!film && !video) throw new AssertionError("Reserved SRAM with no module installed");
-        for (int p = FILM; p < VIDEO + UNIT; p += 4) run.mem.store32(p, ~p);
+        markPages(run);
         run.verify();
+        checkStartupFields(run, film, video);
+        System.out.println("Module SRAM: startup writes confined to expected fields [PASS]");
+    }
+
+    static void markPages(K5Rtos run) {
+        expect("reserved pool 8 base", run.word(0x106F1E08), VIDEO + UNIT);
+        for (int p = FILM; p < VIDEO + UNIT; p += 4) run.mem.store32(p, ~p);
+    }
+
+    static void checkStartupFields(K5Rtos run, boolean film, boolean video) {
+        if (!film && !video) throw new AssertionError("Reserved SRAM with no module installed");
         for (int i = 0; i < UNIT; i += 4) {
             if (!film || (i != 0x20 && i != 0x24 && i != 0x34)) {
                 expect("unchanged FilmSim word", run.word(FILM + i), ~(FILM + i));
@@ -49,7 +59,6 @@ final class K5PoolChecks extends K5Rtos {
             expect("same display", run.word(FILM + 0x20), run.word(VIDEO + 0x58));
             expect("same framebuffer", run.word(FILM + 0x24), run.word(VIDEO + 0x5C));
         }
-        System.out.println("Module SRAM: startup writes confined to expected fields [PASS]");
     }
 
     private void checkDescriptors() {
