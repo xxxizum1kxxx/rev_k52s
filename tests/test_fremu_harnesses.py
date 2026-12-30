@@ -94,6 +94,7 @@ def test_fremu_boot_and_scheduler() -> None:
     assert "780 commands, 15 injected device IRQs, 2 controller replies [PASS]" in proc.stdout
     assert "INT 40: 50/50 kernel entries executed across isolated probes [PASS]" in proc.stdout
     assert "Pool 8: 393 units, base 6A017000, exhaustion and coalescing [PASS]" in proc.stdout
+    assert "JPEG preview: 4 threshold pairs and 4 paired reference encodes [PASS]" in proc.stdout
     assert "USB startup: 45 pool requests, 65536-byte transfer, 22784 bytes free [PASS]" in proc.stdout
     assert "Services: 70 task entries, 33 flags, 36 mailboxes, 1 delay at idle [PASS]" in proc.stdout
     assert "512 boot cases, 37 bus errors, 109578 edits, 18 failed saves [PASS]" in proc.stdout

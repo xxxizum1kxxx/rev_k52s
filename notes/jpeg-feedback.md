@@ -79,6 +79,47 @@ There is a separate edge case. Below 90%, `104CB648..104CB65C` subtracts 200 fro
 
 This also reaches the device under the stock scheduler. In the PEF+JPEG case, slot 3 uses target 1,376,256. A first synthetic length of 400,000 gives an estimate of 25,600,000 and changes 9500 to 100. The next length of 24,000 gives 1,536,000 and an integer percentage of 89. The full request uses 10000. Its 128 active table bytes are all 1. This proves the software path under supplied feedback. No on-camera data establishes that these two measurements arise from the same scene. No firmware patch is applied.
 
+### Paired reference encodes
+
+At either of two thresholds for slot 3, a single byte changes the decision. Let `a` and `b` be the first and second measured lengths in bytes. The target is 1,376,256 and the sample factor is 8.
+
+- The initial lookup uses `trunc(21504000 / a)`. Increasing `a` from 341333 to 341334 reduces the lookup input from 63 to 62 and the second quality from 200 to 100.
+- The adjustment uses `trunc(2150400 / b)`. Increasing `b` from 23893 to 23894 lowers the percentage from 90 to 89 and changes the decrement from 70 to 200.
+- Passing all four pairs through `104CB228 → 104CB5BA` yields rows `130, 100` and `100, 10000` for increasing `a` down the rows and increasing `b` across the columns. Only the lower right case underflows.
+
+Can one RGB input generate both lengths needed for a jump? Each row below encodes the same 616 × 408 synthetic sample twice with libjpeg-turbo 3.2.1. A fixed seed selects one of two values per channel. The first encode uses quality 95. The second uses the lookup result divided by 100. Lengths count bytes after the SOS segment up to but excluding EOI, including byte stuffing.
+
+| Sampling | Channel levels | First bytes | Second quality | Second bytes | Percent | Full request quality |
+|---|---|---:|---:|---:|---:|---:|
+| 4:2:0 | 18, 237 | 341835 | 100 | 33018 | 65 | 10000 |
+| 4:2:0 | 19, 236 | 340468 | 200 | 32479 | 66 | 100 |
+| 4:2:2 | 38, 217 | 421060 | 100 | 24608 | 87 | 10000 |
+| 4:2:2 | 39, 216 | 419466 | 100 | 23790 | 90 | 100 |
+
+All 16 quantization tables in the eight streams matched the formula in section 1. All 32 Huffman tables matched the ROM tables for the first engine. The [boot check](../tools/fremu/K5JpegChecks.java) supplies these four length pairs and the four boundary pairs to stock code, then checks both qualities and all 128 final quantization bytes. It uses the recorded lengths so it needs no `cjpeg` installation.
+
+The following Python snippet reproduces the lengths with `cjpeg`. The `-baseline` option caps quantization coefficients at 255, which matters at low quality. This reference divides each input dimension by eight. Hardware pixel selection, byte counting and behavior on high-contrast photographs remain unverified. The last column describes the initial full request. Retries can follow.
+
+```python
+from random import Random
+from subprocess import check_output
+
+bits = Random(541).randbytes(616 * 408 * 3)
+
+def scan(sample, lo, quality):
+    lut = bytes([lo]) * 128 + bytes([255 - lo]) * 128
+    ppm = b"P6\n616 408\n255\n" + bits.translate(lut)
+    jpg = check_output(["cjpeg", "-baseline", "-dct", "int", "-sample", sample,
+                        "-quality", str(quality)], input=ppm)
+    start = jpg.index(b"\xff\xda") + 2
+    start += int.from_bytes(jpg[start:start + 2], "big")
+    assert jpg[-2:] == b"\xff\xd9"
+    return len(jpg) - start - 2
+
+for sample, lo, q in [("2x2", 18, 1), ("2x2", 19, 2), ("2x1", 38, 1), ("2x1", 39, 1)]:
+    print(sample, lo, scan(sample, lo, 95), scan(sample, lo, q))
+```
+
 ### Reuse and retries are separate operations
 
 The call at `104CD022` targets **`104CD606`**. The older symbol at `104CD650` was an instruction inside one branch. When the request and the preceding latch at `C0005DB0` both select reuse, the routine receives the previous quality and the previous full length as a percentage of its target. The fraction has the opposite orientation to the adjustment above. It leaves 99–101 unchanged, decreases quality above 101 and increases it below 99. The test calls this helper directly over 256 percentage values. The ten default series use fresh probes.

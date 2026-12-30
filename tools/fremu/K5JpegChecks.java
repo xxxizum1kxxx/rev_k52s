@@ -147,10 +147,43 @@ final class K5JpegChecks extends K5Rtos {
         }
     }
 
+    // Large RAW preview, slot 3. Inputs are entropy-coded scan lengths, excluding headers.
+    private void preview(int first, int second, int next, int full) throws Exception {
+        int target = 1376256;
+        int q = apply(INITIAL, 9500, target, first * 64);
+        expect("preview second sample at " + first, q, next);
+        // All vectors use the adjustment branch. The worker's comparison uses the low word.
+        if (Integer.compareUnsigned(second * 64 * 100, target * 70 / 100) < 0) {
+            throw new AssertionError("preview would use the fallback table");
+        }
+        q = apply(ADJUST, q, target, second * 64);
+        expect("preview full quality at " + first + "/" + second, q, full);
+        for (int i = 0; i < 128; i += 4) mem.store32(Q1 + i, 0);
+        call(0x1052241A, DEVICE, q);
+        for (int i = 0; i < 128; i++) {
+            expect("preview DQT", u8(Q1 + i), quantized(u8(STILL_TABLES + i), full));
+        }
+    }
+
+    private void previewBoundaries() throws Exception {
+        // Change one returned byte at either threshold, keeping the other measurement fixed.
+        preview(341333, 23893, 200, 130);
+        preview(341333, 23894, 200, 100);
+        preview(341334, 23893, 100, 100);
+        preview(341334, 23894, 100, 10000);
+        // Two encodes of the same synthetic RGB input per row. See notes/jpeg-feedback.md.
+        preview(341835, 33018, 100, 10000);  // 4:2:0, 18/237
+        preview(340468, 32479, 200, 100);    // 4:2:0, 19/236
+        preview(421060, 24608, 100, 10000);  // 4:2:2, 38/217
+        preview(419466, 23790, 100, 100);    // 4:2:2, 39/216
+        System.out.println("JPEG preview: 4 threshold pairs and 4 paired reference encodes [PASS]");
+    }
+
     void verify() throws Exception {
         boot();
         ratios();
         tables();
+        previewBoundaries();
         System.out.println("JPEG: 2 engines x 10000 qualities, 2 boot curves, 256 feedback bins [PASS]");
     }
 }
