@@ -155,7 +155,7 @@ def test_fremu_filmsim_demo_integration(tmp_path: pathlib.Path) -> None:
     assert "badgePx=8486/8486 lcd640Ok=1 otherSlotPx=0 lvMoviePx=8486" in proc.stdout
     assert (
         "infoBadPx=0 pbEraseR=1 reenterPx=8486 reexitBad=0 sliderSyncOk=1 "
-        "nvramSaves=3 ccmAfterExit=0x6A017840"
+        "nvramSaves=3 ccmAfterExit=0x6A017040"
     ) in proc.stdout
     imgs = [
         tmp_path / "filmsim_page1_satobi.png",

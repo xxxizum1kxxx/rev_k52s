@@ -40,6 +40,13 @@ SUB_COMP_WORD_LEN = 4
 
 SD_FW_NAME = "FWDC218B.BIN"
 
+# The stock allocator owns the entire range up to 0x6A030000. Keep the top
+# and the metadata address fixed by moving only the low boundary of pool 8.
+MODULE_SRAM_BASE = 0x6A017000
+MODULE_SRAM_SIZE = 0x200
+POOL8_TABLE = 0x6F1E00
+POOL8_LAYOUT = (0x6F1D50, POOL8_TABLE + 16, "SRAM pool descriptors and mirrors")
+
 # Hardware-critical regions locked at 0 byte diffs across all custom firmware builds:
 #   - FR80 BootROM/reset & ADJ/emergency recovery updater (0x000000..0x010000, 0x030000..0x100000)
 #   - Body-CPU Section C & KB541CPU.ADJ (0xA00000..0xA80000)
@@ -159,6 +166,47 @@ def apply_checked_patch(
         )
     buf[off : off + len(replacement)] = replacement
     return (off, off + len(replacement))
+
+
+def reserve_module_sram(dec: bytearray, stock_dec: bytes, notes: list[str]) -> list[tuple[int, int]]:
+    """Reserve two pages once, even if Video and FilmSim are applied in either order."""
+    # 0x101F53B0 copies eight 16-byte descriptors. Two parallel arrays
+    # immediately before them contain the same sizes and bases.
+    start, end, label = POOL8_LAYOUT
+    original = stock_dec[start:end]
+    if len(original) != end - start:
+        raise SystemExit(f"Truncated {label}")
+    sizes, bases = original[:32], original[32:64]
+    for index in range(8):
+        pos = index * 4
+        record = 64 + index * 16
+        if original[record + 4:record + 12] != sizes[pos:pos + 4] + bases[pos:pos + 4]:
+            raise SystemExit(f"Inconsistent {label} at pool {index + 1}")
+    if original[-32:] != struct.pack(
+        ">8I", 0, 0x1800, 0x6A015800, 0x100, 0, 0x19000, MODULE_SRAM_BASE, 0x100
+    ):
+        raise SystemExit("Unexpected SRAM pool 7/8 boundaries or unit size")
+
+    reserved = bytearray(original)
+    size = 0x19000 - MODULE_SRAM_SIZE
+    base = MODULE_SRAM_BASE + MODULE_SRAM_SIZE
+    struct.pack_into(">I", reserved, 7 * 4, size)
+    struct.pack_into(">I", reserved, 32 + 7 * 4, base)
+    struct.pack_into(">II", reserved, POOL8_TABLE - start + 4, size, base)
+    current = dec[start:end]
+    if current == reserved:
+        return []
+    if current != original:
+        raise SystemExit(f"Partial or conflicting patch to {label}")
+
+    # Whitelist only the four changed bytes. The reset SP literal stays untouched.
+    ranges = []
+    for i, value in enumerate(reserved):
+        if value != original[i]:
+            dec[start + i] = value
+            ranges.append((start + i, start + i + 1))
+    notes.append("Reserve SRAM 0x6A017000..0x6A0171FF once for FilmSim and Video (pool 8: 393 to 391 units)")
+    return ranges
 
 
 def fix_section_sum_in_memory(dec: bytearray, section: str) -> None:

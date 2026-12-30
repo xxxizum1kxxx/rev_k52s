@@ -1,6 +1,6 @@
 """Module 2: Optional 12-slot, 20-language Interactive Virtual Film Magazine (`filmsim`).
 
-Occupies FR80 ROM cave 0x107CD800..0x107CEFFF and SRAM state 0x6A017800..0x6A0178FF,
+Occupies FR80 ROM cave 0x107CD800..0x107CEFFF and SRAM state 0x6A017000..0x6A0170FF,
 with 9 hooks (8 scoped to Custom Image Screen 0x0113 + 1 NVRAM save guard at 0x1048B4F6).
 Zero byte overlap with `bugfix` or `video`.
 """
@@ -14,7 +14,14 @@ from typing import Any
 import dump_ui_assets as dua
 import inspect_custom_image as ici
 
-from mods.common import BASE, PatchArtifact, assemble_fr80_cave, jump_stub, run_fremu_verify
+from mods.common import (
+    BASE,
+    PatchArtifact,
+    assemble_fr80_cave,
+    jump_stub,
+    reserve_module_sram,
+    run_fremu_verify,
+)
 
 FILMSIM_ASM = pathlib.Path(__file__).resolve().parent / "filmsim.s"
 
@@ -156,6 +163,12 @@ def apply_filmsim_module(dec: bytearray, stock_dec: bytes) -> PatchArtifact:
         i18n_cur = (end_cur + 3) & ~3
     if set(i18n_ptrs) != set(range(dua.NUM_LANGS)) - {9}:
         raise SystemExit("Unexpected FilmSim language columns")
+    notes = [
+        f"FilmSim 12-slot Virtual Film Magazine cave @ 0x{org:08X} ({len(blob)} B)",
+        f"FilmSim 20-language ID=619 ('Film'/'FILM') strings @ 0x{BASE + I18N_CAVE_OFF:08X}",
+        "FilmSim 9 hooks (8 Screen-0x0113 UI/key/CCM/OSD + 1 NVRAM save guard @ 0x1048B4F6)",
+    ]
+    sram_ranges = reserve_module_sram(dec, stock_dec, notes)
     dec[cave_off:cave_end] = blob
     for off, raw in translations:
         dec[off : off + len(raw)] = raw
@@ -173,6 +186,7 @@ def apply_filmsim_module(dec: bytearray, stock_dec: bytes) -> PatchArtifact:
     struct.pack_into(">I", dec, HOOK_NVRAM_PTR_OFF, nvram_hook)
 
     ranges = [
+        *sram_ranges,
         # Column 9 must remain exactly as shipped.
         (STR_ROW_619_OFF, STR_ROW_619_OFF + 9 * 4),
         (STR_ROW_619_OFF + 10 * 4, STR_ROW_619_OFF + STR_ROW_619_LEN),
@@ -187,11 +201,6 @@ def apply_filmsim_module(dec: bytearray, stock_dec: bytes) -> PatchArtifact:
         (HOOK_NVRAM_PTR_OFF, HOOK_NVRAM_PTR_OFF + 4),
         (cave_off, cave_end),
         (I18N_CAVE_OFF, i18n_cur),
-    ]
-    notes = [
-        f"FilmSim 12-slot Virtual Film Magazine cave @ 0x{org:08X} ({len(blob)} B)",
-        f"FilmSim 20-language ID=619 ('Film'/'FILM') strings @ 0x{BASE + I18N_CAVE_OFF:08X}",
-        "FilmSim 9 hooks (8 Screen-0x0113 UI/key/CCM/OSD + 1 NVRAM save guard @ 0x1048B4F6)",
     ]
     return PatchArtifact(
         name="filmsim",

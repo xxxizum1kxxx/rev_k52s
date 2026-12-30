@@ -31,8 +31,8 @@ public class K5VideoModHarness {
     static final int FB_H = 480;
     static final int FB_SIZE = FB_W * FB_H;
 
-    static final int FILMSIM_STATE = 0x6A017800;
-    static final int VID_STATE = 0x6A017900;
+    static final int FILMSIM_STATE = K5PoolChecks.FILM;
+    static final int VID_STATE = K5PoolChecks.VIDEO;
     static final int VID1_MAGIC = 0x56494431;
     static final int S117_MAGIC = 0x53313137;
     static final int CISC_MAGIC = 0x43495343;
@@ -367,6 +367,7 @@ public class K5VideoModHarness {
             System.exit(2);
         }
         File image = new File(args[0]);
+        K5PoolChecks.verify(image, true);
         Path outDir = args.length >= 2 ? Path.of(args[1]) : null;
         if (outDir != null) Files.createDirectories(outDir);
 
@@ -537,7 +538,7 @@ public class K5VideoModHarness {
         if (countNotEqual(mem, 0x77) != 0) {
             throw new AssertionError("V0: video bled OSD onto non-0x1D overlay screen while dial=-MV");
         }
-        // 0d) Coexistence with FilmSim Screen 0x0113 ("CISC" @ 0x6A017870) while dial is in -MV:
+        // 0d) Coexistence with FilmSim Screen 0x0113 ("CISC" @ 0x6A017070) while dial is in -MV:
         setUiMovieLive(mem, true, true, LV_HOME_SCREEN_OBJ);
         mem.store32(FILMSIM_STATE + 0x70, CISC_MAGIC);
         clearKeys(mem);

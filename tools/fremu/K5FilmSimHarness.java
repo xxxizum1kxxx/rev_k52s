@@ -11,7 +11,7 @@ import java.nio.file.Path;
 /**
  * Full native-call-chain Virtual Film Magazine verification inside Nikon FrEmulator (720x480).
  *
- * Installs ALL 8 real hooks strictly in emulator RAM:
+ * Tests nine hooks in emulator RAM or a supplied patched image:
  *   - Screen 0x0113 vtable +0x70 (0x1070FE6C) -> filmsim_ci_enter_hook (onShow)
  *   - Screen 0x0113 vtable +0x78 (0x1070FE74) -> filmsim_ci_exit_hook  (onHide)
  *   - key_is_pressed (0x104B73A2)  -> filmsim_key_hook (strictly read-only!)
@@ -20,17 +20,18 @@ import java.nio.file.Path;
  *   - key_is_repeat  (0x104B74AA)  -> filmsim_repeat_hook
  *   - custom_image_get_ccm_desc (0x104F04F8) -> filmsim_ccm_hook
  *   - 4-byte pointer at 0x104AF652 -> filmsim_osd_commit_hook
+ *   - 4-byte pointer at 0x1048B4F6 -> filmsim_nvram_save_hook
  *
  * Verifies:
  *   - T0: INFO home screen / cold-boot isolation (0 bytes touched, ERASE/GREEN+ERASE unswallowed)
- *   - T1: Enter Photo 2 (0x1070FF24), GREEN stays unswallowed, MENU+ERASE kill-switch works
+ *   - T1: Enter Photo 2 (0x1070FE6C), GREEN stays unswallowed, MENU+ERASE kill-switch works
  *   - T2: Single ERASE opens 720x480 full-screen menu; modal swallow across all 4 key hooks
  *   - T3: Full R0..R3 & R6..R11 ABI sentinels, Q13 matmul vs PDCU-MOD (<= 2 LSB), 3-page captures
  *   - T4: Close via OK triggers widget_invalidate_all + ui_screen_request_redraw, same-tick
  *         key_is_falling swallowed by swallow_grace, badge dynamically pixel-centered at
  *         y=352 (x=[244..484) on 720x480; x=[204..444) on real 640x480 LCD),
  *         MUTED slot!=5 hides badge, LiveView (+0x9C->+0x14==1) + Movie (+0xD6==1) STILL active
- *   - T5: Abrupt exit (0x1070FF2C) while menu_open==1 clears state with needs_clear==0,
+ *   - T5: Abrupt exit (0x1070FE74) while menu_open==1 clears state with needs_clear==0,
  *         INFO home screen 720x480 pattern 100% untouched, Playback ERASE returns 1, CCM stays active
  */
 public class K5FilmSimHarness {
@@ -40,8 +41,8 @@ public class K5FilmSimHarness {
     static final int FB_SIZE = FB_W * FB_H;
     static final int SWATCH_BAR_H = 100;
 
-    static final int STATE_BASE = 0x6A017800;
-    static final int VIRT_DESC = 0x6A017840;
+    static final int STATE_BASE = K5PoolChecks.FILM;
+    static final int VIRT_DESC = STATE_BASE + 0x40;
     static final int KEYOBJ_ADDR = 0xC0900040;
     static final int DISP_OBJ = 0xC0900080;
     static final int HW_DISP_OBJ = 0xC09000C0;
@@ -325,6 +326,7 @@ public class K5FilmSimHarness {
         String json = Files.readString(Path.of(args[1]));
         Path outDir = Path.of(args[2]);
         boolean prepatched = args.length >= 4 && "--prepatched".equals(args[3]);
+        if (prepatched) K5PoolChecks.verify(image, true);
         Files.createDirectories(outDir);
 
         int org = K5EmuSupport.parseHexField(json, "org");

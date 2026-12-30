@@ -15,9 +15,11 @@ python3 mods/build_fw.py write-sd --enable video --sd-root "/Volumes/K-5 II s"
 > [!NOTE]
 > 已在 Nikon FrEmulator（`tools/fremu/K5VideoModHarness.java`）及 **PENTAX K-5 IIs（1.07）实机**通过抽样比对像素的查重工具（`tools/verify_video_clips.py`）完成验收：`Mode 0 1080p25`（`0.0%` 重复）、`Mode 0 720p30`（`0.3%` 重复）、`Mode 2 3x3 Open-Gate 1616×1072`（`0.0%` 重复，408/408）、`Mode 3 2.39:1 Wide 2176×912`（`0.7%` 真实重复，`CLEAN`）均通过且 `PAR ≈ 1.00`。关于机身物理极限（默认 `YUV 4:2:0`、移除 `48p`、`1080p30` 局限）详见下文**第 8 节**。刷机测试时请随时备好 `stock` 回退包（`MENU + 开机`）。
 
+启用任一可选模块时，构建器会从 SRAM 第 8 池的低地址端一次性预留 512 字节，池容量由 393 个单元降为 391 个。仅启用 `bugfix` 时池表不变。此内存布局已经过[原厂分配器压力测试和启动模拟](../../notes/rtos-scheduling.zh-CN.md)，尚未实机验证。历史样片和实机记录对应此前的布局。
+
 ## 1. 架构与隔离
 
-- **ROM 与 SRAM**：将 [`mods/video/video.s`](../../mods/video/video.s) 汇编至 `0x107CF000..0x107D1FFF`，Flat-Log 4 KiB 伽马 LUT 位于 `0x107D2800..0x107D37FF`，运行时状态位于 `0x6A017900..0x6A0179FF`。与 `bugfix`（`0x107D2000..0x107D27FF`）及 `filmsim`（`0x107CD800..0x107CEFFF`、`0x6A017800`）零字节重叠。
+- **ROM 与 SRAM**：将 [`mods/video/video.s`](../../mods/video/video.s) 汇编至 `0x107CF000..0x107D1FFF`，Flat-Log 4 KiB 伽马 LUT 位于 `0x107D2800..0x107D37FF`，运行时状态位于 `0x6A017100..0x6A0171FF`。与 `bugfix`（`0x107D2000..0x107D27FF`）及 `filmsim`（`0x107CD800..0x107CEFFF`、`0x6A017000`）零字节重叠。
 - **钩子**：38 处指令对齐的 Cave 钩子、10 处原地常量/表补丁，以及「影片」子界面 `Screen 0x0117`（主虚表 `0x10759280`）的 `onShow`（`0x107592F4`）/ `onHide`（`0x107592FC`）两个槽位。4 个 `key_is_*` 钩子位于函数体 `+0x08` 偏移（与 `filmsim` 无缝串联），`key_get_value`（`0x104B74D8`）在 `-MV` 调参时仅吞掉前波轮（`0x2A`），将后波轮（`0x2B`）完整保留给光圈控制。
 - **静态拍照与回放零影响**：静态 LiveView（`R6 = 0`）、静态照片分辨率、「自定义影像」`Screen 0x0113`（`CISC` 哨兵）、回放（`DISP`）与 `MENU`/`INFO` 浮层均通过原生 `cam_mode_get`（`0x104F5C2C == 0x1E`）及 `UiController`（`0xC006A8E0`，活跃 LV + 取景画面 `0x1D`）严格隔离，驱动层钩子仅只读状态块、绝不初始化。
 - **不启用即原厂**：未传 `--enable video` 时，构建器强制校验全部视频 Cave、数据表与钩子点为 0 字节差异（`VIDEO_PROTECTED_WHEN_DISABLED`）。

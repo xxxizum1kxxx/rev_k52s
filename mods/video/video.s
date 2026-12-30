@@ -1,10 +1,10 @@
 // Video Enhancement Suite (`mods/video`) for PENTAX K-5 IIs 1.07.
 // Occupies FR80 ROM cave 0x107CF000..0x107D1FFF (code & tables) + 0x107D2800..0x107D37FF (Flat-Log 4K LUT)
-// and SRAM state block 0x6A017900..0x6A0179FF.
+// and SRAM 0x6A017100..0x6A0171FF reserved below pool 8 by mods/common.py.
 // Zero byte overlap with mandatory `mods/bugfix` (0x107D2000..0x107D27FF) and
-// optional `mods/filmsim` (0x107CD800..0x107CEFFF, SRAM 0x6A017800..0x6A0178FF).
+// optional `mods/filmsim` (0x107CD800..0x107CEFFF, SRAM 0x6A017000..0x6A0170FF).
 //
-// SRAM state layout @ 0x6A017900 (VID_STATE):
+// SRAM state layout @ 0x6A017100 (VID_STATE):
 //   +0x00 magic               = 0x56494431 ("VID1")
 //   +0x04 vid_mode            (0=Stock Menu, 1=16:9 24p HQ 1920x1080,
 //                              2=3x3 OpenGate 1616x1072@24p, 3=2.39:1 Wide 2176x912@24p)
@@ -106,7 +106,7 @@ video_s117_enter_hook:
     RET
 
 video_s117_exit_hook:
-    LDI:32 #0x6A017900, R1
+    LDI:32 #0x6A017100, R1
     LDI:8 #0x00, R0
     LDI:8 #0x30, R13
     ST R0, @(R13,R1)            // s117_magic = 0
@@ -132,10 +132,10 @@ s117x_tail:
 // 4 New High-IQ Video Modes: Sensor, Resizer, JPEG Crop, Bitrate & OpenDML AVI
 // ============================================================================
 
-// Helper: video_peek_state() -> R4 = 0x6A017900 iff initialized ("VID1"), else 0 (strictly READ-ONLY!).
+// Helper: video_peek_state() -> R4 = 0x6A017100 iff initialized ("VID1"), else 0 (strictly READ-ONLY!).
 // Preserves R1..R3, R5..R11.
 video_peek_state:
-    LDI:32 #0x6A017900, R4
+    LDI:32 #0x6A017100, R4
     LD @R4, R0
     LDI:32 #0x56494431, R12     // "VID1"
     CMP R12, R0
@@ -148,7 +148,7 @@ vps_uninit:
 // Helper: get_active_vid_mode() -> R4 = vid_mode (1..3) iff initialized & 1..3, else 0 (strictly READ-ONLY!).
 // Preserves R1..R3, R5..R11.
 get_active_vid_mode:
-    LDI:32 #0x6A017900, R4
+    LDI:32 #0x6A017100, R4
     LD @R4, R0
     LDI:32 #0x56494431, R12     // "VID1"
     CMP R12, R0
@@ -412,7 +412,7 @@ vrah_store:
     BEQ vrah_done
     ST R0, @-R15
     ST R4, @-R15
-    LDI:32 #0x6A017900, R4
+    LDI:32 #0x6A017100, R4
     LD @R4, R0
     LDI:32 #0x56494431, R12     // "VID1"
     CMP R12, R0
@@ -1231,7 +1231,7 @@ video_vsync_gain_hook:
     BEQ vvg_done
     ST R0, @-R15
     ST R4, @-R15
-    LDI:32 #0x6A017900, R4
+    LDI:32 #0x6A017100, R4
     LD @R4, R0
     LDI:32 #0x56494431, R12     // "VID1"
     CMP R12, R0
@@ -1542,10 +1542,10 @@ vsdr_done:
 // Shared State & Context Helpers (placed centrally so all CALLs fit disp12)
 // ============================================================================
 
-// video_get_state() -> R4 = 0x6A017900 (lazily initialized if magic != "VID1").
+// video_get_state() -> R4 = 0x6A017100 (lazily initialized if magic != "VID1").
 // Preserves R2, R3, R5..R11; clobbers R0, R1, R4, R12, R13.
 video_get_state:
-    LDI:32 #0x6A017900, R4
+    LDI:32 #0x6A017100, R4
     LD @R4, R0
     LDI:32 #0x56494431, R1      // "VID1"
     CMP R1, R0
@@ -1676,7 +1676,7 @@ vimm_no:
 // video_is_s117_ready() -> R4 = 1 iff inside live shown Screen 0x0117 (vptr == 0x10759280, +0x49 != 0).
 // Preserves R2, R3, R5..R11.
 video_is_s117_ready:
-    LDI:32 #0x6A017900, R1
+    LDI:32 #0x6A017100, R1
     LDI:8 #0x30, R13
     LD @(R13,R1), R0
     LDI:32 #0x53313137, R12     // "S117"
@@ -1709,8 +1709,8 @@ video_is_mv_live:
     CALL video_is_s117_ready
     CMP #0x0, R4
     BNE mvl_no
-    // Respect FilmSim Screen 0x0113 ("CISC" @ 0x6A017870) when filmsim is also enabled
-    LDI:32 #0x6A017870, R1
+    // Respect FilmSim Screen 0x0113 ("CISC" @ 0x6A017070) when filmsim is also enabled
+    LDI:32 #0x6A017070, R1
     LD @R1, R0
     LDI:32 #0x43495343, R12     // "CISC"
     CMP R12, R0
@@ -2533,7 +2533,7 @@ vc_ok:
 
 // 1) 0x104B73AA (key_is_pressed + 8): stack has (R8, R9, RP), R8=key_obj, R9=key_code
 video_key_pressed_body:
-    LDI:32 #0x6A01796C, R12
+    LDI:32 #0x6A01716C, R12
     LD @R12, R0
     LDI:32 #0x56504F4C, R1      // "VPOL" re-entrancy pass-through
     CMP R1, R0
@@ -2569,7 +2569,7 @@ video_key_rising_body:
     LD @R15, R5
     CMP #0x1, R5
     BNE vkrb_chk_sw
-    LDI:32 #0x6A017948, R12     // &rollover_pending
+    LDI:32 #0x6A017148, R12     // &rollover_pending
     LD @R12, R0
     CMP #0x1, R0
     BNE vkrb_chk_sw
@@ -2683,7 +2683,7 @@ video_key_get_value_hook:
     STM1 (R8,R9)
     MOV R4, R8
     MOV R5, R9
-    LDI:32 #0x6A01796C, R12
+    LDI:32 #0x6A01716C, R12
     LD @R12, R0
     LDI:32 #0x56504F4C, R1      // "VPOL" re-entrancy pass-through
     CMP R1, R0
@@ -2707,7 +2707,7 @@ vkgv_pass:
 video_update_osd_geom:
     ST RP, @-R15
     STM1 (R8,R9,R10)
-    LDI:32 #0x6A017900, R10
+    LDI:32 #0x6A017100, R10
     LDI:32 #lcd_dma_get_osd_stride, R12
     CALL @R12
     LDI:20 #0x00280, R12
@@ -2746,7 +2746,7 @@ vuog_p_ok:
 video_fill_rows:
     ST RP, @-R15
     STM1 (R8,R9,R10,R11)
-    LDI:32 #0x6A017900, R1
+    LDI:32 #0x6A017100, R1
     LDI:8 #0x64, R13
     LD @(R13,R1), R9            // live_pitch
     LDI:8 #0x68, R13
@@ -2791,7 +2791,7 @@ vfr_done:
 video_blackout_rows:
     ST RP, @-R15
     STM1 (R8,R9,R10,R11)
-    LDI:32 #0x6A017900, R1
+    LDI:32 #0x6A017100, R1
     LDI:8 #0x64, R13
     LD @(R13,R1), R9            // live_pitch
     LDI:8 #0x68, R13
@@ -2951,13 +2951,13 @@ vp2_fmt:
     ST R7, @R15
     MOV R6, R7
     MOV R2, R6
-    LDI:32 #0x6A017980, R4      // line_buf
+    LDI:32 #0x6A017180, R4      // line_buf
     LDI:32 #fmt_p2_row, R5
     LDI:32 #sprintf, R12
     CALL @R12
     ADDSP #0x008
 
-    LDI:32 #0x6A017980, R5
+    LDI:32 #0x6A017180, R5
     LDI:8 #0x00, R6
     MOV R11, R7
     ADDN #1, R7                 // y_cell = 1 + row_idx (rows 1..7)
@@ -3037,11 +3037,11 @@ voa_in_s117:
     MOV R0, R13
     LDI:32 #ptrs_mode_short, R12
     LD @(R13,R12), R6
-    LDI:32 #0x6A017980, R4
+    LDI:32 #0x6A017180, R4
     LDI:32 #fmt_p1_tag, R5
     LDI:32 #sprintf, R12
     CALL @R12
-    LDI:32 #0x6A017980, R5
+    LDI:32 #0x6A017180, R5
     LDI:8 #0x0D, R6             // x_cell = 13 (fits cleanly inside 640px real LCD)
     LDI:8 #0x00, R7             // y_cell = 0
     LDI:8 #0x14, R0
@@ -3280,7 +3280,7 @@ vmb_iso:
     ST R1, @R15
     LDI:8 #0x04, R13
     ST R2, @(R13,R15)
-    LDI:32 #0x6A017980, R4
+    LDI:32 #0x6A017180, R4
     LDI:8 #0x40, R13
     LD @(R13,R9), R0            // tune_axis
     CMP #0x1, R0
@@ -3300,7 +3300,7 @@ vmb_do_sprintf:
     CALL @R12
     ADDSP #0x008
 
-    LDI:32 #0x6A017980, R5
+    LDI:32 #0x6A017180, R5
     LDI:8 #0x00, R6             // x_cell = 0 (fits <=26 chars inside 640px real LCD)
     LDI:8 #0x00, R7             // y_cell = 0
     LDI:8 #0x40, R13
@@ -3331,7 +3331,7 @@ vmb_draw_go:
     LD @R12, R12
     CMP #0x0, R12
     BEQ voa_clear_guard
-    LDI:32 #0x6A017980, R4      // line_buf
+    LDI:32 #0x6A017180, R4      // line_buf
     LDI:32 #fmt_mv_diag, R5
     LDI:8 #0xC4, R13
     LD @(R13,R9), R6            // V (diag_vsync_rec)
@@ -3339,7 +3339,7 @@ vmb_draw_go:
     LD @(R13,R9), R7            // E (diag_enc_rec)
     LDI:32 #sprintf, R12
     CALL @R12
-    LDI:32 #0x6A017980, R5
+    LDI:32 #0x6A017180, R5
     LDI:8 #0x00, R6             // x_cell = 0
     LDI:8 #0x01, R7             // y_cell = 1 (directly below top badge)
     LDI:8 #0x14, R0             // yellow fg

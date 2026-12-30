@@ -57,7 +57,7 @@ harness_sources=(
     "$here/K5ParseHarness.java" "$here/K5SysParamHarness.java" "$here/K5AutorunHarness.java"
     "$here/K5HookDemoHarness.java" "$here/K5OsdRenderHarness.java" "$here/K5BodyCpuHarness.java"
     "$here/K5BootProbeHarness.java" "$here/K5MenuDemoHarness.java" "$here/K5VideoHudHarness.java"
-    "$here/K5Rtos.java" "$here/K5RtosChecks.java" "$here/K5ScheduledLensChecks.java"
+    "$here/K5Rtos.java" "$here/K5RtosChecks.java" "$here/K5ScheduledLensChecks.java" "$here/K5PoolChecks.java"
     "$here/K5FilmSimHarness.java" "$here/K5Imx071Harness.java" "$here/K5IqVideoHarness.java"
     "$here/K5VideoModHarness.java"
     "$here/K5StillChecks.java" "$here/K5RawChecks.java" "$here/K5LensChecks.java" "$here/K5LensModel.java"
@@ -159,13 +159,13 @@ if [ $# -gt 0 ]; then
         [ -x "$py_bin" ] || py_bin="python3"
         "$py_bin" "$root/tools/fr80_asm.py" assemble "$root/mods/filmsim/filmsim.s" \
             --stubs "$root/notes/k5iis_107_stubs.h" --out "$out/ml_filmsim_poc.json"
-        "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*" K5FilmSimHarness \
+        "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*:$here/fixtures" K5FilmSimHarness \
             "$patched_fw" "$out/ml_filmsim_poc.json" "$out/filmsim_verify_poc" --prepatched
     elif [ "$1" = "--verify-video" ]; then
         shift
         patched_fw="${1:?missing patched decoded FR80 image path}"
         shift
-        "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*" K5VideoModHarness \
+        "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*:$here/fixtures" K5VideoModHarness \
             "$patched_fw" "$out/video_verify_poc" "$@"
     elif [ "$1" = "--iq-video-demo" ]; then
         shift

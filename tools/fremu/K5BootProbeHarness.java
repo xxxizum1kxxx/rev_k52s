@@ -71,5 +71,6 @@ public class K5BootProbeHarness {
         }
         System.out.println("PASS: FR80 reset 0x100F04AE executed with minimal IO stubs.");
         K5RtosChecks.verify(image);
+        K5PoolChecks.verify(image, false);
     }
 }

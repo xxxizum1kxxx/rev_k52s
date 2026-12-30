@@ -84,6 +84,8 @@ def test_default_bugfix_only_build_with_live_dual_emulator_gates() -> None:
         assert not any(lo <= o < hi for o in diffs), f"unexpected diff in {desc}"
 
     # Zero diffs across EVERY FilmSim and Video region when optional modules are not enabled
+    assert stock_dec[0x6F1D50:0x6F1E10] == dec[0x6F1D50:0x6F1E10]
+    assert not any("Reserve SRAM" in note for note in res["applied_patches"])
     for lo, hi, desc in (*filmsim.FILMSIM_PROTECTED_WHEN_DISABLED, *video.VIDEO_PROTECTED_WHEN_DISABLED):
         assert not any(lo <= o < hi for o in diffs), f"unexpected diff in {desc}"
 
@@ -221,6 +223,7 @@ def test_all_modules_bugfix_filmsim_video_combined_build() -> None:
     assert res["module_meta"]["video"]["force_420"] is False
     assert "video-420" not in build_fw._format_label(res)
     assert not any("kept stock YUV" in note for note in res["applied_patches"])
+    assert sum("Reserve SRAM" in note for note in res["applied_patches"]) == 1
     assert pfw.cmd_checksum(res["bytes"])
     dec = pfw.transform(res["bytes"])
     stock_dec = pfw.transform(common.STOCK_ENC.read_bytes())

@@ -44,6 +44,7 @@ from mods.bugfix import apply_bugfix_module, verify_bugfix_emulators
 from mods.common import (
     COMP_WORD_LEN,
     COMP_WORD_OFF,
+    POOL8_LAYOUT,
     SD_FW_NAME,
     SUB_BASE_OFF,
     SUB_COMP_WORD_LEN,
@@ -135,6 +136,8 @@ def build_firmware(
 
     artifacts: list[PatchArtifact] = [apply_bugfix_module(dec, stock_dec)]
     extra_protected: list[tuple[int, int, str]] = []
+    if "filmsim" not in modules and "video" not in modules:
+        extra_protected.append(POOL8_LAYOUT)
 
     if "filmsim" in modules:
         artifacts.append(apply_filmsim_module(dec, stock_dec))

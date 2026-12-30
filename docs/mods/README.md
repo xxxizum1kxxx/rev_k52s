@@ -13,10 +13,12 @@ Custom firmware builds are composed of orthogonal, byte-disjoint modules managed
 | Module | Activation | Scope & Footprint | Documentation |
 | --- | --- | --- | --- |
 | **`bugfix`** | **Always Enabled** (mandatory core base on every custom build) | All **20 verified stock firmware fixes**: 10 FR80 in-place surgical fixes (`18 B`), 5 FR80 cave-assisted fixes (`0x107D2000..0x107D27FF`, `780 B`), and 5 FM3 Sub-CPU AstroTracer & O-GPS1 fixes (`0x016200` in Section S) | [bugfix.md](bugfix.md) |
-| **`filmsim`** | **Optional** (`--enable filmsim`) | **12-slot, 20-language Interactive Virtual Film Magazine** scoped strictly to Custom Image `Screen 0x0113` (`0x107CD800..0x107CEFFF` ROM cave + SRAM `0x6A017800` + 8 screen hooks and 1 NVRAM save guard) | [filmsim.md](filmsim.md) |
-| **`video`** | **Optional** (`--enable video`) | **Video Enhancement Suite**: 3-axis exposure lock (`P` / `Av` / `Cinema TAv` / `M` + live `AE-L`), 3 custom 24p modes (`16:9 24p HQ` with `3:2` PAR fix, `3x3 Open-Gate`, `2.39:1 Wide`), default `YUV 4:2:0` + `2.0 MiB` SD buffer + 24 h timer, and a `Movie 2/2` page (`0x107CF000..0x107D1FFF` + `0x107D2800` LUT + SRAM `0x6A017900`) | [video.md](video.md) |
+| **`filmsim`** | **Optional** (`--enable filmsim`) | **12-slot, 20-language Interactive Virtual Film Magazine** scoped strictly to Custom Image `Screen 0x0113` (`0x107CD800..0x107CEFFF` ROM cave + SRAM `0x6A017000` + 8 screen hooks and 1 NVRAM save guard) | [filmsim.md](filmsim.md) |
+| **`video`** | **Optional** (`--enable video`) | **Video Enhancement Suite**: 3-axis exposure lock (`P` / `Av` / `Cinema TAv` / `M` + live `AE-L`), 3 custom 24p modes (`16:9 24p HQ` with `3:2` PAR fix, `3x3 Open-Gate`, `2.39:1 Wide`), default `YUV 4:2:0` + `2.0 MiB` SD buffer + 24 h timer, and a `Movie 2/2` page (`0x107CF000..0x107D1FFF` + `0x107D2800` LUT + SRAM `0x6A017100`) | [video.md](video.md) |
 
 When `--enable filmsim` / `--enable video` are **omitted**, the builder produces a **pure `bugfix` firmware** and enforces **0 byte diffs** across the entire FilmSim ROM cave (`0x7CD800..0x7CEFFF`), `STR_ROW_619`, all 9 FilmSim hook sites, and every video cave, table, and hook site.
+
+Enabling either optional module reserves 512 bytes at the low end of SRAM pool 8 once. Capacity falls from 393 units to 391. A bugfix-only build leaves the pool table unchanged. The new layout passed [allocator stress and boot emulation](../../notes/rtos-scheduling.md). Hardware observations and samples predate this change. The new layout has no camera validation.
 
 ## 2. Flashing Safety Rules
 

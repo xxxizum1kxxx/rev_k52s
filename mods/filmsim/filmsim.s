@@ -20,9 +20,9 @@
 //
 // Memory layout:
 //   Code & read-only preset tables : ROM cave 0x107CD800 (inside 0x107CD800..0x107CE7FF, 4,096 B)
-//   Mutable state, desc & line_buf : on-chip SRAM 0x6A017800..0x6A0178FF (zero FW refs > 0x6A017000)
+//   Mutable state, desc & line_buf : on-chip SRAM 0x6A017000..0x6A0170FF (reserved below pool 8 by mods/common.py)
 //
-// SRAM state layout @ 0x6A017800 (STATE_BASE):
+// SRAM state layout @ 0x6A017000 (STATE_BASE):
 //   +0x00 magic        = 0x464C4D31 ("FLM1")
 //   +0x04 menu_open    (0 = standby, 1 = modal menu active)
 //   +0x08 active_id    (0 = NATIVE, 1..11 = film preset index)
@@ -69,7 +69,7 @@ filmsim_ci_enter_hook:
     ST R8, @-R15
     ST R5, @-R15
     MOV R4, R8
-    LDI:32 #0x6A017800, R1
+    LDI:32 #0x6A017000, R1
     LD @R1, R0
     LDI:32 #0x464C4D31, R12
     CMP R12, R0
@@ -82,7 +82,7 @@ cie_call_show:
     MOV R8, R4
     LDI:32 #ci_screen_on_show, R12
     CALL @R12                   // 0x1023382A(ci_this, ctx) -> sets +0x49=1, +0xD8=slot, queues #0x02
-    LDI:32 #0x6A017800, R1
+    LDI:32 #0x6A017000, R1
     LDI:8 #0x74, R13
     ST R8, @(R13,R1)            // ci_this = R8
     LDI:32 #0x43495343, R0      // "CISC"
@@ -110,7 +110,7 @@ cie_done:
 // onHide: clear "CISC" & modal state BEFORE stock hide; NEVER set needs_clear=1.
 // Preserves R4..R11 & RP for tail-jump to dedicated ci_screen_on_hide (0x10233DEA).
 filmsim_ci_exit_hook:
-    LDI:32 #0x6A017800, R1
+    LDI:32 #0x6A017000, R1
     LDI:8 #0x00, R0
     LDI:8 #0x70, R13
     ST R0, @(R13,R1)            // in_ci_screen = 0
@@ -140,7 +140,7 @@ cix_tail:
 // UiHostClient::m_isShown (*(u8*)(ci_this + 0x49) != 0).
 // Clobbers only R0, R1, R4, R12, R13 (preserves R2, R3, R5..R11).
 filmsim_is_ci_ready:
-    LDI:32 #0x6A017800, R1
+    LDI:32 #0x6A017000, R1
     LDI:8 #0x70, R13
     LD @(R13,R1), R0
     LDI:32 #0x43495343, R12     // "CISC"
@@ -171,7 +171,7 @@ filmsim_should_swallow:
     ST RP, @-R15
     MOV R4, R2                  // R2 = key_code (preserved by filmsim_is_ci_ready)
     CALL filmsim_is_ci_ready
-    LDI:32 #0x6A017800, R1
+    LDI:32 #0x6A017000, R1
     CMP #0x0, R4
     BNE ss_ci_ready
 
@@ -288,7 +288,7 @@ filmsim_poll_check:
     ST RP, @-R15
     STM1 (R8,R9)
     MOV R4, R8                  // R8 = key_obj
-    LDI:32 #0x6A017800, R9      // R9 = STATE_BASE
+    LDI:32 #0x6A017000, R9      // R9 = STATE_BASE
 
     LDI:8 #0x28, R13
     LD @(R13,R9), R0
@@ -380,7 +380,7 @@ filmsim_key_hook:
     STM1 (R8,R9,R10)
     MOV R4, R8                  // R8 = key_obj
     MOV R5, R9                  // R9 = key_code
-    LDI:32 #0x6A017800, R10     // R10 = STATE_BASE
+    LDI:32 #0x6A017000, R10     // R10 = STATE_BASE
 
     // Avoid re-entrancy when orig_key_is_pressed is called internally
     LDI:8 #0x28, R13
@@ -532,14 +532,14 @@ rph_pass:
     JMP @R13
 
 // ---------------- HOOK 2: custom_image_get_ccm_desc (0x104F04F8) ----------------
-// Full R0..R3 ABI save/restore; returns virtual SRAM descriptor (0x6A017840) when active.
+// Full R0..R3 ABI save/restore; returns virtual SRAM descriptor (0x6A017040) when active.
 filmsim_ccm_hook:
     ST R0, @-R15
     ST R1, @-R15
     ST R2, @-R15
     ST R3, @-R15
 
-    LDI:32 #0x6A017800, R0
+    LDI:32 #0x6A017000, R0
     LD @R0, R12
     LDI:32 #0x464C4D31, R1
     CMP R1, R12
@@ -562,7 +562,7 @@ ccm_apply:
     BNC ccm_orig
 
     LDI:32 #0xC006CBD4, R2
-    LDI:32 #0x6A017840, R4
+    LDI:32 #0x6A017040, R4
     LDI:8 #0x28, R13
 ccm_copy_lp:
     LD @(R13,R2), R12
@@ -612,7 +612,7 @@ filmsim_osd_commit_hook:
     STM1 (R8,R9,R10)
     MOV R4, R8                  // R8 = hw_disp
     MOV R5, R9                  // R9 = fb_ptr
-    LDI:32 #0x6A017800, R10
+    LDI:32 #0x6A017000, R10
 
     LDI:8 #0x20, R13
     ST R8, @(R13,R10)           // last_hw_disp
@@ -689,7 +689,7 @@ oc_commit:
 // Helper: refresh live OSD immediately if "FBV1" is valid and last_fb_ptr != 0
 filmsim_refresh_live_osd:
     ST RP, @-R15
-    LDI:32 #0x6A017800, R1
+    LDI:32 #0x6A017000, R1
     LDI:8 #0x34, R13
     LD @(R13,R1), R0
     LDI:32 #0x46425631, R2
@@ -710,7 +710,7 @@ rlo_done:
 get_live_osd_geom:
     ST RP, @-R15
     STM1 (R8,R9,R10)
-    LDI:32 #0x6A017800, R10
+    LDI:32 #0x6A017000, R10
 
     // width from 0x400400C4 (fallback 640)
     LDI:32 #lcd_dma_get_osd_stride, R12
@@ -759,7 +759,7 @@ gog_p_ok:
 filmsim_fill_rect_rows:
     ST RP, @-R15
     STM1 (R8,R9,R10,R11)
-    LDI:32 #0x6A017800, R1
+    LDI:32 #0x6A017000, R1
     LDI:8 #0x30, R13
     LD @(R13,R1), R9            // R9 = live_pitch
     LDI:8 #0x3C, R13
@@ -805,7 +805,7 @@ filmsim_clear_osd_box:
     STM1 (R8,R9)
     MOV R4, R8                  // R8 = fb_ptr
     CALL get_live_osd_geom
-    LDI:32 #0x6A017800, R1
+    LDI:32 #0x6A017000, R1
     LDI:8 #0x3C, R13
     LD @(R13,R1), R6
     LDI:20 #0x0FFFF, R12
@@ -823,7 +823,7 @@ filmsim_poll_input:
     ST RP, @-R15
     STM1 (R8,R9,R10,R11)
     MOV R4, R8                  // R8 = key_obj
-    LDI:32 #0x6A017800, R9      // R9 = STATE_BASE
+    LDI:32 #0x6A017000, R9      // R9 = STATE_BASE
 
     LDI:8 #0x00, R10
     LDI:8 #0x26, R5
@@ -1117,7 +1117,7 @@ pi_bit_ret:
 // Helper: request OVF last-photo preview re-development (0x10237818; NO-OP in LV/Movie/headless)
 filmsim_request_ci_preview:
     ST RP, @-R15
-    LDI:32 #0x6A017800, R1
+    LDI:32 #0x6A017000, R1
     LDI:8 #0x74, R13
     LD @(R13,R1), R4            // ci_this
     CMP #0x0, R4
@@ -1165,7 +1165,7 @@ cp9_lp:
 // Temporarily swaps any bank overridden by FilmSim 01..11 in 0xC005A790 back to its clean
 // saved 00 NATIVE (Muted) sliders during the NOR flash write, then restores live film sliders.
 filmsim_nvram_save_hook:
-    LDI:32 #0x6A017800, R0
+    LDI:32 #0x6A017000, R0
     LD @R0, R12
     LDI:32 #0x464C4D31, R1      // "FLM1"
     CMP R1, R12
@@ -1191,7 +1191,7 @@ nsh_wrap:
     ST R7, @(R15,0x0C)
     ST R12, @(R15,0x10)
     MOV R12, R8                 // R8 = mask
-    LDI:32 #0x6A017800, R9      // R9 = STATE_BASE
+    LDI:32 #0x6A017000, R9      // R9 = STATE_BASE
 
     // Phase 1: save live film slot-5 bytes -> stack, swap clean NATIVE sliders -> 0xC005A790
     LDI:8 #0x00, R10
@@ -1275,7 +1275,7 @@ filmsim_apply_profile_sliders:
     STM1 (R8,R9,R10,R11)
     ADDSP #-0x008               // @R15=bank, +0x04=active_id
     MOV R4, R8                  // R8 = ci_this
-    LDI:32 #0x6A017800, R9      // R9 = STATE_BASE
+    LDI:32 #0x6A017000, R9      // R9 = STATE_BASE
     LDI:8 #0x08, R13
     LD @(R13,R9), R0            // active_id (0..11)
     CMP #0x0C, R0
@@ -1410,7 +1410,7 @@ aps_done:
 filmsim_close_and_redraw_ci:
     ST RP, @-R15
     STM1 (R8,R9)
-    LDI:32 #0x6A017800, R9
+    LDI:32 #0x6A017000, R9
     LDI:8 #0x74, R13
     LD @(R13,R9), R8            // R8 = ci_this
     CMP #0x0, R8
@@ -1487,7 +1487,7 @@ filmsim_render_osd:
     STM1 (R8,R9,R10,R11)
     ADDSP #-0x018
     MOV R4, R8                  // R8 = fb_ptr
-    LDI:32 #0x6A017800, R9      // R9 = STATE_BASE
+    LDI:32 #0x6A017000, R9      // R9 = STATE_BASE
 
     CALL get_live_osd_geom
 
@@ -1513,8 +1513,8 @@ filmsim_render_osd:
     LDI:32 #fmt_badge, R5       // "[%s]"
     CALL ro_sprintf
 
-    // Compute strlen(0x6A017880) -> R6
-    LDI:32 #0x6A017880, R1
+    // Compute strlen(0x6A017080) -> R6
+    LDI:32 #0x6A017080, R1
     LDI:8 #0x00, R6
 ro_badge_len_lp:
     LDUB @R1, R0

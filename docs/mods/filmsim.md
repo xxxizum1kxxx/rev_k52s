@@ -11,9 +11,11 @@ python3 mods/build_fw.py write-sd --enable filmsim --sd-root "/Volumes/K-5 II s"
 
 > Reverse-engineering proof of the Custom Image 3-layer Q13 ISP pipeline and `PDCU-MOD` 0-LSB equivalence is documented in [../../notes/custom-image-and-filmsim.md](../../notes/custom-image-and-filmsim.md).
 
+Enabling either optional module reserves 512 bytes at the low end of SRAM pool 8 once. Capacity falls from 393 units to 391. A bugfix-only build leaves the pool table unchanged. The new layout passed [allocator stress and boot emulation](../../notes/rtos-scheduling.md). Hardware observations and samples predate this change. The new layout has no camera validation.
+
 ## 1. Architecture & Zero Side-Effect Scoping
 
-- **ROM & SRAM Isolation**: Assembles [`mods/filmsim/filmsim.s`](../../mods/filmsim/filmsim.s) into `0x107CD800..0x107CE7FF`, stores 20-language `"Film"`/`"FILM"` strings for `ID=619` (`Muted` carrier rename) in `0x107CE800..0x107CEFFF`, and keeps mutable state at `0x6A017800..0x6A0178FF` (zero overlap with `mods/bugfix` @ `0x107D2000`).
+- **ROM & SRAM Isolation**: Assembles [`mods/filmsim/filmsim.s`](../../mods/filmsim/filmsim.s) into `0x107CD800..0x107CE7FF`, stores 20-language `"Film"`/`"FILM"` strings for `ID=619` (`Muted` carrier rename) in `0x107CE800..0x107CEFFF`, and keeps mutable state at `0x6A017000..0x6A0170FF` (zero overlap with `mods/bugfix` @ `0x107D2000`).
 - **Strictly Scoped to Custom Image (`Screen 0x0113`)**:
   - Hooks `Screen 0x0113` primary vtable `onShow` (`0x1070FE6C`) and `onHide` (`0x1070FE74`), the 4 `key_is_*` functions (polling strictly inside UI-thread `key_is_rising` `0x104B744E`), `custom_image_get_ccm_desc` (`0x104F04F8`), the 4-byte `osd_dma_commit` pointer (`0x104AF652`), and the 4-byte `UserSettings::saveToNvram` pointer (`0x1048B4F6` → `filmsim_nvram_save_hook`, temporarily restoring clean `Muted` slot-5 sliders during NOR flash writes so powering off in any film `01..11` never pollutes NVRAM).
   - **INFO Home Screen / Playback / LiveView / Menus are 100% untouched**: zero badge pixels outside `Screen 0x0113`, zero screen wipes on exit, `ERASE` deletes photos normally in Playback, and `GREEN` resets sliders normally whenever the FilmSim modal menu is closed.

@@ -12,8 +12,8 @@ import java.util.List;
 
 /**
  * FrEmulator verification harness for the unified ML-IQ/Video ROM-cave suite
- * (tools/fremu/ml_iq_video_poc.s @ 0x107CF000, SRAM 0x6A017900 — zero overlap
- * with FilmSim @ 0x107CD800 / 0x6A017800).
+ * (tools/fremu/ml_iq_video_poc.s @ 0x107CF000). Standalone, no RTOS.
+ * Only the modular build reserves SRAM in the firmware pool table.
  *
  * Verifies:
  *   1. iqv_bayer_nr_hook suppresses forced ISO>1600 BayerPreFilter when true_raw=1.
@@ -24,7 +24,7 @@ import java.util.List;
  *   6. iqv_render_menu renders a live PNG panel using real firmware sprintf + osd_draw_string.
  */
 public class K5IqVideoHarness {
-    static final int STATE_ADDR = 0x6A017900;
+    static final int STATE_ADDR = K5PoolChecks.VIDEO;
     static final int MAGIC_IQV1 = 0x49515631;
     static final int FB_ADDR = 0xC0800000;
     static final int FB_W = 640;
@@ -92,7 +92,7 @@ public class K5IqVideoHarness {
             mem.store8(org + i, patch[i] & 0xFF);
         }
 
-        // Init state block @ 0x6A017900
+        // Init state block @ 0x6A017100
         mem.store32(STATE_ADDR + 0x00, MAGIC_IQV1);
         mem.store32(STATE_ADDR + 0x04, 1); // true_raw = ON
         mem.store32(STATE_ADDR + 0x08, 1); // clean_hdmi = ON

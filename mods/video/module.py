@@ -17,7 +17,7 @@ Features:
 Memory & Hook Isolation:
   - Code & tables: FR80 ROM cave 0x107CF000..0x107D1FFF (file 0x7CF000..0x7D1FFF)
   - Flat-Log 4 KiB 12b->8b LUT: FR80 ROM cave 0x107D2800..0x107D37FF (file 0x7D2800..0x7D37FF)
-  - Runtime state: SRAM 0x6A017900..0x6A0179FF
+  - Runtime state: SRAM 0x6A017100..0x6A0171FF
   - Strictly 0 overlapping bytes with mandatory `mods/bugfix` and optional `mods/filmsim`.
 """
 from __future__ import annotations
@@ -33,6 +33,7 @@ from mods.common import (
     apply_checked_patch,
     assemble_fr80_cave,
     jump_stub,
+    reserve_module_sram,
     run_fremu_verify,
 )
 from mods.tweaks import EXPERIMENTAL_TWEAKS
@@ -464,17 +465,14 @@ def apply_video_module(
             f"{orig_hide:#x} != {EXPECTED_S117_HIDE_PTR:#x}"
         )
 
-    dec[cave_off:cave_end] = blob
-    dec[FLAT_LUT_START:FLAT_LUT_END] = flat_lut
-
-    ranges: list[tuple[int, int]] = [
-        (cave_off, cave_end),
-        (FLAT_LUT_START, FLAT_LUT_END),
-    ]
     notes: list[str] = [
         f"Video enhancement code/table cave @ 0x{org:08X} ({len(blob)} B)",
         f"Video Flat-Log 4096-entry 12b->8b Gamma LUT @ 0x{BASE + FLAT_LUT_START:08X} ({len(flat_lut)} B)",
     ]
+    ranges = reserve_module_sram(dec, stock_dec, notes)
+    dec[cave_off:cave_end] = blob
+    dec[FLAT_LUT_START:FLAT_LUT_END] = flat_lut
+    ranges.extend([(cave_off, cave_end), (FLAT_LUT_START, FLAT_LUT_END)])
 
     for off, exp, rep, desc in VIDEO_INPLACE_PATCHES:
         if force_420 and off in VIDEO_422_OFFSETS:

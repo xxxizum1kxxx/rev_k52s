@@ -91,6 +91,7 @@ def test_fremu_boot_and_scheduler() -> None:
     assert "Scheduler: 60 task entries, 24 alarms, 9 periodic handlers [PASS]" in proc.stdout
     assert "780 commands, 15 injected device IRQs, 2 controller replies [PASS]" in proc.stdout
     assert "INT 40: 50/50 kernel entries executed across isolated probes [PASS]" in proc.stdout
+    assert "Pool 8: 393 units, base 6A017000, exhaustion and coalescing [PASS]" in proc.stdout
 
 
 @needs_fremu

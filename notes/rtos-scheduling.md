@@ -56,3 +56,22 @@ Immediately before task 1 exits the probe prepares a synthetic 4992 × 3284 fram
 Task 11 converts the engine wake-up into `020B0001` and the worker receives mask 4. The 15 masks at the task 19 waits and at its observer `104C8F32` independently read `1,4,1,1,1,1,2,2,2,2,2,2,1,1,1`. The controller callback `10513EFC` runs in task 19 with `020F0001` then `020F0002`. Both tasks end up waiting indefinitely for their own mailboxes. Start and interrupt state return to `0060` and zero. The observer is detached.
 
 The isolated [driver test](../tools/fremu/K5LensDriverChecks.java) also exercises missing enable and pending bits. This scheduled run checks the positive path from queue submission through wake-up. Neither experiment supplies real pixels.
+
+## SRAM pool 8 and optional module state
+
+The stock routine at `0x101F53B0` copies eight descriptors from `0x106F1D90`. The manager returned by `0x101F5282` lives at `0xC000A1AC`, with 20 bytes per slot. Slot 7 selects kernel pool ID 8 at `0x6A010F08`. The allocator uses `floor((size − 4) / (unit + 4))` units, each with four bytes of bookkeeping. Up to the SD poll, we observed one request for pool 8 through `0x101F52B4`. It requested 512 bytes and returned `0x6A02F700` at `0x1049FD10`.
+
+| Parameter | Stock or bugfix only | FilmSim, video or both |
+| --- | --- | --- |
+| Start (inclusive) | `0x6A017000` | `0x6A017200` |
+| Total bytes | `0x19000` | `0x18E00` |
+| 256-byte units | 393 | 391 |
+| Payload bytes | 100,608 | 100,096 |
+| Metadata start | `0x6A02F900` | `0x6A02F900` |
+| End (exclusive) | `0x6A030000` | `0x6A030000` |
+
+[K5PoolChecks](../tools/fremu/K5PoolChecks.java) repeats this request in a private boot of task 1, then requests `0x17D00`, `0x100` and `0x100`. The stock allocator returns `0x6A017A00`, `0x6A017900` and `0x6A017800`. The last two addresses used to hold video and FilmSim state. A literal scan misses dynamically assigned addresses. The last three requests are deliberate pressure. We have no evidence of an overwrite during ordinary use.
+
+[The builder](../mods/common.py) places FilmSim at `0x6A017000..0x6A0170FF` and video at `0x6A017100..0x6A0171FF`. Video reads the FilmSim marker at `+0x70`, so enabling either module reserves both blocks once. The reset stack grows down from `0x6A017000` and the SP literal at `0x100F04B0` stays intact. Two parallel arrays contain the same sizes and bases. We observed the code reading the descriptor table. To keep all three consistent the only allowed changes within these tables are four bytes at offsets `6F1D6E, 6F1D8E, 6F1E06, 6F1E0A`.
+
+The stress test writes the whole payload, fails a request after exhaustion, frees alternate blocks, verifies that no two consecutive blocks are available and finally recovers a single contiguous region. All 512 reserved bytes survive reset through the end of this test. A separate run with scheduled module hooks checks the expected display and video fields and verifies that a disabled module’s space remains untouched. Pool capacity drops by 512 bytes. Other workloads and physical stability remain unverified.

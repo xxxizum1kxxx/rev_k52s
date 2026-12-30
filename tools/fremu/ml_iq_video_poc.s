@@ -1,8 +1,8 @@
 // Unified IQ, Video & Bug-Fix Runtime Enhancement Suite for PENTAX K-5 IIs 1.07.
 // Placed in unused 0xFF ROM cave 0x107CF000..0x107D1FFF (zero overlap with FilmSim @ 0x107CD800).
-// SRAM state block: 0x6A017900..0x6A01793F (zero overlap with FilmSim @ 0x6A017800).
+// Standalone emulator only. The stock RTOS owns 0x6A017100..0x6A01713F in pool 8.
 //
-// State layout @ 0x6A017900:
+// State layout @ 0x6A017100:
 //   +0x00 u32 magic        ('IQV1' = 0x49515631)
 //   +0x04 u32 true_raw     (1 = bypass forced ISO>1600 BayerPreFilter "Star Eater")
 //   +0x08 u32 clean_hdmi   (1 = force HDMI OSD Alpha 0x400408C0 bit15 = 0; LCD untouched)
@@ -20,7 +20,7 @@
 //    Otherwise fall back to stock evaluation via saved caller address.
 // ------------------------------------------------------------------
 iqv_bayer_nr_hook:
-    LDI:32 #0x6A017900, R12
+    LDI:32 #0x6A017100, R12
     LD @R12, R0
     LDI:32 #0x49515631, R1
     CMP R1, R0
@@ -38,7 +38,7 @@ bnr_stock:
 // ------------------------------------------------------------------
 // 2. Bug S1-B1 Fix Guard for cis_spi_write_reg (0x106AEAC0):
 //    Blocks reg < 0 or reg >= 0x100 (stock allows reg == 0x100 -> overwrites hw_ptr!).
-//    Increments spi_fix_cnt @ 0x6A01790C when blocking an OOB access.
+//    Increments spi_fix_cnt @ 0x6A01710C when blocking an OOB access.
 //    Returns 1 if blocked, 0 if safe to forward to stock 0x106AEAC0.
 // ------------------------------------------------------------------
 iqv_spi_bounds_guard:
@@ -48,7 +48,7 @@ iqv_spi_bounds_guard:
     LDI:8 #0x00, R4
     RET
 spi_oob:
-    LDI:32 #0x6A017900, R12
+    LDI:32 #0x6A017100, R12
     LDI:8 #0x0C, R13
     LD @(R13,R12), R0
     ADDN #0x1, R0
@@ -63,7 +63,7 @@ spi_oob:
 //    Rear LCD Alpha (0x400400C0) is untouched!
 // ------------------------------------------------------------------
 iqv_hdmi_alpha_hook:
-    LDI:32 #0x6A017900, R12
+    LDI:32 #0x6A017100, R12
     LD @R12, R0
     LDI:32 #0x49515631, R1
     CMP R1, R0
@@ -80,7 +80,7 @@ hdmi_passthrough:
 // ------------------------------------------------------------------
 // 4. Movie 4 GiB auto-restart hook wrapping movie_check_under_4gb (0x10629B06):
 //    Calls real 0x10629B06; if returning 0 (reached 0xFCE00000), increments
-//    mov_rollover @ 0x6A017914 so caller/UI triggers seamless rollover.
+//    mov_rollover @ 0x6A017114 so caller/UI triggers seamless rollover.
 // ------------------------------------------------------------------
 iqv_movie_4gb_hook:
     ST RP, @-R15
@@ -88,7 +88,7 @@ iqv_movie_4gb_hook:
     CALL @R12
     CMP #0x0, R4
     BNE m4g_done
-    LDI:32 #0x6A017900, R12
+    LDI:32 #0x6A017100, R12
     LDI:8 #0x14, R13
     LD @(R13,R12), R0
     ADDN #0x1, R0
@@ -102,7 +102,7 @@ m4g_done:
 //    Maps state.lv_mode_sel (0..3) -> (0=0, 1=0x11 HFul, 2=0x10 HBin, 3=0x0A 9Mix)
 // ------------------------------------------------------------------
 iqv_lv_mode_override:
-    LDI:32 #0x6A017900, R12
+    LDI:32 #0x6A017100, R12
     LDI:8 #0x10, R13
     LD @(R13,R12), R0
     CMP #0x1, R0
@@ -132,7 +132,7 @@ iqv_render_menu:
     STM1 (R8,R9,R10,R11)
     ADDSP #-0x018
 
-    MOV R4, R8              // R8 = state_ptr (0x6A017900)
+    MOV R4, R8              // R8 = state_ptr (0x6A017100)
     MOV R5, R9              // R9 = fb_ptr
 
     // Set osd_draw_string stack frame: fb_ptr, stride=640, height=480
