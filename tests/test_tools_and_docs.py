@@ -176,6 +176,8 @@ def test_bilingual_indexes_follow_symbol_tables_and_notes():
         len(set(fr80_asm.load_symbols_from_tsv(ROOT / path).values()))
         for path in ("tools/names.tsv", "notes/bodycpu-names.tsv", "notes/subcpu-names.tsv")
     ]
+    notes = [p for p in (ROOT / "notes").glob("*.md")
+             if not p.name.startswith("README") and not p.name.endswith(".zh-CN.md")]
     for suffix in (".md", ".zh-CN.md"):
         readme = (ROOT / f"README{suffix}").read_text(encoding="utf-8")
         roadmap = (ROOT / f"docs/re/roadmap{suffix}").read_text(encoding="utf-8")
@@ -184,9 +186,9 @@ def test_bilingual_indexes_follow_symbol_tables_and_notes():
             assert all(f"`{count}`" in text for count in counts)
             assert re.search(rf"\b{sum(counts)}\b", text)
         assert f"**{counts[0]}**" in index and f"**{sum(counts)}**" in index
-        for note in (ROOT / "notes").glob("*.md"):
-            if note.name.startswith("README") or note.name.endswith(".zh-CN.md"):
-                continue
+        label = "篇双语逆向笔记" if suffix == ".zh-CN.md" else "bilingual analysis notes"
+        assert f"{len(notes)} {label}" in readme
+        for note in notes:
             assert f"({note.stem}{suffix})" in index
 
 

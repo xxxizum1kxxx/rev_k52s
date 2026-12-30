@@ -19,6 +19,60 @@ def test_call_thumb_synthetic_add():
     assert emulate_subcpu.call_thumb(mu, 0x200, (17, 25)) == 42
 
 
+@pytest.mark.skipif(not SUBCPU_PATH.exists(), reason="fw/subcpu_arm.bin not present")
+def test_fm3_reset_and_command_symbols_match_thumb_pointers():
+    from fr80_asm import load_symbols_from_tsv
+
+    image = SUBCPU_PATH.read_bytes()
+    names = load_symbols_from_tsv(SUBCPU_PATH.parents[1] / "notes/subcpu-names.tsv")
+    assert struct.unpack_from("<II", image) == (emulate_subcpu.STACK_TOP, names["Reset_entry"] | 1)
+    entries = {}
+    for off in range(0x14BD4, 0x14BD4 + 24 * 8, 8):
+        command, pointer = struct.unpack_from("<iI", image, off)
+        if command == -1:
+            assert pointer == 0
+            break
+        assert command not in entries and pointer & 1
+        entries[command] = pointer - 1
+    assert len(entries) == 23
+    covered = set()
+    for name, address in names.items():
+        if name.startswith("ipc_cmd_"):
+            command = int(name.split("_")[2], 16)
+            assert address == entries[command], name
+            covered.add(command)
+    assert covered == entries.keys()
+
+
+@pytest.mark.skipif(not SUBCPU_PATH.exists(), reason="fw/subcpu_arm.bin not present")
+def test_fm3_reset_scatter_loads_ram_before_c_runtime():
+    image = SUBCPU_PATH.read_bytes()
+    table, end = (0x160 + v for v in struct.unpack_from("<II", image, 0x160))
+    assert list(struct.iter_unpack("<4I", image[table:end])) == [
+        (0x15AE4, 0x1FFFC000, 0x1184, 0x168),
+        (0x30000, 0x20003800, 0x050C, 0x1C4),
+        (0x16150, 0x1FFFD184, 0x6634, 0x1E0),
+    ]
+    assert all(v == 0xFF for v in image[0x16150:0x30000] + image[0x3050C:0x3FF80])
+    outputs = []
+    for pattern in (b"\xA5", b"\x5A"):
+        mu = emulate_subcpu.make_emulator(image)
+        mu.mem_write(0x1FFFBFFC, pattern * (0x20003D10 - 0x1FFFBFFC))
+        mu.mem_write(0x40010004, b"\x52")
+        sp, entry = struct.unpack_from("<II", image)
+        mu.reg_write(emulate_subcpu.UC_ARM_REG_SP, sp)
+        mu.emu_start(entry, 0x210, count=85_000)
+        assert mu.reg_read(emulate_subcpu.UC_ARM_REG_PC) == 0x210
+        assert mu.reg_read(emulate_subcpu.UC_ARM_REG_SP) == sp
+        outputs.append(mu.mem_read(0x1FFFC000, 0x1184))
+        assert mu.mem_read(0x1FFFD184, 0x6634) == bytes(0x6634)
+        assert mu.mem_read(0x20003800, 0x50C) == image[0x30000:0x3050C]
+        for addr, size in ((0x1FFFBFFC, 4), (sp, 0x20003800 - sp), (0x20003D0C, 4)):
+            assert mu.mem_read(addr, size) == pattern * size
+    assert outputs[0] == outputs[1]
+    assert struct.unpack_from("<I", outputs[0], 0xD98)[0] == 0x12A2F
+
+
 def test_invalid_probes_fail_before_mutating_an_emulator():
     with pytest.raises(ValueError, match="at most 3"):
         emulate_subcpu.call_thumb(None, 0, (1, 2, 3, 4))

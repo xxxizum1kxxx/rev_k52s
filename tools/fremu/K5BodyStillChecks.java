@@ -12,7 +12,7 @@ final class K5BodyStillChecks extends K5StillChecks {
     private static final int TX = 0x34404;
 
     K5BodyStillChecks(File image) throws Exception {
-        this(K5EmuSupport.loadFirmware(image, K5BodyCpuHarness.BASE,
+        this(K5EmuSupport.loadFirmware(image, K5BodyCpuHarness.BASE, K5EmuSupport.rw(0, 0x10000),
                 K5EmuSupport.rwx(K5BodyCpuHarness.RAM_BASE, K5BodyCpuHarness.RAM_SIZE)), new FrCPUState());
     }
 
@@ -184,23 +184,23 @@ final class K5BodyStillChecks extends K5StillChecks {
     int[] horizon(byte[] command, byte[] report) throws Exception {
         checkRequest(0, (command[3] | command[4] | command[5]) != 0);
         checkRequest(0x19, true);
-        // These are two separate points in time. Replay the independently tested FM3
-        // status at the RX boundary and check the Body CPU's TX against command 05.
-        mem.store8(0x34795, 0);
-        begin(0xE2288, cpu.getReg(4));
-        until(0xE235C);
-        cpu.pc = 0xE2380; // Handshake and timer already satisfied.
-        for (int i = 0; i < 16; i++) {
-            until(0xE2D7C);
-            expect("Body to FM3 byte", cpu.getReg(4), command[i] & 255);
-            cpu.setReg(4, report[i] & 255);
-            cpu.pc = cpu.getReg(FrCPUState.RP);
-        }
-        until(0xE23BC); // RX table dispatch has run. Do not simulate the electrical ACK.
-        for (int i = 0; i < 8; i++) expect("FM3 to Body byte", mem.loadUnsigned8(0x34958 + i), report[i + 2] & 255);
+        K5BodySubLink link = new K5BodySubLink(this);
+        link.request(); // Continue the real E49AE call left at E21EE(5).
+        byte[] sent = link.exchange(new byte[16]);
+        link.release();
+        until(RETURN);
+        for (int i = 0; i < 16; i++) expect("Body to FM3 byte", sent[i], command[i]);
+
+        // Separate transaction, matching the empty command sent by the Body IRQ.
+        begin(0xE21EE, 0);
+        link.request();
+        for (byte b : link.exchange(report)) expect("empty Body command", b, 0);
+        link.release();
+        until(RETURN);
+        link.checkStatus(report);
         int[] out = send(0xD40F6, 0x5B, 1);
         for (int i = 0; i < 13; i++) {
-            expect("TX 5B including padding", out[i], i < 8 ? report[i + 2] & 255 : 0);
+            expect("TX 5B including padding", out[i], i < 8 ? mem.loadUnsigned8(0x34958 + i) : 0);
         }
         return out;
     }

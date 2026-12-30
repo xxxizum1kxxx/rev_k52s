@@ -148,10 +148,14 @@ abstract class K5Rtos {
     }
 
     final void runTo(int end, int budget) throws Exception {
+        runTo(end, -1, budget);
+    }
+
+    final void runTo(int end, int task, int budget) throws Exception {
         int start = cpu.pc;
         for (int cycle = 0; cycle < budget; cycle++) {
             int pc = cpu.pc;
-            if (pc == end) return;
+            if (pc == end && (task < 0 || current() == task)) return;
             // onClockTick can spend multiple cycles at one instruction.
             if (pc != previous) {
                 if (pc == 0x100F9442) {

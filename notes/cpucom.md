@@ -4,6 +4,8 @@ English | [简体中文](cpucom.zh-CN.md)
 
 On the K-5 IIs 1.07, the two firmware images exchange **26 full-duplex frames** in the startup experiment. The main CPU sends a version message, receives nine reports including a full lens record, then returns six segments of settings among the next eight frames. The two CPUs do their own packing, parsing and dispatch. The harness connects the pins and the serial data registers.
 
+The [three-CPU run](composition-link.md) branches after frame 26. The Body continues at `0xC6EC0`, forwards the version and calibration to the FM3 and returns composition status on this link. `0xE30DA` can clear the tail of the main TX buffer at `0x34404`, so the empty-frame check uses the buffer immediately before each interrupt.
+
 ## Reproduction and boundaries
 
 Run `tools/fremu/build.sh --boot-probe` with `fw/fwdc218b_dec.bin` and `fw/bodycpu_fr.bin`. [K5CpuComChecks](../tools/fremu/K5CpuComChecks.java) also runs three independent error controls with only the main image. A missing Body image skips the paired test.

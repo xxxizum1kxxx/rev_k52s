@@ -123,6 +123,50 @@ final class K5BodyLink extends K5StillChecks {
         }
     }
 
+    private void axis(int id, int value) throws Exception {
+        int index = id - 0x1E;
+        int target = 0x3458A + index;
+        int flag = index == 2 ? 0x34632 : 0x34631;
+        int mask = index == 2 ? 1 : 0x40 << index;
+        until(0x9B95A);
+        expect("Body axis write", u8(target), value);
+        expect("Body axis dirty", u8(flag) & mask, mask);
+        until(0xDFC10);
+        expect("Body axis after notification", u8(target), value);
+        expect("Body axis acknowledged", u8(flag) & mask, 0);
+    }
+
+    void subCommand(int pc) {
+        expect("Body main link idle", request(), 0);
+        stop = RETURN;
+        begin(pc);
+    }
+
+    void enterSubIrq() throws Exception {
+        expect("Body between subcommands", cpu.pc, RETURN);
+        expect("FM3 interrupt enabled", u8(0x115) & 0x80, 0x80);
+        mem.store8(0x114, 0x80);
+        mem.store8(0x0A, u8(0x0A) | 0x80);
+        savedPs = cpu.getPS();
+        controller.processInterrupt(0x12, cpu.pc, frame);
+        expect("Body IRQ 12 via TBR", cpu.pc, 0xC7C2A);
+        until(0xE2100);
+        until(0xE21EE);
+        expect("Body FM3 IRQ command", cpu.getReg(4), 0);
+    }
+
+    void leaveSubIrq() throws Exception {
+        until(0xC7C90);
+        until(RETURN);
+        expect("Body FM3 RETI PS", cpu.getPS(), savedPs);
+        expect("Body FM3 RETI stack", cpu.getReg(FrCPUState.SP), SP);
+    }
+
+    void horizonReport() throws Exception {
+        subCommand(0xD40F6);
+        until(READY);
+    }
+
     int request() { return (u8(4) >> 1) & 1; }
 
     private void input(int level) {
@@ -159,6 +203,10 @@ final class K5BodyLink extends K5StillChecks {
     }
 
     int[] exchange(int[] main) throws Exception {
+        // An intervening FM3 builder can clear part of the main TX buffer at
+        // E30DA. Compare an empty frame with the buffer just before this IRQ.
+        int[] retained = new int[13];
+        for (int i = 0; i < retained.length; i++) retained[i] = u8(0x34404 + i);
         input(1);
         inIrq = request() == 0;
         if (inIrq) receiveInterrupt();
@@ -171,6 +219,9 @@ final class K5BodyLink extends K5StillChecks {
         expect("Body TX dispatch", cpu.getReg(0), mem.load32(0xEF804 + reply[0] * 4));
         expect("Body payload length", mem.load32(0x342C0), 13);
         for (int i = 2; i < 15; i++) reply[i] = exchangeByte(main[i]);
+        if (reply[0] == 0) {
+            for (int i = 0; i < retained.length; i++) expect("empty frame retains payload", reply[i + 2], retained[i]);
+        }
         until(0xDFC0E);
         expect("Body RX dispatch", cpu.getReg(0), mem.load32(0xEFC04 + main[0] * 4));
         expect("Body received header", u8(0x342CE), main[0]);
@@ -205,7 +256,10 @@ final class K5BodyLink extends K5StillChecks {
                 }
                 until(0xDFC10);
             }
-            case 0x1E -> singleIso(main[2], main[3]);
+            case 0x1E -> {
+                if (main[2] >= 0x1E && main[2] <= 0x20) axis(main[2], main[3]);
+                else singleIso(main[2], main[3]);
+            }
             case 0 -> expect("empty Body RX", cpu.getReg(0), 0xD7C7C);
             default -> throw new AssertionError("Unexpected main command " + main[0]);
         }

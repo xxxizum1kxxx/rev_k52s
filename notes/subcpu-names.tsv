@@ -1,4 +1,4 @@
-00000222	Reset_entry
+00000230	Reset_entry
 000009e2	mfs4_txrx_packet
 00000ca0	ipc_cmd_4E_reply_cpu_info
 00000d48	ipc_build_status_packet_59

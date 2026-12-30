@@ -13,14 +13,14 @@ final class K5CpuComChecks extends K5Rtos {
     private static final int COMM = 10, RECEIVE = 9, STARTUP = 61;
     private final int[] tx = new int[16], message = new int[91];
     private final StringBuilder log = new StringBuilder();
-    private int[] rx, settings, lens, lastReport;
+    private int[] rx, settings, lens;
     private int link, serial, txBytes, rxBytes, frames, dispatched, notices, bulk, updates;
     private int requestIrqs, serialIrqs, waitCalls, decoded, firstTick, alert, registered;
     private int expectedLength, expectedHeader, expectedFlags, expectedResult;
-    private int control, store, options, receiver;
+    private int control, store, options, receiver, camera;
     private TaskFrame pendingBulk;
 
-    private K5CpuComChecks(File image) throws Exception {
+    K5CpuComChecks(File image) throws Exception {
         super(image, new Services());
     }
 
@@ -144,9 +144,6 @@ final class K5CpuComChecks extends K5Rtos {
         waitForPeer(main, segment);
         int[] reply = body.exchange(tx);
         checkFrame(reply, peer, index);
-        if (peer == 0) {
-            for (int i = 2; i < 15; i++) expect("empty frame retains payload", reply[i], lastReport[i]);
-        } else lastReport = reply;
         mem.store8(PINS, u8(PINS) & ~REQUEST);
         expectedHeader = peer;
         expectedLength = (index + 1) * 13 >= length ? length : -1;
@@ -160,7 +157,7 @@ final class K5CpuComChecks extends K5Rtos {
         body.release(moreReports);
     }
 
-    private void session(K5BodyLink body) throws Exception {
+    void startup(K5BodyLink body) throws Exception {
         start();
         body.prepare();
         int[] headers = {0x58, 0x4E, 0x45, 0x42, 0x43, 0x56, 0x57, 0x41, 0x46};
@@ -184,6 +181,10 @@ final class K5CpuComChecks extends K5Rtos {
         expect("FR80 version + state + settings notices", notices, 5);
         expect("startup transactions", frames, 26);
         expect("startup request IRQs", requestIrqs, 17);
+    }
+
+    private void session(K5BodyLink body) throws Exception {
+        startup(body);
         System.out.println("CPUCOM: 26 paired frames, 17 request IRQs, 8 Body IRQs, 6 settings segments [PASS]");
         for (int i = 0; i < 2; i++) {
             body.compact(i == 0 ? 4 : 7, 0x91 + i);
@@ -208,8 +209,8 @@ final class K5CpuComChecks extends K5Rtos {
         isoSession(body);
     }
 
-    // Borrow the live stack before a delay in task 46. It supplies an ordinary task
-    // context for injected calls, not evidence that this task normally sets ISO.
+    // Borrow the live stack before a delay in task 46. This provides a task
+    // context for the injected calls, without inferring their normal caller.
     private final class TaskFrame {
         private static final int DELAY = 0x101F5780;
         private final int[] regs = new int[16];
@@ -217,7 +218,7 @@ final class K5CpuComChecks extends K5Rtos {
 
         TaskFrame() throws Exception {
             runTo(IDLE_WAIT, 300_000);
-            runTo(DELAY, 200_000);
+            runTo(DELAY, 46, 200_000); // Task 54 also calls the same delay service.
             expect("calling task", current(), 46);
             for (int i = 0; i < regs.length; i++) regs[i] = r(i);
             ps = cpu.getPS();
@@ -278,10 +279,43 @@ final class K5CpuComChecks extends K5Rtos {
                         int entry, int... args) throws Exception {
         frame.enter(entry, args);
         transfer(body, 0x1E, 0, 0, 0, 0, false);
-        expect("ISO field", tx[2], field);
-        expect("ISO code", tx[3], code);
-        for (int i = 4; i < 15; i++) expect("ISO padding", tx[i], 0);
+        expect("setting field", tx[2], field);
+        expect("setting code", tx[3], code);
+        for (int i = 4; i < 15; i++) expect("setting padding", tx[i], 0);
         frame.finish(entry == 0x105E06E4 ? 0 : 1);
+    }
+
+    void setAxes(K5BodyLink body, byte[] axes) throws Exception {
+        TaskFrame frame = new TaskFrame();
+        expect("camera vtable", word(camera), 0x1078AB74);
+        expect("camera receiver", word(camera + 12), receiver);
+        expect("camera transport", word(camera + 0x50), word(control + 0x18));
+        for (int i = 0; i < 3; i++) {
+            single(body, frame, 0x1E + i, axes[i] & 255, 0x104FA5AE + 0x84 * i, camera, axes[i], 0);
+        }
+        frame.restore();
+        body.verify(11, 6);
+    }
+
+    byte[] readHorizon(K5BodyLink body) throws Exception {
+        body.horizonReport();
+        requestFromBody(body);
+        transfer(body, 0, 0, 0x5B, 0, 8, false);
+        TaskFrame frame = new TaskFrame();
+        byte[] data = new byte[8];
+        for (int i = 0; i < data.length; i++) {
+            expect("forwarded horizon", message[i], body.mem.loadUnsigned8(0x34958 + i));
+            data[i] = (byte) message[i];
+        }
+        for (int i = 0; i < 3; i++) {
+            frame.enter(0x104FA788 + 0x5E * i, camera, 0);
+            frame.finish(message[5 + i]);
+        }
+        frame.restore();
+        expect("all serial IRQs", serialIrqs, frames);
+        expect("all frames decoded", decoded, frames);
+        expect("communication errors", alert, 0);
+        return data;
     }
 
     private void sendIso(K5BodyLink body, int mode) throws Exception {
@@ -383,6 +417,9 @@ final class K5CpuComChecks extends K5Rtos {
         if (startupIo(pc, from)) return;
         if (from == 0x10685A94 && r(0) == DATA && link != 0) tx[txBytes++] = u16(DATA);
         switch (pc) {
+            case 0x104FBE8A -> {
+                if (camera == 0 && word(r(4)) == 0x1078AB74) camera = r(4);
+            }
             case 0x1049F3D4 -> {
                 if (u8(r(5)) == 4) {
                     expect("version task", current(), STARTUP);
