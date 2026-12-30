@@ -7,7 +7,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
-import verify_video_clips as vvc
+import verify_video_clips as vvc  # noqa: E402
 
 
 def test_parse_frame_rate() -> None:

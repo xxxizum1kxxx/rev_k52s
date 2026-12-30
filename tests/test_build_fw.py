@@ -212,11 +212,15 @@ def test_all_modules_bugfix_filmsim_video_combined_build() -> None:
         no_25min=True,
         unlock_1080p30=True,
         enable_422=True,
+        video_420=True,
         skip_emu=False,
     )
     assert res["modules"] == ("bugfix", "filmsim", "video")
     assert res["tweaks"] == ("true_raw", "unlock_1080p30", "enable_422")
     assert res["subsumed_tweaks"] == ("clean_hdmi", "no_25min")
+    assert res["module_meta"]["video"]["force_420"] is False
+    assert "video-420" not in build_fw._format_label(res)
+    assert not any("kept stock YUV" in note for note in res["applied_patches"])
     assert pfw.cmd_checksum(res["bytes"])
     dec = pfw.transform(res["bytes"])
     stock_dec = pfw.transform(common.STOCK_ENC.read_bytes())

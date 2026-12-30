@@ -15,7 +15,7 @@ Safety invariants:
   - Enforces 0 byte diffs in BootROM/recovery, Body-CPU Section C, FM3 vectors, and FM3 self-flasher.
   - Verifies pairwise disjointness of all enabled modules/tweaks, plus 0 diffs in disabled optional
     module regions (`filmsim`, `video`) whenever not enabled.
-  - Runs live FrEmulator and Unicorn Cortex-M3 verification on the patched binary before output.
+  - By default, runs live FrEmulator and Unicorn Cortex-M3 checks before output.
 
 Usage:
   python3 mods/build_fw.py modules
@@ -147,7 +147,9 @@ def build_firmware(
             apply_video_module(
                 dec,
                 stock_dec,
-                force_420=video_420,
+                # --video-420 is a legacy alias for the default. An explicit
+                # --enable-422 still wins, including in the build report.
+                force_420=video_420 and not enable_422,
                 stock_staging_buf=video_stock_buf,
                 enable_diag_osd=video_diag,
             )
