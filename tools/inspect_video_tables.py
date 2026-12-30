@@ -106,7 +106,7 @@ def parse_resolutions(
 
 
 def scale_qtable(base_table: list[int], quality_x100: int) -> list[int]:
-    """Replicate FR80 IJG scaling @ 0x105215B8..0x1052168E (quality_x100 in 1..10000)."""
+    """Scale both FR80 table pairs at 0x10521328 and 0x1052241A for quality_x100 in 1..10000."""
     q = max(1, min(10000, quality_x100))
     scale = (10000 - q) // 50 if q > 5000 else 500000 // q
     return [max(1, min(255, (val * scale + 50) // 100)) for val in base_table]

@@ -2,7 +2,7 @@ English | [简体中文](roadmap.zh-CN.md)
 
 # PENTAX K-5 IIs 1.07 Reverse-Engineering Roadmap & Status
 
-> Tracks reverse-engineering milestones across the triple-CPU architecture of the PENTAX K-5 IIs (v1.07): FR80 main SoC (`1369` verified symbols), Fujitsu FR `MB91Fxxx` Body-CPU (`260` named addresses), and Fujitsu FM3 ARM Cortex-M3 SR Sub-CPU (`63` named addresses) — **`1692` named addresses in total**. For modular firmware improvements built upon this research, see [../mods/README.md](../mods/README.md).
+> Tracks reverse-engineering milestones across the triple-CPU architecture of the PENTAX K-5 IIs (v1.07): FR80 main SoC (`1402` verified symbols), Fujitsu FR `MB91Fxxx` Body-CPU (`260` named addresses), and Fujitsu FM3 ARM Cortex-M3 SR Sub-CPU (`63` named addresses) — **`1725` named addresses in total**. For modular firmware improvements built upon this research, see [../mods/README.md](../mods/README.md).
 
 ---
 
@@ -49,6 +49,7 @@ English | [简体中文](roadmap.zh-CN.md)
 - [Still capture](../../notes/still-capture.md) checks when settings and reports enter a frame, the RAW completion IRQ and all 162 PEF or 204 DNG header entries.
 - [Interval shooting](../../notes/interval-shooting.md) and [clock tests](../../notes/rtc-calendar.md) cover day rollover, count reports and failed date saves.
 - [Multiple exposure](../../notes/multi-exposure.md) follows the menu count, Body countdown, RAW blend coefficients and development after an early stop.
+- [JPEG feedback](../../notes/jpeg-feedback.md) checks quantization on both units, quality underflow, retries and the media gate.
 - **P0-1..P2-5 (Phase 1)**: Body-CPU Ghidra/FrEmulator reset (`--body-cpu`), OSD `24×48` font engine (`--osd-demo`), `TBR @ 0x10001C00` (`--boot-probe`), `0x10100000` UI asset header (`tools/inspect_blob_101.py`), and USB `PC VENDOR` table.
 - **P2-6 (Blocked on external archive)**: K-5 v1.16 (`k5_v116m.zip`) cross-generation symbol porting via `tools/port_names.py` (awaiting local `k5_v116m.zip`).
 

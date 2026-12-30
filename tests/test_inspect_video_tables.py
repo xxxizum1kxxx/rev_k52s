@@ -5,6 +5,8 @@ import pathlib
 import struct
 import subprocess
 
+import callers
+import gen_stubs
 import inspect_video_tables as ivt
 import pytest
 
@@ -32,6 +34,8 @@ def test_scale_qtable_matches_ijg_formula():
     assert ivt.scale_qtable(base, 5000)[:4] == [16, 11, 10, 255]
     assert ivt.scale_qtable(base, 9000)[:4] == [3, 2, 2, 51]
     assert ivt.scale_qtable(base, 10000)[:4] == [1, 1, 1, 1]
+    assert ivt.scale_qtable(base, 100)[:4] == [255, 255, 255, 255]
+    assert ivt.scale_qtable(base, 9495) == ivt.scale_qtable(base, 9500)
 
 
 def test_parse_qtables_synthetic():
@@ -108,6 +112,16 @@ def test_real_firmware_video_tables_gated():
     assert q["luma"][:8] == [16, 11, 10, 16, 24, 40, 51, 61]
     assert q["chroma"][:4] == [17, 18, 24, 47]
     assert q["dht_ac_len"] == 0xA2
+
+    table = gen_stubs.load_names(ROOT / "tools/names.tsv")
+    names = {name: va for va, name in table}
+    luma, chroma = names["jpeg_still_luma_qtable"], names["jpeg_still_chroma_qtable"]
+    assert {luma, chroma} <= table.data
+    assert luma % 2 == chroma % 2 == 1
+    still = ivt.parse_qtables(fw, luma_va=luma, chroma_va=chroma)
+    assert still["luma"] == q["luma"] and still["chroma"] == q["chroma"]
+    assert callers.find_callers(fw, names["jpeg_rate_control_pass2"]) == ([], ["0x104cd022"])
+    assert callers.find_callers(fw, 0x104CD650) == ([], [])
 
     avi = ivt.parse_avi_templates(fw)
     assert avi["has_opendml"] is True

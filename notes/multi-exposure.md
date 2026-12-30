@@ -83,6 +83,8 @@ For three images the sum of the requested weights is 126 on a scale where 128 re
 
 ## Completion and early stops
 
+Four more [JPEG feedback](jpeg-feedback.md) runs vary lengths and error signals. Their totals are separate.
+
 The complete cases select JPEG (2 or 6), PEF (3), DNG (4 or 8), PEF+JPEG (5 or 7) and DNG+JPEG (9). Auto EV Adjustment is off for 2, 5 and 8 and on for the others. Both early stops use JPEG with adjustment on. Together these cases submit 47 exposures, including 37 blends. They drive 2,612 paired filter interrupts, 49 development completions, 36 RAW completions, 609 preview completions and 99 JPEG completions.
 
 A normal run ends with zero remaining and zero requested, while the Body enable bit is still set. In the probe `1053628C` sets `R+418 & 4000`, clears `R+1654` and retains the final index. Sending the updated full profile clears the Body enable. The menu length is unchanged.

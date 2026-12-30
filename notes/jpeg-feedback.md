@@ -1,0 +1,106 @@
+English | [简体中文](jpeg-feedback.zh-CN.md)
+
+# Still JPEG size feedback and the two quantization engines
+
+**The nine completions in a JPEG-only [multiple exposure](multi-exposure.md) are three jobs with two size probes and one full request each.** RAW+JPEG adds a fourth job. Returning an error on every request still lets the worker report the end of the sequence. The zero lengths remain visible to the next stage.
+
+Run `tools/fremu/build.sh --boot-probe` after preparing the [1.07 images](README.md). [K5JpegChecks](../tools/fremu/K5JpegChecks.java) starts at FR80 reset and invokes individual routines at the first task. [K5JpegOutputChecks](../tools/fremu/K5JpegOutputChecks.java) additionally requires the Body image. It observes stock jobs under the scheduler and provides device IRQs and lengths. No pixel compression, SD data or physical timing is simulated.
+
+Addresses, field offsets, opcodes and IRQ numbers below are hexadecimal. Sizes, task IDs, quality parameters and percentages are decimal.
+
+## 1. Two copies of the quantization tables
+
+| | First unit | Unit used by task 21 |
+|---|---|---|
+| Job setup | `10520854` | `10521ED0` |
+| Table builder | `10521328` | `1052241A` |
+| Luma and chroma in ROM | `1078E2B8 / 1078E2F8` | `1078E551 / 1078E591` |
+| Selector and jump table | `10691124 / 107C29E8` | `10691AAC / 107C2B10` |
+| Active table addresses | `40030100 / 40030140` | `40150100 / 40150140` |
+
+The corresponding 64-byte ROM tables are identical. Each routine uses the same integer formula for all 10,000 inputs tested. The check clears both output banks before each call pair and compares 2,560,000 bytes. For base coefficient `b` and quality `q` in 1 through 10000 the result is
+
+```text
+scale = 500000 // q                  if q <= 5000
+        (10000 - q) // 50           otherwise
+value = min(255, max(1, (b * scale + 50) // 100))
+```
+
+At 5000 the bytes match ROM. At 10000 every byte is 1. At 100 all 128 bytes are 255. Quantization can hide small changes to the requested quality. For example 9495 and 9500 both give a scale of 10.
+
+The first unit also receives four Huffman tables. `1078E338` and `1078E408` each contain a DC selector, 16 counts, 12 symbols, an AC selector, 16 counts and 162 symbols. The test compares counts and symbols at `40030200/10/20/30` and `40030300/10/20/30`. `1078E366` starts the luma AC symbols and `1078E436` the chroma AC symbols. The still table routine visits only selectors 0 and 1 on the second unit.
+
+## 2. Jobs and callbacks
+
+Let `I` denote the [image object](multi-exposure.md) and `J = I+1940`. `10515876 → 1050E4E4` prepares `J` and sends `00C00002`. Task 21 dispatches at `104CC93C`. Its four input pointers start at `J+00`, the four output pointers at `J+10`, the four enable bytes at `J+20`. The following rows are in execution order for the default preset.
+
+| Slot | Enabled for | Input at `I+` | Output at `I+` | Width × height, stride | Target / limit in bytes | Callback |
+|---:|---|---|---|---|---:|---|
+| 0 | JPEG or RAW+JPEG | `CC8` | `DA8` | 4928 × 3264, 4992 | 7,148,896 / 9,293,568 | `03000003` |
+| 3 | PEF or DNG with or without JPEG | `D38` | `DFC` | 4928 × 3264, 4992 | 1,376,256 / 1,507,328 | `03000005` |
+| 1 | All three modes | `D00` | `DC4` | 640 × 480, 640 | 38,912 / 40,960 | `03000004` |
+| 2 | All three modes | `D1C` | `DE0` | 160 × 120, 160 | 7,168 / 8,192 | `03000002` |
+
+Each output holds a buffer pointer, target `T`, limit `L` and final length in four words. The input width and height describe the JPEG request. The earlier preview transfer has 424 active lines. `104CCFEE` runs once per enabled slot. Even disabled slots produce the corresponding notification. Only the last one goes through `10513EFC → 1051443A → 1050E554` to collect the four lengths.
+
+### Two measurements before the full request
+
+`104CD310` starts with `q = 9500`. For each probe the device descriptor at R6 on entry to `10521ED0` holds the quality at `+20`, sample flag 1 at `+24` and factor at `+25`. Measured length `m` becomes an estimated size `M`. For width above 640 the factor is 8 and `M = 64m`. At 640 it is 2 and `M = 4m`. Below 640 it is zero and `M = m`. Both bytes are zero for the full request and retries.
+
+1. `104CB228` takes the target and first estimate. For positive estimates use `x = T/M` and truncate `100x` to an integer `p`. The range 90–110 retains 9500. At 46 or less, and at exact ratio 2, a lookup uses `trunc(1000x)` in the first curve. Above 193, except for the exact ratio just mentioned, the result is 10000. The other cases use the polynomial below, multiplied by 100, truncated and bounded to 100–10000.
+2. After the second measurement, `104CD49E..104CD4FC` compares the low 32 bits of `100M` with `floor(70T/100)`. Below this threshold `104CB4CE` looks up the second curve with the **first** estimate for widths of at least 640. For the 160-wide thumbnail the second length has overwritten the saved estimate. At or above the threshold `104CB5BA` adjusts the current quality using `p` calculated from the second estimate.
+3. `104CCFEE` now issues the full request and stores its returned length. The [worker checks](../tools/fremu/K5JpegOutputChecks.java) compare the actual DQT bytes after startup on every request, including retries.
+
+```text
+-27.893 x^6 + 220.75 x^5 - 719.19 x^4 + 1238.6 x^3
+            - 1198 x^2 + 630.06 x - 49.384
+```
+
+The threshold is much smaller than 70% of the target. Compare second-probe lengths 781 and 782 for slot 0, 150 and 151 for slot 3, 68 and 69 for slot 1, and 50 and 51 for slot 2. In each pair the first selects the fallback curve, the second selects adjustment. This check uses the instructions and register values. Hardware error frequency is unknown.
+
+The curves occupy 101 words each at `1000C100 / 1000C294`, copied to `C0005A88 / C0005C1C` at boot. The second has `80, 850, 89` at indices 5–7. Its search returns the last midpoint and stops when the bounds meet. Whenever it visits index 6, the bounds are 6 and 7, so either branch ends the search there. With 85 substituted in the emulated RAM copy, all 2,201 tested inputs gave the same results as before. The check restores the original value.
+
+## 3. Where the quality jumps
+
+This resolves [S3-B2](firmware-bugs-and-audit.md). The shared adjustment routine has callers at `104CC620` and `104CD520`. The following table describes the latter call from the still worker. It uses the integer percentage `p = trunc(100 × target / estimate)`, with an incoming quality in 100–10000.
+
+| `p` | Change before final bounds |
+|---|---|
+| 0–89 | −200 below 8000, −50 below 9000, −30 below 9500, otherwise −100 |
+| 90–94 | −70 below 8000, −50 below 9000, otherwise −5 |
+| 95–105 | 0 |
+| 106–110 | +70 below 8000, +50 below 9000, otherwise +5 |
+| 111–140 | +100 below 9500, otherwise +50 |
+| 141 and above | +200 below 9500, otherwise +50 |
+
+The overlap at `104CB6A2` is a delay slot that also serves as a branch target. Check the branches against register values. The apparently reversed comparisons around `104CB6B4..104CB716` are outside the 95–105 deadband. With the stated input bounds the final checks give the expected result on those two adjacent ranges.
+
+There is a separate edge case. Below 90%, `104CB648..104CB65C` subtracts 200 from a quality below 8000. For 100–199 the unsigned subtraction wraps. The lower-bound test accepts that large word, and `104CB71C..104CB73E` limits it to **10000**. For inputs 200–300 the result is 100. The direct test checks all 201 values at 89%.
+
+This also reaches the device under the stock scheduler. In the PEF+JPEG case, slot 3 uses target 1,376,256. A first synthetic length of 400,000 gives an estimate of 25,600,000 and changes 9500 to 100. The next length of 24,000 gives 1,536,000 and an integer percentage of 89. The full request uses 10000. Its 128 active table bytes are all 1. This proves the software path under supplied feedback. No on-camera data establishes that these two measurements arise from the same scene. No firmware patch is applied.
+
+### Reuse and retries are separate operations
+
+The call at `104CD022` targets **`104CD606`**. The older symbol at `104CD650` was an instruction inside one branch. When the request and the preceding latch at `C0005DB0` both select reuse, the routine receives the previous quality and the previous full length as a percentage of its target. The fraction has the opposite orientation to the adjustment above. It leaves 99–101 unchanged, decreases quality above 101 and increases it below 99. The test calls this helper directly over 256 percentage values. The ten default series use fresh probes.
+
+- The first full request accepts `0 < length <= L`. Zero or a value above `L` calls `104CD52E → 104CD13A`. These retries require `0 < length < L` to exit early. The worker subtracts 500 for the two large slots in the tested configuration and 1000 for the two small ones, with a floor of 100. The third selector in the code subtracts 2000.
+- In slot 0, two probes of 120,000 produce qualities 9500 and 9500, then 9495 for the full request. Returning `L+1`, `L` and `L−1` in sequence requests 8995 and then 8495. The second full-size output in this run accepts exactly `L` on its first full request.
+- IRQ `28` uses pending bit 10 at `580`. A completion at `40150402` with status `80` results in `80000023 → 02060001` and reads the 24-bit length at `4015000B..0D`. A separate error at `40150FF6` with mask `2000` enabled at `40150FF4` results in `80000024 → 02060002`. `10521E0A` stops the unit and the task treats the result as zero.
+- With only errors for JPEG, task 21 consumes 23 interrupts for slot 0, 13 for slot 1 and 13 for slot 2. In each case the two failed probes still produce a full request at 9900. Each slot finally returns quality 100 and length zero. The run still reports all four notifications.
+
+## 4. The next task receives a budget
+
+`1050E554` copies the four slot lengths to `I+290..29C` in slot order. In the tested preset, let `s0..s3` denote those lengths.
+
+| Interim word | Value in the test |
+|---|---|
+| `I+B20` | JPEG reservation `DFFF` plus `s0 + s2` |
+| `I+B24` for PEF | `20000` plus `s2 + s3` and the synthetic 32-byte RAW result |
+| `I+B24` for DNG | `30000` plus `s3`, 57,600 RGB thumbnail bytes and `4992 × 3284 × 2` bytes |
+| `I+B1C` | Sum of the enabled JPEG and RAW budgets |
+
+After the 49 errors the JPEG reservation is still `DFFF` even though the payload lengths are zero. `105158BE → 1050E6B6` hands `I+1970` to task 30 as `00800001`. In the no-card setup, `104D272A` rejects the group. Worker 5 also sees `1056B9B2` return zero at `105924F4`. Task 30 sends `00800001` back to the controller, which clears the budgets and advances the plan. This completion gives no evidence of a saved file.
+
+Ghidra 12.2 can stop decompiling `104D2CB4` at overlapping instructions. A separate read-only project with `DecompileOptions.setMaxBadData(32)` recovered the grouping logic. Check the delay slots at `104D2CCA..104D2CCC` and `104D33AA..104D33B4` against the instructions. In the emulator inspect the binding arguments at `104D2CFE` and its result at `104D2D00`.
+
+The four additional paired captures exercise capacity boundaries, both sides of the probe cutoff and continuous errors. They contribute 18, 12, 16 and 49 device events, respectively, in addition to the 99 fixed-length events in the multiple-exposure tests.

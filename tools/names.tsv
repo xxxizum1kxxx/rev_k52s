@@ -666,7 +666,7 @@
 10233dea	ci_screen_on_hide
 1049cbd6	body_ipc_cmd_1049cbd6
 104cb5ba	jpeg_rate_control_loop
-104cd650	jpeg_rate_control_pass2
+104cd606	jpeg_rate_control_pass2
 1050a5b8	isp_dfs_tv_ratio_calc
 1050fc02	isp_setup_7stage_gain
 105103f4	isp_bayer_filter_gate
@@ -1367,3 +1367,36 @@
 1078cf70	isp_plan_step_table	data
 1078f584	capture_ui_event_table	data
 107a2ae8	multi_exposure_link_vtable	data
+1000c100	jpeg_quality_initial_curve	data
+1000c294	jpeg_quality_fallback_curve	data
+104cb228	jpeg_estimate_initial_quality
+104cb4ce	jpeg_lookup_fallback_quality
+104ccfee	jpeg_still_encode_slot
+104cd13a	jpeg_still_encode_retry
+104cd310	jpeg_still_sample_twice
+104cd52e	jpeg_still_reduce_until_fit
+104d16c8	media_output_reply
+104d2bc4	media_output_refresh_status
+104d2cb4	media_prepare_file_group
+1050e4e4	isp_build_jpeg_job
+1050e554	isp_collect_jpeg_lengths
+1050e6b6	isp_build_media_job
+1050e922	isp_clear_media_job
+10515876	isp_enqueue_jpeg
+105158be	isp_enqueue_media
+10521ed0	jpeg_still_job_setup
+10522332	jpeg_still_finish_request
+105223b0	jpeg_still_stop_on_error
+1052241a	jpeg_still_build_qtables
+1059148a	media_queue_status_request
+105916c2	media_service_dispatch
+105924d4	media_query_status
+10691aac	jpeg_still_select_qtable
+1078e338	jpeg_huffman_luma	data
+1078e366	jpeg_luma_ac_symbols	data
+1078e408	jpeg_huffman_chroma	data
+1078e551	jpeg_still_luma_qtable	data
+1078e591	jpeg_still_chroma_qtable	data
+10794da8	media_service_dispatch_table	data
+107c29e8	jpeg_table_selector_cases	data
+107c2b10	jpeg_still_table_selector_cases	data

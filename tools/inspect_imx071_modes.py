@@ -301,13 +301,13 @@ CONFIRMED_BUGS: list[dict[str, str]] = [
         "id": "S3-B2",
         "cpu": "FR80",
         "severity": "MED",
-        "va": "0x104CB6B4..0x104CB716",
-        "summary": "Swapped max(100)/min(10000) clamps in M-JPEG Q rate-control 95..105% band",
+        "va": "0x104CB648..0x104CB65C, 0x104CB71C..0x104CB73E",
+        "summary": "JPEG quality 100..199 wraps to 10000 when target/estimate is below 90%",
         "status": "WONTFIX",
         "fix_stage": "",
         "reason": (
-            "Function exit clamp at 0x104CB718 already enforces [100, 10000]; altering the "
-            "deadband unnecessarily shifts stock M-JPEG bitrate fluctuations."
+            "The 95..105% band preserves quality. Task 21 reproduces the unsigned subtraction "
+            "with synthetic still JPEG lengths. Real camera feedback for this case is unknown."
         ),
     },
     {

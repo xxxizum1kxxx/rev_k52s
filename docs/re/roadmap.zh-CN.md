@@ -2,7 +2,7 @@
 
 # PENTAX K-5 IIs 1.07 逆向工程路线图与完成状态
 
-> 本文件专用于跟踪 PENTAX K-5 IIs（固件 1.07）三核逆向工程各阶段的完成状态与开放线索：FR80 主 SoC（**`1369`** 个已验证符号）+ 富士通 FR `MB91Fxxx` 机身控制 CPU（**`260`** 个已命名地址）+ 富士通 FM3 ARM Cortex-M3 防抖副核（**`63`** 个已命名地址），合计 **`1692` 个已命名地址（按处理器分别去重）**。基于上述逆向成果构建的模块化固件改进（Bug 修复、胶片模拟与视频增强）已独立归口至 [../mods/README.zh-CN.md](../mods/README.zh-CN.md)。
+> 本文件专用于跟踪 PENTAX K-5 IIs（固件 1.07）三核逆向工程各阶段的完成状态与开放线索：FR80 主 SoC（**`1402`** 个已验证符号）+ 富士通 FR `MB91Fxxx` 机身控制 CPU（**`260`** 个已命名地址）+ 富士通 FM3 ARM Cortex-M3 防抖副核（**`63`** 个已命名地址），合计 **`1725` 个已命名地址（按处理器分别去重）**。基于上述逆向成果构建的模块化固件改进（Bug 修复、胶片模拟与视频增强）已独立归口至 [../mods/README.zh-CN.md](../mods/README.zh-CN.md)。
 
 ---
 
@@ -49,6 +49,7 @@
 - [静态拍摄联调](../../notes/still-capture.zh-CN.md)核对设置和报告的采集时机、RAW 完成中断，以及 PEF 的 162 项和 DNG 的 204 项文件头记录。
 - [间隔拍摄](../../notes/interval-shooting.zh-CN.md)与[时钟测试](../../notes/rtc-calendar.zh-CN.md)覆盖跨日等待、张数回传和日期保存失败。
 - [多重曝光](../../notes/multi-exposure.zh-CN.md)追踪菜单张数、机身倒数、RAW 合成系数和中途停止后的显影。
+- [JPEG 长度反馈](../../notes/jpeg-feedback.zh-CN.md)核对两套量化表、质量下溢、编码重试和介质状态检查。
 - **P0-1..P2-5（Phase 1）**：机身 CPU Ghidra/FrEmulator 复位（`--body-cpu`）、OSD `24×48` 字库引擎（`--osd-demo`）、`TBR @ 0x10001C00`（`--boot-probe`）、`0x10100000` UI 资源头（`tools/inspect_blob_101.py`）与 USB `PC VENDOR` 处理表。
 - **P2-6（阻塞：缺本地样本）**：K-5 1.16（`k5_v116m.zip`）跨代符号移植（待本地存放 `k5_v116m.zip` 后运行 `tools/port_names.py`）。
 
