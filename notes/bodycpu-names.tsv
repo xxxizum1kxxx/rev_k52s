@@ -250,3 +250,12 @@
 000d9a7a	ipc_set_interval_wait_minutes
 000d9a98	ipc_set_interval_wait_hours
 000ec634	timer_register_table
+0009a408	multi_exposure_decrement
+0009cdda	multi_exposure_clear
+0009ce12	multi_exposure_apply_enable
+000ae5e0	multi_exposure_update_remaining
+000d7d48	ipc_receive_camera_status
+000d986a	ipc_set_multi_exposure_enable
+000d9894	ipc_set_multi_exposure_count
+000d9ab6	ipc_set_capture_formats
+000dea80	report_multi_exposure_remaining

@@ -2,7 +2,7 @@
 
 # PENTAX K-5 IIs 1.07 逆向工程路线图与完成状态
 
-> 本文件专用于跟踪 PENTAX K-5 IIs（固件 1.07）三核逆向工程各阶段的完成状态与开放线索：FR80 主 SoC（**`1292`** 个已验证符号）+ 富士通 FR `MB91Fxxx` 机身控制 CPU（**`251`** 个已命名地址）+ 富士通 FM3 ARM Cortex-M3 防抖副核（**`63`** 个已命名地址），合计 **`1606` 个已命名地址（按处理器分别去重）**。基于上述逆向成果构建的模块化固件改进（Bug 修复、胶片模拟与视频增强）已独立归口至 [../mods/README.zh-CN.md](../mods/README.zh-CN.md)。
+> 本文件专用于跟踪 PENTAX K-5 IIs（固件 1.07）三核逆向工程各阶段的完成状态与开放线索：FR80 主 SoC（**`1369`** 个已验证符号）+ 富士通 FR `MB91Fxxx` 机身控制 CPU（**`260`** 个已命名地址）+ 富士通 FM3 ARM Cortex-M3 防抖副核（**`63`** 个已命名地址），合计 **`1692` 个已命名地址（按处理器分别去重）**。基于上述逆向成果构建的模块化固件改进（Bug 修复、胶片模拟与视频增强）已独立归口至 [../mods/README.zh-CN.md](../mods/README.zh-CN.md)。
 
 ---
 
@@ -48,6 +48,7 @@
 - [主核调度实验](../../notes/rtos-scheduling.zh-CN.md) 从复位跑到 60 个工作任务，验证镜头校正作业的邮箱、事件标志和设备中断。
 - [静态拍摄联调](../../notes/still-capture.zh-CN.md)核对设置和报告的采集时机、RAW 完成中断，以及 PEF 的 162 项和 DNG 的 204 项文件头记录。
 - [间隔拍摄](../../notes/interval-shooting.zh-CN.md)与[时钟测试](../../notes/rtc-calendar.zh-CN.md)覆盖跨日等待、张数回传和日期保存失败。
+- [多重曝光](../../notes/multi-exposure.zh-CN.md)追踪菜单张数、机身倒数、RAW 合成系数和中途停止后的显影。
 - **P0-1..P2-5（Phase 1）**：机身 CPU Ghidra/FrEmulator 复位（`--body-cpu`）、OSD `24×48` 字库引擎（`--osd-demo`）、`TBR @ 0x10001C00`（`--boot-probe`）、`0x10100000` UI 资源头（`tools/inspect_blob_101.py`）与 USB `PC VENDOR` 处理表。
 - **P2-6（阻塞：缺本地样本）**：K-5 1.16（`k5_v116m.zip`）跨代符号移植（待本地存放 `k5_v116m.zip` 后运行 `tools/port_names.py`）。
 
@@ -57,5 +58,5 @@
 
 1. **K-5 1.16 跨代移植（P2-6）**：本地导入 `k5_v116m.zip` 后执行 `tools/port_names.py`。
 2. **实机台架测量项**：`WM8978` 从机 48 kHz 对应的 `0x5C009000/04` 分频位（需示波器/逻辑分析仪；`1080p30 / YUV 4:2:2 / 48p` 的 PRIME II 与 SDHC 吞吐极限、`WM8978` 手动 PGA + `R0x2F/30=0x100` ALC-OFF、`LV_SVR_SHR_SETTING` IMX071 硅片边界与 `AUTORUN.541` 无数据线 `boot_class` 路径均已**完成实机验证**，详见 [video-mjpeg-and-limits.zh-CN.md](../../notes/video-mjpeg-and-limits.zh-CN.md)、[video-audio-hdmi-isp.zh-CN.md](../../notes/video-audio-hdmi-isp.zh-CN.md)、[video-sensor-and-raw.zh-CN.md](../../notes/video-sensor-and-raw.zh-CN.md) 与 [autorun.zh-CN.md](../../notes/autorun.zh-CN.md)）。
-3. **机身 CPU 底层线圈驱动**：物理螺杆/SDM/光圈拨杆/EFCS 线圈例程及间隔拍摄/多重曝光（`2..9`）运行时钳位。
+3. **机身 CPU 底层驱动**　核对螺杆、SDM、光圈拨杆和快门的实际波形，追踪真实快门信号如何触发间隔拍摄和多重曝光计数。
 4. [静态 RAW 封装](../../notes/still-raw-storage.zh-CN.md)已验证 PEF/DNG 目录、状态 1 的回退路径和 MakerNote 偏移。[镜头校正](../../notes/lens-correction.zh-CN.md)已从机身参数追至 FR80 网格及中断回调。后续可用相机生成的文件核对编码条带和镜头参数，并确认回退触发条件及实际插值结果。
