@@ -37,9 +37,9 @@ The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at
 ## Ghidra analysis (`notes/ghidra_report.txt`)
 
 - `tools/gen_seeds.py` produced [9809 seed addresses](seed_functions.txt). Recognizing consecutive `LDI:32` instructions and register saves before RP recovered 295 candidates while retaining all 9,514 original addresses. Ghidra 12.2 created all 9,809 entries with `SeedFunctions.java` under `-noanalysis` in an isolated project. The following figures are historical. One Ghidra 12.2 analysis recorded **33,933 functions** and **1,545,252 instructions**. The [archived report](ghidra_report.txt) is a separate snapshot with 33,927 functions and 1,537,956 instructions. The error counts below come from that snapshot.
-- `SetupK5MemoryAndNames.java` maps `IO_LO`, `SRAM`, `SDRAM_POOLS`, `SDRAM_WORK` and `IO_HI`. The current [FR80 symbol table](../tools/names.tsv) has 1089 entries. The 34 ROM data addresses marked `data` in column three receive labels in Ghidra and `NSTUB_DATA` declarations in the C header.
+- `SetupK5MemoryAndNames.java` maps `IO_LO`, `SRAM`, `SDRAM_POOLS`, `SDRAM_WORK` and `IO_HI`. The current [FR80 symbol table](../tools/names.tsv) has 1158 entries. The 41 ROM data addresses marked `data` in column three receive labels in Ghidra and `NSTUB_DATA` declarations in the C header.
 - 2,381 decode failures, of which 2,363 are in the `0x10100000–0x101DFFFF` packed data area (data mistaken for code). The main code area `0x10200000–0x106FFFFF` has only 2.
-  An isolated import reproduced all 1055 function names and 34 data labels. Check the disassembly when reading inferred signatures and delay slots. For example, `0x101F531A` is a branch target in a delay slot and Ghidra can omit the R5 byte count at `0x101F52B4`.
+  An isolated import reproduced all 1117 function names and 41 data labels. Check the disassembly when reading inferred signatures and delay slots. For example, `0x101F531A` is a branch target in a delay slot and Ghidra can omit the R5 byte count at `0x101F52B4`.
 - Decompilation works, e.g.:
   - `FUN_10245f40`: `ui_show_debug_mode_label`, shows `"DEBUG MODE"` when `_DAT_c000468c` is 0, otherwise `"PC VENDOR"`
   - `FUN_1060f57a`: builds the debug script file name from `C:\%08d.%03d`
@@ -75,7 +75,7 @@ The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at
 - [camera-subsystems.md](camera-subsystems.md): settings store, flash partitions, `InternalCmdBroker`, USB/`PC VENDOR` broker, Body-CPU IPC, capture/LV/SR hooks
 - [code-exec-and-patching.md](code-exec-and-patching.md): SD/USB code-load audit, crypto signature audit, ROM caves, in-memory hook PoC (`--hook-demo`), and symbolic FR80 assembler + interactive ML OSD menu PoC (`tools/fr80_asm.py`, `--menu-demo`)
 - [camera-logs-and-adj.md](camera-logs-and-adj.md): `KB541CAM.LOG`, `KB541.ADJ`, and `KB541CPU.ADJ` layouts and read-only parser (`tools/parse_cam_log.py`)
-- [k5iis_107_stubs.h](k5iis_107_stubs.h): Magic Lantern-style C stubs header generated from `tools/names.tsv` (**1089** verified FR80 symbols; **1328** distinct addresses counted per CPU) via `tools/gen_stubs.py`
+- [k5iis_107_stubs.h](k5iis_107_stubs.h): Magic Lantern-style C stubs header generated from `tools/names.tsv` (**1158** verified FR80 symbols; **1441** distinct addresses counted per CPU) via `tools/gen_stubs.py`
 - [sd-file-entrypoints.md](sd-file-entrypoints.md): every SD-card entry file (`KBCHG.BIN`, `NOWAIT`, `C:\%08d.bin`/`.jpg`, `WRITE_CF_VNDR`)
 - [debug-script.md](debug-script.md): factory script file name, entry conditions, command table, execution semantics
 - `emulate_parse_all.txt`: P-code emulation results

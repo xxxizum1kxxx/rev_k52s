@@ -32,15 +32,31 @@
 
 ### FrEmulator 动态验证（`tools/fremu/build.sh --body-cpu`）
 
-`K5BodyCpuHarness.java` 将 `fw/bodycpu_fr.bin` 装入 `0x00080000`，映射可执行内部 RAM `0x00030000–0x00047FFF`，预置 BSS 哨兵（`0x0003FFBC = 0xDEADBEEF`），从复位向量 `0x0008B55C` 直接执行：
+[K5BodyBootChecks](../tools/fremu/K5BodyBootChecks.java) 将原厂机身镜像装入 `0x80000`，映射可执行 RAM `0x30000..0x47FFF` 和低地址寄存器窗口，设置复位 TBR。执行复位向量前，先填充 `0x34000..0x3FFFF` 的全部 48 KiB。
+
 ```text
 Body-CPU magic="OIOSMUO" model="PENTAX K-5II s" code=541 (0x21D) scriptId=77681
 TBR=0x000FFC00 reset=0x0008B55C uniqueNonDefaultISRs=14
 ADJ@0x000F8000 hdr=[0x00000006, 0x002F0000]
 Reset slice steps=40827 stopPc=0x0003E30A sp=0x0003FFE4 bss_word=0x00000000
+Body reset: 49152 bytes cleared, 3866 bytes copied across 3 regions [PASS]
+Body startup: 7266408 steps to 80080, 32 ADC samples, 470 serial transfers [PASS]
 PASS: Body-CPU FR image verified and reset slice executed in FrEmulator.
 ```
-复位代码依次设置 `SP = 0x0003FFFC`、清零 BSS（`0xDEADBEEF → 0x00000000`）、自 `0x000FCA54` 拷贝初始化数据，随后跳入驻留 RAM 的引导桩 `0x0003E30A`（`RP = 0x000C68CA`）。
+
+到达 `0x8B576` 时，原厂代码已将 SP 设为 `0x3FFFC`，并清零全部 49,152 字节。测试随后用每个 ROM 源字节的按位反值预填复制目标，在 `0x8B61E` 逐字节核对三段复制区，并验证 `0x3EA52` 处的两字节间隙仍为零。
+
+| ROM 源地址 | RAM 目标地址 | 字节数 |
+| --- | --- | --- |
+| `0xFCAB4` | `0x3F2A0` | `0x468` |
+| `0xFC000` | `0x3E000` | `0xA52` |
+| `0xFCA54` | `0x3EA54` | `0x60` |
+
+`0xC68C8` 调用第二段复制区内的 `0x3E30A`，参数为 3，RP 为 `0xC68CA`。执行两段 RAM 例程后，`0320` 的半字为 `0F00`。测试将 `0510` 的时钟请求 `E0,E2` 同步至 `0511`，在 `00F2` 提供两次就绪读数，以 512 作为 32 次十位 ADC 转换的结果。串行外设 `0074,0060,008C` 各完成 250、4、216 次交换，返回数据为零。这些外设输入是合成的，固件执行原有循环和调用。
+
+硬件初始化例程 `0xC6C72` 返回 `0xC6C32`，随后经过 `0x80382 → … → 0x80536 → 0x801A6`。`0x801AA` 的相对调用到达 **`0x80080`**，R4 为 9，RP 为 `0x801AC`。回归测试在执行目标指令前停止。继续运行原厂镜像时，FrEmulator 在 `0x80086` 遇到不支持的指令。镜像哈希与第 1 节相符。未假设该调用的返回值。这段复位跟踪还未到达[通信实验](cpucom.zh-CN.md)的 `0xC6EB4`，步数仅适用于本次模拟器及输入。
+
+另一个临时 Ghidra 12.2 工程按上表复制 RAM，并在 `-noanalysis` 下单独核对 [机身符号表](bodycpu-names.tsv)。208 个函数入口和 11 个不同的数据表地址都匹配。`0xF5FA4` 有两个名字，`0xD6C00` 是 `0xD6BA2` 内的指令位置，因此共有 221 个名字、220 个地址。这组核对不包含第 1 节历史统计中的全部函数。
 
 ## 3. FR80 请求与机身 CPU 分发
 

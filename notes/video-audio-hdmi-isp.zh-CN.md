@@ -65,7 +65,7 @@ PASS: FR80 Video Assist HUD rendered cropmarks, zebra, peaking, VU bars, and tex
 
 ### Rack Focus（A → B 预设拉焦）可行性
 
-`(ContrastAfService)`（`0x106389E2..0x10638CA2`）、`(ContrastAfDetection)`（`0x1063DBA2`）、`(TrackObjectPipeService)`（`0x106378BC`）与 `(FaceDetectPipeService)`（`0x106406C6`）已提供完整的 Live View 反差对焦评分与目标跟踪；镜头对焦马达指令经 FR80 → 机身控制 CPU IPC 下发（[lens-and-body-ipc.zh-CN.md](lens-and-body-ipc.zh-CN.md)）。要落地平滑 A → B 拉焦，需进一步定名机身控制 CPU `0x000F5FA4` 主分发表（342 项）中的对焦马达指令码。
+`(ContrastAfService)`（`0x106389E2..0x10638CA2`）、`(ContrastAfDetection)`（`0x1063DBA2`）、`(TrackObjectPipeService)`（`0x106378BC`）与 `(FaceDetectPipeService)`（`0x106406C6`）已提供完整的 Live View 反差对焦评分与目标跟踪；镜头对焦马达指令经 FR80 → 机身控制 CPU IPC 下发（[lens-and-body-ipc.zh-CN.md](lens-and-body-ipc.zh-CN.md)）。要落地平滑 A → B 拉焦，需进一步定名机身控制 CPU `0x000F5FA4` 镜头分发表（连续 342 个指针中的前 64 项）中的对焦马达指令码。
 
 ## 5. Wave 2.5 更新：Wolfson `WM8978` 音频编解码器与低有效 Clean HDMI
 

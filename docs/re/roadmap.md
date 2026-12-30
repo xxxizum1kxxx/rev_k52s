@@ -2,7 +2,7 @@ English | [简体中文](roadmap.zh-CN.md)
 
 # PENTAX K-5 IIs 1.07 Reverse-Engineering Roadmap & Status
 
-> Tracks reverse-engineering milestones across the triple-CPU architecture of the PENTAX K-5 IIs (v1.07): FR80 main SoC (`1089` verified symbols), Fujitsu FR `MB91Fxxx` Body-CPU (`176` named addresses), and Fujitsu FM3 ARM Cortex-M3 SR Sub-CPU (`63` named addresses) — **`1328` named addresses in total**. For modular firmware improvements built upon this research, see [../mods/README.md](../mods/README.md).
+> Tracks reverse-engineering milestones across the triple-CPU architecture of the PENTAX K-5 IIs (v1.07): FR80 main SoC (`1158` verified symbols), Fujitsu FR `MB91Fxxx` Body-CPU (`220` named addresses), and Fujitsu FM3 ARM Cortex-M3 SR Sub-CPU (`63` named addresses) — **`1441` named addresses in total**. For modular firmware improvements built upon this research, see [../mods/README.md](../mods/README.md).
 
 ---
 

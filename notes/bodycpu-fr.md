@@ -32,15 +32,31 @@ The hardware default `TBR` (`0x000FFC00`, file offset `0x7FC00`) holds 66 valid 
 
 ### FrEmulator verification (`tools/fremu/build.sh --body-cpu`)
 
-`K5BodyCpuHarness.java` loads `fw/bodycpu_fr.bin` at `0x00080000`, maps executable internal RAM `0x00030000–0x00047FFF`, seeds a BSS sentinel (`0xDEADBEEF` at `0x0003FFBC`), and executes from reset `0x0008B55C`:
+[K5BodyBootChecks](../tools/fremu/K5BodyBootChecks.java) loads the stock Body image at `0x80000` with executable RAM `0x30000..0x47FFF`, a low register window and the reset TBR. It presets all 48 KiB at `0x34000..0x3FFFF` before running the reset vector.
+
 ```text
 Body-CPU magic="OIOSMUO" model="PENTAX K-5II s" code=541 (0x21D) scriptId=77681
 TBR=0x000FFC00 reset=0x0008B55C uniqueNonDefaultISRs=14
 ADJ@0x000F8000 hdr=[0x00000006, 0x002F0000]
 Reset slice steps=40827 stopPc=0x0003E30A sp=0x0003FFE4 bss_word=0x00000000
+Body reset: 49152 bytes cleared, 3866 bytes copied across 3 regions [PASS]
+Body startup: 7266408 steps to 80080, 32 ADC samples, 470 serial transfers [PASS]
 PASS: Body-CPU FR image verified and reset slice executed in FrEmulator.
 ```
-The reset code initializes `SP = 0x0003FFFC`, zeroes BSS (`0xDEADBEEF → 0x00000000`), copies initialized data from `0x000FCA54`, and jumps into its RAM-resident boot stub at `0x0003E30A` (`RP = 0x000C68CA`).
+
+At `0x8B576` the original code has set SP to `0x3FFFC` and cleared all 49,152 bytes. The test then fills each copy destination with the inverse of the corresponding ROM byte. It checks all three copies at `0x8B61E` and the two-byte gap at `0x3EA52`.
+
+| ROM source | RAM destination | Byte count |
+| --- | --- | --- |
+| `0xFCAB4` | `0x3F2A0` | `0x468` |
+| `0xFC000` | `0x3E000` | `0xA52` |
+| `0xFCA54` | `0x3EA54` | `0x60` |
+
+The call at `0xC68C8` enters the second copy at `0x3E30A` with argument 3 and RP `0xC68CA`. After the two RAM routines, the word at `0320` is `0F00`. The test mirrors clock requests `E0,E2` from `0510` to `0511`, supplies two ready reads at `00F2`, and completes 32 ten-bit ADC conversions with sample 512. Serial peers at `0074,0060,008C` supply zero data for 250, 4 and 216 transfers. These are synthetic peripheral inputs. The firmware executes the original loops and calls.
+
+The hardware initialization routine `0xC6C72` returns to `0xC6C32`. The application then calls `0x80382 → … → 0x80536 → 0x801A6`. The relative call at `0x801AA` reaches **`0x80080`** with R4 = 9 and RP `0x801AC`. The regression stops before executing this target. Continuing in the stock image produced an unsupported instruction at `0x80086` in FrEmulator. The image hash matches section 1. No return value is assumed. This trace does not reach the [CPUCOM experiment](cpucom.md) at `0xC6EB4`. The reported step counts apply to this emulator and these inputs.
+
+A separate Ghidra 12.2 import reproduced the three RAM copies and checked the [Body symbol table](bodycpu-names.tsv) under `-noanalysis`. All 208 function entries and 11 distinct table addresses matched. `0xF5FA4` has two names and `0xD6C00` labels an instruction inside `0xD6BA2`, giving 221 names at 220 addresses. This targeted import covers a subset of the historical analysis in section 1.
 
 ## 3. FR80 requests and Body-CPU dispatch
 

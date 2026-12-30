@@ -1087,3 +1087,72 @@
 1058b894	mn_write_0207_lens_info
 1058c438	mn_write_022b_auto_horizontal
 1058e5fa	tiff_output_ctor
+104a3bf2	sd_set_reset
+104a3c18	sd_reset_pending
+104a3b28	sd_internal_clock_enable
+104a3b14	sd_clock_stable
+105e3970	boot_service_manager_ctor
+105e3a78	boot_get_service_slot
+105e3b46	boot_get_secondary_service
+105e3c7c	boot_start_service
+105e4b2a	boot_resolve_service_slot
+105e4b5e	boot_resolve_secondary_service
+10608958	usb_service_instance
+1060898a	usb_service_initialize
+10608ad4	usb_service_configure
+10608b06	usb_service_release
+10608b38	usb_service_start
+105f2546	usb_storage_instance
+105f2578	usb_storage_allocate_transfer
+105f261c	usb_storage_release_transfer
+105f1ff2	usb_storage_buffer_ctor
+105f22d6	usb_storage_init_sizes
+1060348a	usb_class_manager_instance
+106034bc	usb_class_manager_initialize
+1060554c	usb_protocol_factory_instance
+10605584	usb_protocol_factory_initialize
+106059de	usb_protocol_factory_release
+10607c56	usb_protocol_worker
+106030a4	usb_class_worker
+10490508	cpucom_on_irq
+104907d0	cpucom_exchange
+10491c90	cpucom_worker
+10491d2c	cpucom_process_descriptor
+104927d4	cpucom_on_request
+1049283e	cpucom_request_worker
+104911d6	cpucom_wait
+10491230	cpucom_check_rx
+1049125c	cpucom_sum8
+1049129c	cpucom_compare_sum
+104912b2	cpucom_encode_frame
+10491332	cpucom_decode_frame
+10685944	serial_irq_handler
+10686134	serial_drain_rx_fifo
+10685f80	serial_fill_tx_fifo
+10685fc0	serial_arm_rx
+10669b08	cpucom_reassemble
+1049ef00	body_send_version
+1049e4c8	body_send_state
+1049f4fa	body_dispatch_message
+1049f3d4	body_submit_message
+1049e8a0	body_ipc_send_short_settings
+1049e8ce	body_ipc_send_indexed_setting
+1049468a	body_rx_get_mode_report
+10496436	body_mode_report_ctor
+10496486	body_mode_report_dtor
+104964ba	body_mode_report_field
+1047f4ae	iso_numeric_to_code
+1047f5a4	iso_index_to_code
+104b9ef4	body_set_iso_02
+104b9bf4	body_set_iso_04
+104ba638	body_send_iso_code_02
+104ba5c0	body_send_iso_code_04
+104f4a7c	settings_apply_iso_index
+105e06e4	body_set_iso_for_reported_mode
+1077bf0c	cpucom_frame_lengths	data
+1077c910	body_mode_report_fields	data
+1077fa6c	body_request_layout	data
+1077fa84	body_settings_layout	data
+1077753c	iso_numeric_table	data
+10777afa	iso_index_codes	data
+10777b24	iso_index_values	data

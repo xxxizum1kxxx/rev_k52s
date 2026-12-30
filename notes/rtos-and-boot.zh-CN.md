@@ -10,9 +10,11 @@ K-5 IIs 1.07 固件容器（`fwdc218b.bin`，`0xAC0000` 字节）封装了三个
 
 | 段 | 容器偏移 | 目标处理器 | 基址 / 入口 | 职责 |
 | --- | --- | --- | --- | --- |
-| D | `0x000100–0x9FFFFF`（10 MB） | 富士通 FR80 / FR81 | `0x10000000` | 主 SoC（UI、文件系统、成像管线、USB、脚本/Autorun、命令代理） |
-| C | `0xA00100–0xA7FFFF`（512 KB） | 富士通 FR 系列 `MB91Fxxx`（`OIOSMUO`，大端） | 基址 `0x00080000`，`TBR` `0x000FFC00`，复位 `0x0008B55C`（`SP = 0x0003FFFC`） | 电源、快门/光圈/反光板、机身 AF 指令与 IPC；`0x000F8000–0x000FBFFF`（`0x78000–0x7BFFF`）为 `KB541CPU.ADJ` |
-| S | `0xA80000–0xABFF7F`（256 KB） | 富士通 FM3 `MB9BFxxx`（ARM Cortex-M3 LE Thumb-2） | SP `0x200037B8`，复位 `0x00000231` | 防抖（SR）、除尘、电子水平仪、天体追踪（[subcpu-arm.zh-CN.md](subcpu-arm.zh-CN.md)） |
+| D | `0x000000–0x9FFFFF`（10 MiB） | 富士通 FR80 / FR81 | `0x10000000` | 主 SoC（UI、文件系统、成像管线、USB、脚本/Autorun、命令代理） |
+| C | `0xA00000–0xA7FFFF`（512 KiB） | 富士通 FR 系列 `MB91Fxxx`（`OIOSMUO`，大端） | 基址 `0x00080000`，`TBR` `0x000FFC00`，复位 `0x0008B55C`（`SP = 0x0003FFFC`） | 电源、快门/光圈/反光板、机身 AF 指令与 IPC；`0x000F8000–0x000FBFFF`（`0x78000–0x7BFFF`）为 `KB541CPU.ADJ` |
+| S | `0xA80000–0xABFFFF`（256 KiB） | 富士通 FM3 `MB9BFxxx`（ARM Cortex-M3 LE Thumb-2） | SP `0x200037B8`，复位 `0x00000231` | 防抖（SR）、除尘、电子水平仪、天体追踪（[subcpu-arm.zh-CN.md](subcpu-arm.zh-CN.md)） |
+
+表中列出三个镜像的完整范围，包含头部或尾部。工具处理的区段从 D 和 C 的 `+0x100` 开始，S 区段在 `0xABFF7F` 结束。机身复位中复制到 RAM 的三个区段见[机身启动](bodycpu-fr.zh-CN.md)。
 
 ### 主 CPU（FR80）硬件复位与启动分发
 

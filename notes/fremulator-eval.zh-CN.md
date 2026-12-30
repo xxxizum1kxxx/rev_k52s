@@ -4,7 +4,7 @@
 
 对象：[simeonpilgrim/nikon-firmware-tools](https://github.com/simeonpilgrim/nikon-firmware-tools) 的 `Java/Emulator`。这是 Nikon Expeed（FR80 主核 + TX19 副核）的整机模拟器。问题是：它能不能直接跑 K-5 IIs 的 FR80 代码，替代或补充现在用的 Ghidra P-code 模拟（`tools/emulate_parse.py`）。
 
-结论：**能**。`ScriptMode_parse_command` 在 FrEmulator 上跑出的结果与 Ghidra P-code 模拟逐条一致，速度快得多，而且不依赖 Ghidra/GhidraMCP。适合做"给定输入、跑一个纯计算函数"的批量验证；整机启动则需要外设模型，不在本次范围内。
+最初的解析实验已经证明可行。`ScriptMode_parse_command` 在 FrEmulator 上跑出的结果与 Ghidra P-code 模拟逐条一致，速度快得多，而且不依赖 Ghidra/GhidraMCP。后续实验还验证了原厂调度器和部分设备通信。
 
 ## 1. 构建
 
@@ -42,8 +42,8 @@ tools/fremu/build.sh "DEBUG_MODE EN" "REGION_CODE 3"
 ## 4. 局限
 
 - 外设：模拟器的 IO 监听器（`Expeed4006IoListener` 等）按 Nikon 的寄存器布局实现，与 Pentax/Milbeaut 的外设地址不对应。任何访问 `0xFFFxxxxx` IO 或依赖中断、定时器的代码都需要另写模型。
-- 系统服务：K-5 IIs 用的 RTOS 调用（`INT #0x40` 一类）在 FrEmulator 里按 Nikon 的约定处理，没有验证。
-- 所以它目前只适合跑纯计算或纯内存的函数，例如命令解析、`SYSPARAM.TXT` 解析（`FUN_104A5ED2`）、校验和、解密等。
+- 现有[调度探针](rtos-scheduling.zh-CN.md)已通过原厂 `INT 40` 路径执行 50 个内核入口，实测任务切换、邮箱、事件标志、定时器和内存池。
+- [CPUCOM 实验](cpucom.zh-CN.md)与[机身复位实验](bodycpu-fr.zh-CN.md)分别验证寄存器级收发和机身初始化。两者起点不同，外设就绪和中断仍由测试程序提供，尚未完整模拟相机。
 
 ## 5. 能否用来模拟 AUTORUN 解释器
 

@@ -105,6 +105,8 @@ def test_fremu_osd_bodycpu_and_menu(tmp_path):
     assert r2.returncode == 0, r2.stdout + r2.stderr
     assert 'magic="OIOSMUO"' in r2.stdout
     assert "bss_word=0x00000000" in r2.stdout
+    assert "49152 bytes cleared, 3866 bytes copied across 3 regions [PASS]" in r2.stdout
+    assert "steps to 80080, 32 ADC samples, 470 serial transfers [PASS]" in r2.stdout
     assert "PASS: Body-CPU FR image verified" in r2.stdout
 
     menu_dir = tmp_path / "ml_menu"

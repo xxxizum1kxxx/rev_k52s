@@ -34,9 +34,9 @@
 
 ## Ghidra 分析结果（`notes/ghidra_report.txt`）
 - `tools/gen_seeds.py` 生成了 [9809 个种子地址](seed_functions.txt)。连续的 `LDI:32` 过去会漏掉后一条，部分函数在保存 RP 前还会先压入一个寄存器。修正后增加 295 个候选，保留原有 9,514 个。Ghidra 12.2 在独立项目中以 `-noanalysis` 执行 `SeedFunctions.java`，成功建立全部 9,809 个入口。以下是历史记录。Ghidra 12.2 的一次分析记录了 **33,933 个函数**、**1,545,252 条指令**。仓库中保存的[另一份统计快照](ghidra_report.txt)包含 33,927 个函数和 1,537,956 条指令，下列错误计数来自该快照。
-- `SetupK5MemoryAndNames.java` 建立 `IO_LO`、`SRAM`、`SDRAM_POOLS`、`SDRAM_WORK`、`IO_HI` 内存块，当前 [FR80 符号表](../tools/names.tsv) 有 1089 个条目。第三列标为 `data` 的 34 处 ROM 数据只创建标签，生成的 C 头文件用 `NSTUB_DATA` 表示它们。
+- `SetupK5MemoryAndNames.java` 建立 `IO_LO`、`SRAM`、`SDRAM_POOLS`、`SDRAM_WORK`、`IO_HI` 内存块，当前 [FR80 符号表](../tools/names.tsv) 有 1158 个条目。第三列标为 `data` 的 41 处 ROM 数据只创建标签，生成的 C 头文件用 `NSTUB_DATA` 表示它们。
 - 解码失败 2,381 处，其中 2,363 处在 `0x10100000–0x101DFFFF` 打包数据区，属于把数据误当成代码。主代码区 `0x10200000–0x106FFFFF` 只有 2 处。
-  独立项目中 1055 个函数名和 34 个数据标签均与符号表相符。反编译输出仍需结合指令核对，例如 `0x101F531A` 是分支可到达的延迟槽，`0x101F52B4` 的 R5 字节数参数也可能被省略。
+  独立项目中 1117 个函数名和 41 个数据标签均与符号表相符。反编译输出仍需结合指令核对，例如 `0x101F531A` 是分支可到达的延迟槽，`0x101F52B4` 的 R5 字节数参数也可能被省略。
 - 反编译正常，例如：
   - `FUN_10245f40`：`ui_show_debug_mode_label`，`_DAT_c000468c` 为 0 时显示 `"DEBUG MODE"`，否则显示 `"PC VENDOR"`
   - `FUN_1060f57a`：用 `C:\%08d.%03d` 拼出调试脚本文件名
@@ -72,7 +72,7 @@
 - [camera-subsystems.zh-CN.md](camera-subsystems.zh-CN.md)：中央设置库、Flash 分区、`InternalCmdBroker`、USB/`PC VENDOR` 代理、机身 CPU IPC、拍摄/LV/SR 挂钩点
 - [code-exec-and-patching.zh-CN.md](code-exec-and-patching.zh-CN.md)：SD/USB 代码加载面审计、签名审计、ROM 空白区、纯内存 Hook PoC（`--hook-demo`）与符号化 FR80 微汇编器 + 双页交互式 ML OSD 菜单 PoC（`tools/fr80_asm.py`、`--menu-demo`）
 - [camera-logs-and-adj.zh-CN.md](camera-logs-and-adj.zh-CN.md)：`KB541CAM.LOG`、`KB541.ADJ` 与 `KB541CPU.ADJ` 结构与只读解析工具（`tools/parse_cam_log.py`）
-- [k5iis_107_stubs.h](k5iis_107_stubs.h)：由 `tools/gen_stubs.py` 从 `tools/names.tsv`（**1089** 个已验证 FR80 符号；按处理器分别去重后共 **1328** 个已命名地址）生成的 Magic Lantern 风格 C 桩头文件
+- [k5iis_107_stubs.h](k5iis_107_stubs.h)：由 `tools/gen_stubs.py` 从 `tools/names.tsv`（**1158** 个已验证 FR80 符号；按处理器分别去重后共 **1441** 个已命名地址）生成的 Magic Lantern 风格 C 桩头文件
 - [sd-file-entrypoints.zh-CN.md](sd-file-entrypoints.zh-CN.md)：全部 SD 卡入口文件（`KBCHG.BIN`、`NOWAIT`、`C:\%08d.bin`/`.jpg`、`WRITE_CF_VNDR`）
 - [debug-script.zh-CN.md](debug-script.zh-CN.md)：工厂脚本的文件名、进入条件、命令表、执行语义
 - `notes/emulate_parse_all.txt`：P-code 模拟验证结果

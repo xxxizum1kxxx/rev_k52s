@@ -6,10 +6,10 @@ Subject: `Java/Emulator` from [simeonpilgrim/nikon-firmware-tools](https://githu
 
 Question: can it run K-5 IIs FR80 code directly, replacing or complementing the Ghidra P-code emulation currently used (`tools/emulate_parse.py`)?
 
-Conclusion: **yes**, for pure computation.
+The first experiment verified pure computation. Later probes also exercise the stock scheduler and selected peripheral interfaces.
 - `ScriptMode_parse_command` on FrEmulator gives results identical, command by command, to the Ghidra P-code emulation.
 - It is much faster and needs neither Ghidra nor GhidraMCP.
-- It suits batch "given this input, run one pure function" checks. Booting the whole system would need peripheral models and is out of scope.
+- The original comparison below measures batch execution of an isolated function.
 
 ## 1. Build
 
@@ -50,8 +50,8 @@ Instruction coverage:
 ## 4. Limitations
 
 - Peripherals: the emulator's IO listeners (`Expeed4006IoListener` and others) model Nikon's register layout, which does not match Pentax/Milbeaut peripheral addresses. Any code touching `0xFFFxxxxx` IO, interrupts or timers needs new models.
-- System services: RTOS calls (the `INT #0x40` kind) are handled with Nikon's conventions in FrEmulator; not verified for the K-5 IIs.
-- So for now it only suits pure computation or pure-memory functions: command parsing, the `SYSPARAM.TXT` parser (`FUN_104A5ED2`), checksums, decoding and so on.
+- The [scheduler probes](rtos-scheduling.md) exercise 50 kernel entries through the stock `INT 40` path, including context switches, mailboxes, event flags, timers and pools.
+- The [CPUCOM session](cpucom.md) and [Body reset](bodycpu-fr.md) cover register-level transfers and early initialization respectively. They have different starting points. Harness-supplied readiness and interrupt events still limit the scope of the emulation.
 
 ## 5. Could it emulate the AUTORUN interpreter?
 

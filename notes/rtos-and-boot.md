@@ -10,9 +10,11 @@ The K-5 IIs 1.07 firmware container (`fwdc218b.bin`, `0xAC0000` bytes) bundles t
 
 | Section | Container range | Target CPU | Base / entry | Role |
 | --- | --- | --- | --- | --- |
-| D | `0x000100–0x9FFFFF` (10 MB) | Fujitsu FR80 / FR81 | `0x10000000` | Main SoC (UI, filesystem, image pipeline, USB, script/autorun, brokers) |
-| C | `0xA00100–0xA7FFFF` (512 KB) | Fujitsu FR family `MB91Fxxx` (`OIOSMUO`, BE) | Base `0x00080000`, `TBR` `0x000FFC00`, Reset `0x0008B55C` (`SP = 0x0003FFFC`) | Power, shutter/aperture/mirror, AF body commands, lens/body IPC; `0x000F8000–0x000FBFFF` (`0x78000–0x7BFFF`) is `KB541CPU.ADJ` |
-| S | `0xA80000–0xABFF7F` (256 KB) | Fujitsu FM3 `MB9BFxxx` (ARM Cortex-M3 LE Thumb-2) | SP `0x200037B8`, Reset `0x00000231` | Shake Reduction (SR), dust removal, electronic level, Astrotracer ([subcpu-arm.md](subcpu-arm.md)) |
+| D | `0x000000–0x9FFFFF` (10 MiB) | Fujitsu FR80 / FR81 | `0x10000000` | Main SoC (UI, filesystem, image pipeline, USB, script/autorun, brokers) |
+| C | `0xA00000–0xA7FFFF` (512 KiB) | Fujitsu FR family `MB91Fxxx` (`OIOSMUO`, BE) | Base `0x00080000`, `TBR` `0x000FFC00`, Reset `0x0008B55C` (`SP = 0x0003FFFC`) | Power, shutter/aperture/mirror, AF body commands, lens/body IPC; `0x000F8000–0x000FBFFF` (`0x78000–0x7BFFF`) is `KB541CPU.ADJ` |
+| S | `0xA80000–0xABFFFF` (256 KiB) | Fujitsu FM3 `MB9BFxxx` (ARM Cortex-M3 LE Thumb-2) | SP `0x200037B8`, Reset `0x00000231` | Shake Reduction (SR), dust removal, electronic level, Astrotracer ([subcpu-arm.md](subcpu-arm.md)) |
+
+These are the complete image extents including headers or trailers. The tool processes D and C starting at `+0x100` and S through `0xABFF7F`. See [Body startup](bodycpu-fr.md) for the three regions copied into RAM.
 
 ### Main CPU (FR80) hardware reset & boot dispatch
 

@@ -65,7 +65,7 @@ Rendered overlays verified visually in PNG:
 
 ### Rack Focus (A → B) Feasibility
 
-`(ContrastAfService)` (`0x106389E2..0x10638CA2`), `(ContrastAfDetection)` (`0x1063DBA2`), `(TrackObjectPipeService)` (`0x106378BC`), and `(FaceDetectPipeService)` (`0x106406C6`) already provide Live View contrast-AF metrics and ROI tracking, while lens focus drive commands cross the FR80 → Body-CPU IPC boundary ([lens-and-body-ipc.md](lens-and-body-ipc.md)). Implementing smooth A → B Rack Focus requires further naming of the focus-motor command opcodes inside Body-CPU dispatch table `0x000F5FA4` (342 entries).
+`(ContrastAfService)` (`0x106389E2..0x10638CA2`), `(ContrastAfDetection)` (`0x1063DBA2`), `(TrackObjectPipeService)` (`0x106378BC`), and `(FaceDetectPipeService)` (`0x106406C6`) already provide Live View contrast-AF metrics and ROI tracking, while lens focus drive commands cross the FR80 → Body-CPU IPC boundary ([lens-and-body-ipc.md](lens-and-body-ipc.md)). Implementing smooth A → B Rack Focus requires further naming of the focus-motor command opcodes inside Body-CPU dispatch table `0x000F5FA4` (64 lens entries at the start of a 342-pointer run).
 
 ## 5. Wave 2.5 Update: Wolfson `WM8978` Audio Codec & Active-Low Clean HDMI
 
