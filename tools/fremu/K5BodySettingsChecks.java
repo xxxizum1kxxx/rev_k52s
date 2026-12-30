@@ -268,5 +268,6 @@ final class K5BodySettingsChecks extends K5StillChecks {
         body.bulk(main, rows);
         body.shortProfiles(main);
         body.iso(main);
+        new K5IntervalTimerChecks(body).verify();
     }
 }

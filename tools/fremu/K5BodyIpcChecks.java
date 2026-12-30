@@ -358,6 +358,7 @@ final class K5BodyIpcChecks extends K5StillChecks {
         if (body != null) checkFocus(body);
         checkStore();
         checkMenu();
+        new K5IntervalMenuChecks(this, MENU, CONTROL).verify();
         int[] fields = new int[117];
         for (int bit = 0; bit < 8; bit++) {
             for (int i = 0; i < fields.length; i++) fields[i] = 1 << ((i + bit) & 7);

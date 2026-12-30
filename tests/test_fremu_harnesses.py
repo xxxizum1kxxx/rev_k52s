@@ -133,6 +133,7 @@ def test_fremu_imx071_probe_gated() -> None:
     assert "Body settings: 117 fields, 76 bytes, 768 axis values [PASS]" in proc.stdout
     assert "Settings: 1792 banked and 176 flat reads/writes, two-copy refresh [PASS]" in proc.stdout
     assert "Composition menu: 19825 in-range triples, 512 reverse lookups [PASS]" in proc.stdout
+    assert "12000 count edits, 518400 period edits, 5760 start edits, 124 exits [PASS]" in proc.stdout
     assert "MakerNote 022B and 1024 TIFF orientations [PASS]" in proc.stdout
     assert "MakerNote 0207: 91 bytes after full and compact RX [PASS]" in proc.stdout
     assert "Lens grid: 780 commands at 4992x3284, all corners, 8 center states [PASS]" in proc.stdout
@@ -144,6 +145,7 @@ def test_fremu_imx071_probe_gated() -> None:
         assert "Body 05: 272 profiles x 6 segments, 16 adjacent FF combinations [PASS]" in proc.stdout
         assert "Body 06: 512 short profiles including both defaults [PASS]" in proc.stdout
         assert "Body ISO: 38 values x 4 limit pairs x 4 routes, 4 notification states [PASS]" in proc.stdout
+        assert "Body interval: 172802 timer plans, 320 start/repeat/cancel cycles [PASS]" in proc.stdout
         assert "Body FR to FR80: 4096 profile cases, 21/18 type codes, FD row invariant [PASS]" in proc.stdout
         assert "Body FR to FR80: serial input, full/compact RX and 5B centers [PASS]" in proc.stdout
         assert "18 bulk/single writes, conditional Body 05 and FM3 5B replay [PASS]" in proc.stdout
