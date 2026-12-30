@@ -67,6 +67,7 @@ harness_sources=(
     "$here/K5BodySettingsChecks.java" "$here/K5BodyBootChecks.java" "$here/K5BodySubLink.java"
     "$here/K5IntervalMenuChecks.java" "$here/K5IntervalTimerChecks.java" "$here/K5IntervalChecks.java"
     "$here/K5MultiExposureChecks.java" "$here/K5MultiImageChecks.java"
+    "$here/K5JpegChecks.java"
 )
 harness_stamp="$out/harness/.compiled"
 harness_state() {

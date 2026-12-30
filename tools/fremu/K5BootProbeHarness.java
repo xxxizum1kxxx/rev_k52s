@@ -73,6 +73,7 @@ public class K5BootProbeHarness {
         K5RtosChecks.verify(image);
         K5PoolChecks.verify(image, false);
         new K5RtcChecks(image).verify();
+        new K5JpegChecks(image).verify();
         K5CpuComChecks.verify(image);
     }
 }
