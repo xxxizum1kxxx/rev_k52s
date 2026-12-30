@@ -57,7 +57,7 @@ CATEGORIES: list[tuple[str, tuple[str, ...]]] = [
     ("SD & Serial Peripheral Drivers", ("sd_", "serial_")),
     (
         "Capture, Live View & Shake Reduction",
-        ("release_lap_", "lv_", "sr_", "debug_mapper_", "movie_", "audio_"),
+        ("release_lap_", "lv_", "sr_", "debug_mapper_", "movie_", "audio_", "capture_", "multi_exposure_"),
     ),
     (
         "Video, JPEG Codec & Display DMA",
@@ -119,8 +119,11 @@ def load_names(path: pathlib.Path) -> NameTable:
 
 def verify_entries(entries: list[tuple[int, str]], fw_bytes: bytes | None = None) -> list[str]:
     errors: list[str] = []
+    data = entries.data if isinstance(entries, NameTable) else set()
     for addr, name in entries:
-        if addr % 2 != 0:
+        # FR instructions are halfword aligned. Byte arrays (including both
+        # still JPEG quantization tables) can start on an odd ROM address.
+        if addr not in data and addr % 2 != 0:
             errors.append(f"0x{addr:08X} {name}: not halfword-aligned")
         if not (BASE <= addr < FW_END):
             errors.append(f"0x{addr:08X} {name}: outside FR80 ROM range 0x{BASE:08X}..0x{FW_END:08X}")
@@ -129,7 +132,7 @@ def verify_entries(entries: list[tuple[int, str]], fw_bytes: bytes | None = None
                 errors.append(f"0x{addr:08X} {name}: falls inside 0xFF ROM cave 0x{lo:08X}..0x{hi:08X}")
         if fw_bytes is not None:
             off = addr - BASE
-            if off + 2 > len(fw_bytes):
+            if off < 0 or off + (1 if addr in data else 2) > len(fw_bytes):
                 errors.append(f"0x{addr:08X} {name}: beyond firmware image length {len(fw_bytes)}")
             elif fw_bytes[off:off + 2] == b"\xff\xff":
                 errors.append(f"0x{addr:08X} {name}: points at erased 0xFFFF bytes")

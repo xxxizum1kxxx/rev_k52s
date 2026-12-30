@@ -55,3 +55,13 @@ def test_verify_rejects_bad_entries(tmp_path: pathlib.Path):
         raise AssertionError("expected ValueError on duplicate addr")
     except ValueError:
         pass
+
+
+def test_byte_data_can_end_on_an_odd_address(tmp_path: pathlib.Path):
+    tsv = tmp_path / "byte.tsv"
+    tsv.write_text("10000001\tlast_byte\tdata\n", encoding="utf-8")
+    entries = gen_stubs.load_names(tsv)
+    assert not gen_stubs.verify_entries(entries, b"\xff\x10")
+    assert "NSTUB_DATA(0x10000001, last_byte)" in gen_stubs.render_header(entries)
+    assert "beyond firmware" in gen_stubs.verify_entries(entries, b"\xff")[0]
+    assert "not halfword-aligned" in gen_stubs.verify_entries(list(entries), b"\xff\x10\x20")[0]

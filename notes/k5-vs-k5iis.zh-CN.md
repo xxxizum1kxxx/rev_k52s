@@ -37,7 +37,9 @@ K-5 的容器只有前两段，`tools/pentax_fw.py` 已按文件大小选择分�
 
 ## 函数命名迁移
 
-工具：`tools/port_names.py fw/fwdc218b_dec.bin fw/k5-v116_dec.bin tools/names.tsv notes/k5-v116-names.tsv`，纯 Python，不依赖 Ghidra。
+下文和仓库内的映射是当时对 75 个名字的测试记录。要对比当前符号表，可准备两份本地镜像，运行 `python3 tools/port_names.py fw/fwdc218b_dec.bin fw/k5-v116_dec.bin tools/names.tsv /tmp/k5-port.tsv`，保留原映射作对照。
+
+函数按半字对齐。标有 `data` 的行按原始字节匹配，可从奇数地址开始，例如 `0x1078E551` 和 `0x1078E591` 两张静态 JPEG 表。迁移报告保留原有六列，在数据行末尾追加 `data`，让再次迁移和 `SetupK5MemoryAndNames.java` 导入时都能识别数据类型。用同一份 1.07 镜像做两次往返检查，8 个 JPEG 测试地址均命中且报告相同。这项检查不能确定它们在 1.16 中的位置。
 
 - 第一轮按字节模式匹配（把 `LDI:32`/`LDI:20` 立即数和 `CALL` 相对偏移当通配符），唯一命中 34 个。
 - 第二轮利用"同一区域内代码整体平移"的特点：按最近的已匹配函数预测位置，消除多重命中（34 个），对零命中的函数在预测位置附近按相同半字比例打分（3 个，得分 0.85–0.94）。

@@ -22,6 +22,7 @@ Cross-check: every `LDI:32` in a matched SRC function that points at another
 named function must hold the matched DST address of that name in DST.
 
 Output columns: dst_addr, name, src_addr, method, window, ptr_check (ok/total).
+Table rows retain a trailing "data" field for Ghidra and subsequent ports.
 """
 import bisect
 import pathlib
@@ -104,20 +105,20 @@ def score(toks, d, at):
         if not wild:
             for k in range(0, len(b), 2):
                 total += 1
-                same += d[o + k:o + k + 2] == b[k:k + 2]
+                same += d[o + k:o + min(k + 2, len(b))] == b[k:k + 2]
         o += len(b)
     return same / total if total else 0.0
 
 
-def find_all(rx, d):
+def find_all(rx, d, *, data=False):
     # An unaligned or overlapping hit must not hide the next aligned candidate.
     pattern = re.compile(rx, re.DOTALL)
     hits = []
     start = 0
     while start < len(d) and (match := pattern.search(d, start)):
-        if match.start() % 2 == 0:
+        if data or match.start() % 2 == 0:
             hits.append(match.start())
-        start = (match.start() + 2) & ~1
+        start = match.start() + 1 if data else (match.start() + 2) & ~1
     return hits
 
 
@@ -134,7 +135,7 @@ def main(src_path, dst_path, names_path, out_path):
             if a == "-":  # Preserve compatibility with previous port_names output.
                 continue
             names.append((int(a, 16), n))
-            if len(fields) >= 3 and fields[2] == "data":
+            if (len(fields) >= 3 and fields[2] == "data") or (len(fields) >= 7 and fields[6] == "data"):
                 data.add(n)
 
     found, method, cand, toks_of = {}, {}, {}, {}
@@ -143,13 +144,13 @@ def main(src_path, dst_path, names_path, out_path):
         size = WINDOW
         while True:
             if name in data:
-                if off < 0 or off % 2 or off + 2 > len(src):
+                if not 0 <= off < len(src):
                     raise ValueError(f"Invalid source data address {addr:#x}")
                 block = src[off:off + size]
                 toks, used = [(block, False, None, None)], len(block)
             else:
                 toks, used = tokens(src, off, size)
-            hits = find_all(regex(toks), dst)
+            hits = find_all(regex(toks), dst, data=name in data)
             if len(hits) <= 1 or used < size or size >= MAX_WINDOW:
                 break
             size *= 2
@@ -191,12 +192,14 @@ def main(src_path, dst_path, names_path, out_path):
             continue
         p = predict(addr)
         toks, used = toks_of[name]
-        lo = max(0, p - BASE - SCAN) & ~1
+        step = 1 if name in data else 2
+        lo = max(0, p - BASE - SCAN)
+        lo += (-lo) % step
         hi = min(len(dst) - used, p - BASE + SCAN)
         if lo > hi:
             method[name] = "none(out of range)"
             continue
-        best = max(range(lo, hi + 1, 2), key=lambda o: score(toks, dst, o))
+        best = max(range(lo, hi + 1, step), key=lambda o: score(toks, dst, o))
         s = score(toks, dst, best)
         if s >= MIN_SCORE:
             found[name], method[name] = best + BASE, f"delta+score{s:.2f}"
@@ -218,9 +221,12 @@ def main(src_path, dst_path, names_path, out_path):
             tally[0] += ok
             tally[1] += tot
         dst_addr = f"{found[name]:08x}" if name in found else "-"
-        rows.append(f"{dst_addr}\t{name}\t{addr:08x}\t{method.get(name, '-')}\t{used}\t{ok}/{tot}")
+        kind = "\tdata" if name in data else ""
+        rows.append(f"{dst_addr}\t{name}\t{addr:08x}\t{method.get(name, '-')}\t{used}\t{ok}/{tot}{kind}")
 
     header = "# dst_addr\tname\tsrc_addr\tmethod\twindow\tptr_check\n"
+    if data:
+        header = header.rstrip("\n") + "\toptional_kind\n"
     write_derived_text(
         pathlib.Path(out_path), header + "\n".join(rows) + "\n",
         pathlib.Path(src_path), pathlib.Path(dst_path), pathlib.Path(names_path),

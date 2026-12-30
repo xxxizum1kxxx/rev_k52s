@@ -73,7 +73,9 @@ public class SetupK5MemoryAndNames extends GhidraScript {
 			}
 			// Data can decode as valid FR instructions. Do not disassemble tables
 			// or rename an existing function that overlaps a user-defined label.
-			if (parts.length >= 3 && "data".equals(parts[2].trim())) {
+			// port_names.py retains the original six report columns.
+			if ((parts.length >= 3 && "data".equals(parts[2].trim()))
+					|| (parts.length >= 7 && "data".equals(parts[6].trim()))) {
 				if (getFunctionContaining(addr) != null) {
 					printerr("Existing function covers data at " + addr + " (" + name + ")");
 					continue;

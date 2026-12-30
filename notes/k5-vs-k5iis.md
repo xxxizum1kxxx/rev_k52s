@@ -42,7 +42,9 @@ Both images have, at the same offsets, the marker `0x10001 × model code` follow
 
 ## Porting function names
 
-Tool: `tools/port_names.py fw/fwdc218b_dec.bin fw/k5-v116_dec.bin tools/names.tsv notes/k5-v116-names.tsv`. Pure Python, no Ghidra needed.
+The checked-in mapping below is a historical run on 75 names. To compare the current table, use `python3 tools/port_names.py fw/fwdc218b_dec.bin fw/k5-v116_dec.bin tools/names.tsv /tmp/k5-port.tsv` with both local images. Keep the original mapping for comparison.
+
+Functions are aligned to halfwords. Rows marked `data` match literal bytes at either alignment, including the two still JPEG tables at `0x1078E551` and `0x1078E591`. A port report keeps the six original columns and appends `data` to table rows so a later port and `SetupK5MemoryAndNames.java` preserve their type. A same-image check on 1.07 found all eight JPEG test addresses twice, with identical reports. That check does not establish their positions in 1.16.
 
 - Pass 1 matches byte patterns, wildcarding `LDI:32`/`LDI:20` immediates and `CALL` relative offsets: 34 unique hits.
 - Pass 2 exploits the fact that code within a region shifts as a block.

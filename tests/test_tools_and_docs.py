@@ -138,6 +138,30 @@ def test_port_names_treats_table_bytes_as_literal_data(tmp_path):
     assert "10000008\tcolors\t10000000\tbytes\t8\t0/0" in out.read_text()
 
 
+def test_port_byte_tables_across_alignment_and_keep_type(tmp_path):
+    src, dst, names, out, reverse = (tmp_path / n for n in ("a.bin", "b.bin", "a.tsv", "b.tsv", "back.tsv"))
+    block = bytes.fromhex("9720 9f8c 1000 0000") + bytes(range(40))
+    src.write_bytes(b"\x00\x00" + block)
+    dst.write_bytes(b"\x00" + block)
+    names.write_text("10000002\tcolors\tdata\n")
+    port_names.main(src, dst, names, out)
+    assert "10000001\tcolors\t10000002\tbytes\t48\t0/0\tdata\n" in out.read_text()
+    port_names.main(dst, src, out, reverse)
+    assert "10000002\tcolors\t10000001\tbytes\t48\t0/0\tdata\n" in reverse.read_text()
+    assert port_names.find_all(b"aa", b"baaaa", data=True) == [1, 2, 3]
+
+
+def test_port_odd_table_with_one_changed_halfword(tmp_path):
+    src, dst, names, out = (tmp_path / n for n in ("a.bin", "b.bin", "a.tsv", "b.tsv"))
+    anchor = bytes.fromhex("1781 9720")
+    table = bytes(range(15))
+    src.write_bytes(anchor + table)
+    dst.write_bytes(anchor + b"\x00" + table[:8] + b"\x88" + table[9:] + b"\xff")
+    names.write_text("10000000\tanchor\n10000004\tcolors\tdata\n")
+    port_names.main(src, dst, names, out)
+    assert "10000005\tcolors\t10000004\tdelta+score0.88\t15\t0/0\tdata" in out.read_text()
+
+
 def test_all_markdown_relative_links_and_bilingual_pairs_exist():
     md_files = [
         *ROOT.glob("README*.md"),
