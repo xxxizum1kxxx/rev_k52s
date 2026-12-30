@@ -57,6 +57,8 @@ Immediately before task 1 exits the probe prepares a synthetic 4992 × 3284 fram
 
 Task 11 converts the engine wake-up into `020B0001` and the worker receives mask 4. The 15 masks at the task 19 waits and at its observer `104C8F32` independently read `1,4,1,1,1,1,2,2,2,2,2,2,1,1,1`. The controller callback `10513EFC` runs in task 19 with `020F0001` then `020F0002`. Both tasks end up waiting indefinitely for their own mailboxes. Start and interrupt state return to `0060` and zero. The observer is detached.
 
+A [second run with native buffer placement](still-capture.md) also schedules task 15 for RAW. It adds a fine sharpness transfer and, for DNG, an RGB thumbnail. The simplified run above intentionally stops at the common stages.
+
 The isolated [driver test](../tools/fremu/K5LensDriverChecks.java) also exercises missing enable and pending bits. This scheduled run checks the positive path from queue submission through wake-up. Neither experiment supplies real pixels.
 
 ## SRAM pool 8 and optional module state

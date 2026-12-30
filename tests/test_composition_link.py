@@ -325,7 +325,7 @@ class Link:
             assert self.mu.mem_read(0x1FFFC12A, 3) == bytes.fromhex("0cf701")
             assert self.mu.mem_read(0x1FFFC169, 3) == bytes.fromhex("0cf702")
 
-    def reset(self):
+    def reset(self, snapshot):
         cached = (12, -9, 2)
         # Reset in state 00. The Body clears bit 5 in the forwarded report.
         assert self.poll(False, cached)[2] == 0x21
@@ -333,6 +333,8 @@ class Link:
         assert command[3] == 0 and reply == ZERO
         self.inactive_ticks(37, bytes.fromhex("0cf701"))
         assert self.poll(False, cached)[2] == 0x21
+        if snapshot == "CLEARED":
+            return
 
         # Same zero settings, now with FR80 state 19. The Body sends 05.
         self.poll(True, cached)
@@ -345,6 +347,9 @@ class Link:
         assert self.read(0x1FFFD16C, 1) & 3 == 0
         self.inactive_ticks(61, bytes(3))
         self.poll(True, cached)
+        if snapshot == "QUEUED":
+            return
+        assert snapshot == "REFRESHED"
         self.sample_input(0)
         self.sample_input(1)
         for i in range(85, 95):
@@ -357,27 +362,69 @@ class Link:
         assert self.poll(True, (0, 0, 0))[2] == 1
 
 
-@pytest.mark.parametrize(
-    "axes", [None, (0, 0, 0), (12, -9, 1), (-24, 24, 0), (127, -128, 127), (-128, 127, -128)]
+# Cross both capture presets, both formats and all four decoded codec results.
+# Each format sees all eight combinations of nonzero X/Y/theta. Include two
+# out-of-menu vectors. The reset cases below test each remaining three-bit
+# hardware input and take the second snapshot at three points during reset.
+CAPTURES = (
+    (0, "PEF", 0, 3, (0, 0, 0)),
+    (0, "PEF", 1, 1, (12, 0, 0)),
+    (0, "PEF", 2, 2, (0, -12, 0)),
+    (0, "PEF", 3, 3, (-24, 24, 0)),
+    (1, "PEF", 0, 1, (0, 0, 1)),
+    (1, "PEF", 1, 2, (-12, 0, 1)),
+    (1, "PEF", 2, 3, (0, -12, -1)),
+    (1, "PEF", 3, 1, (127, -128, 127)),
+    (0, "DNG", 0, 3, (-128, 127, -128)),
+    (0, "DNG", 1, 2, (0, 12, 1)),
+    (0, "DNG", 2, 1, (12, 0, -1)),
+    (0, "DNG", 3, 3, (0, 0, -1)),
+    (1, "DNG", 0, 2, (24, -24, 0)),
+    (1, "DNG", 1, 1, (0, 12, 0)),
+    (1, "DNG", 2, 3, (-12, 0, 0)),
+    (1, "DNG", 3, 2, (0, 0, 0)),
 )
-def test_composition_link(java_peer, axes):
-    """None labels calibration inputs. Last two vectors exceed the menu limits."""
-    args = java_peer if axes is None else [*java_peer, struct.pack("bbb", *axes).hex()]
-    reset = axes == (12, -9, 1)
-    if reset:
-        args.append("reset")
+
+
+@pytest.mark.parametrize(
+    "capture,snapshot",
+    [
+        pytest.param(None, "KEEP", id="marked-calibration"),
+        pytest.param((0, "PEF", 4, 3, (12, -9, 1)), "CLEARED", id="cleared-PEF"),
+        pytest.param((1, "DNG", 5, 3, (12, -9, 1)), "CLEARED", id="cleared-DNG"),
+        pytest.param((1, "PEF", 6, 3, (12, -9, 1)), "QUEUED", id="queued-PEF"),
+        pytest.param((0, "DNG", 7, 3, (12, -9, 1)), "QUEUED", id="queued-DNG"),
+        pytest.param((0, "DNG", 0, 3, (12, -9, 1)), "REFRESHED", id="menu-reset"),
+        *(pytest.param(c, "KEEP", id=f"{c[1]}-slot{c[0]}-status{c[2]}") for c in CAPTURES),
+    ],
+)
+def test_composition_link(java_peer, capture, snapshot):
+    """Check each handshake, then feed the live reports through to the in-memory TIFF."""
+    args = list(java_peer)
+    if capture is not None:
+        slot, fmt, status, mode, axes = capture
+        args.extend(
+            [
+                struct.pack("bbb", *axes).hex(),
+                str(slot),
+                fmt,
+                str(mode),
+                str(status),
+                snapshot,
+            ]
+        )
     with subprocess.Popen(args, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0) as peer:
         try:
             link = Link(peer)
-            if axes is None:
+            if capture is None:
                 link.boot(marked=True)
                 assert link.frames == 23
             else:
                 link.run(axes)
                 assert link.frames == 37 + any(axes)
-                if reset:
-                    link.reset()
-                    assert link.frames == 53
+                if snapshot != "KEEP":
+                    link.reset(snapshot)
+                    assert link.frames == {"CLEARED": 43, "QUEUED": 49, "REFRESHED": 53}[snapshot]
             assert link.line() == "DONE"
             assert peer.wait(timeout=15) == 0
         finally:

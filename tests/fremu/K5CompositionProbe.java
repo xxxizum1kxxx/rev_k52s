@@ -11,6 +11,7 @@ final class K5CompositionProbe {
     private final K5CpuComChecks main;
     private final K5BodyLink body;
     private final K5BodySubLink link;
+    private byte[] horizon;
 
     private K5CompositionProbe() throws Exception {
         main = new K5CpuComChecks(new File("fw/fwdc218b_dec.bin"));
@@ -40,7 +41,8 @@ final class K5CompositionProbe {
         exchange(false);
         body.until(K5StillChecks.RETURN);
         exchange(true); // FM3 5B on a second transaction, Body IRQ 12 sends 00
-        System.out.println("READ " + hex.formatHex(main.readHorizon(body)));
+        horizon = main.readHorizon(body);
+        System.out.println("READ " + hex.formatHex(horizon));
     }
 
     // Label each source byte in the private emulator image. The disk file is
@@ -65,41 +67,55 @@ final class K5CompositionProbe {
         body.until(K5StillChecks.RETURN);
     }
 
-    private void run(byte[] axes, boolean reset) throws Exception {
+    private enum Snapshot { KEEP, CLEARED, QUEUED, REFRESHED }
+
+    private void run(String[] args) throws Exception {
+        boolean marked = args.length == 0;
+        if (!marked && args.length != 6) throw new IllegalArgumentException("axes, preset, format, mode, status, snapshot");
         main.startup(body);
         K5StillChecks.expect("Body after startup reports", body.cpu.pc, 0xC6EC0);
-        if (axes == null) markCalibration();
+        if (marked) markCalibration();
         for (int i = 0; i < 23; i++) exchange(false); // 04 and 22 segments of 1F
         body.until(0xC6EC6);
-        if (axes == null) return;
+        if (marked) return;
 
         // Align the first 02 with the FM3's queued 4E version report.
         control(false);
         K5StillChecks.expect("FM3 version", body.mem.load32(0x34898), 0x01071810);
 
+        byte[] axes = hex.parseHex(args[0]);
+        Snapshot snapshot = Snapshot.valueOf(args[5]);
+        K5CaptureChecks shot = main.beginStill(Integer.parseInt(args[1]), args[2].equals("DNG"),
+                Integer.parseInt(args[3]));
         main.setAxes(body, axes);
         poll(); // C82F8 derives the composition bit from the newly received settings
         control((axes[0] | axes[1] | axes[2]) != 0);
         for (int i = 0; i < 5; i++) poll(); // input low, then active ticks 9, 10, 11 and 23
         main.verifyComposition(35);
-        if (reset) {
+        if (snapshot != Snapshot.KEEP) {
             main.resetAxes(body);
             poll();
             control(false);
             poll();
+            main.verifyComposition(40);
+        }
+        if (snapshot == Snapshot.QUEUED || snapshot == Snapshot.REFRESHED) {
             main.enterComposition(body);
             poll();
             control(true);
             poll(); // input held high
+            main.verifyComposition(43);
+        }
+        if (snapshot == Snapshot.REFRESHED) {
             poll(); // ninth active tick after a new edge
             poll(); // tenth active tick
             main.verifyComposition(45);
         }
+        main.finishStill(body, shot, horizon, Integer.parseInt(args[4]));
     }
 
     public static void main(String[] args) throws Exception {
-        byte[] axes = args.length == 0 ? null : HexFormat.of().parseHex(args[0]);
-        new K5CompositionProbe().run(axes, args.length == 2 && args[1].equals("reset"));
+        new K5CompositionProbe().run(args);
         System.out.println("DONE");
     }
 }

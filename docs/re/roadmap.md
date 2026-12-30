@@ -2,7 +2,7 @@ English | [简体中文](roadmap.zh-CN.md)
 
 # PENTAX K-5 IIs 1.07 Reverse-Engineering Roadmap & Status
 
-> Tracks reverse-engineering milestones across the triple-CPU architecture of the PENTAX K-5 IIs (v1.07): FR80 main SoC (`1158` verified symbols), Fujitsu FR `MB91Fxxx` Body-CPU (`220` named addresses), and Fujitsu FM3 ARM Cortex-M3 SR Sub-CPU (`63` named addresses) — **`1441` named addresses in total**. For modular firmware improvements built upon this research, see [../mods/README.md](../mods/README.md).
+> Tracks reverse-engineering milestones across the triple-CPU architecture of the PENTAX K-5 IIs (v1.07): FR80 main SoC (`1200` verified symbols), Fujitsu FR `MB91Fxxx` Body-CPU (`220` named addresses), and Fujitsu FM3 ARM Cortex-M3 SR Sub-CPU (`63` named addresses) — **`1483` named addresses in total**. For modular firmware improvements built upon this research, see [../mods/README.md](../mods/README.md).
 
 ---
 
@@ -46,6 +46,7 @@ English | [简体中文](roadmap.zh-CN.md)
 
 - **T1–T6 (Phase 2)**: `BOARD TEST` (10–38) MMIO map & 50 μITRON `INT #0x40` syscalls ([../../notes/board-test-and-mmio.md](../../notes/board-test-and-mmio.md)), 64 C++ services & 55 `(DebugMapper)` fields ([../../notes/telemetry-and-services.md](../../notes/telemetry-and-services.md)), Body-CPU dispatch tables & `KB541ADJ.CSV`/`LENSEEP.LNS` ([../../notes/lens-and-body-ipc.md](../../notes/lens-and-body-ipc.md)), USB `LMTPClassDriver`/`PtpFileService` & `AUTORUN` `0x82` root cause ([../../notes/usb-vendor-protocol.md](../../notes/usb-vendor-protocol.md), [../../notes/autorun.md](../../notes/autorun.md)), `903×21` UI string table & `955/955` Stage-1 Zero-RLE sprites ([../../notes/ui-assets-and-strings.md](../../notes/ui-assets-and-strings.md), `tools/dump_ui_assets.py`), and symbolic FR80 micro-assembler (`tools/fr80_asm.py`, `--menu-demo`).
 - [Main CPU scheduling](../../notes/rtos-scheduling.md) follows 60 workers from reset and checks mailbox, event and interrupt handling for a lens job.
+- [Still capture](../../notes/still-capture.md) checks when settings and reports enter a frame, the RAW completion IRQ and all 162 PEF or 204 DNG header entries.
 - **P0-1..P2-5 (Phase 1)**: Body-CPU Ghidra/FrEmulator reset (`--body-cpu`), OSD `24×48` font engine (`--osd-demo`), `TBR @ 0x10001C00` (`--boot-probe`), `0x10100000` UI asset header (`tools/inspect_blob_101.py`), and USB `PC VENDOR` table.
 - **P2-6 (Blocked on external archive)**: K-5 v1.16 (`k5_v116m.zip`) cross-generation symbol porting via `tools/port_names.py` (awaiting local `k5_v116m.zip`).
 

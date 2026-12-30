@@ -2,7 +2,7 @@
 
 # PENTAX K-5 IIs 1.07 逆向工程路线图与完成状态
 
-> 本文件专用于跟踪 PENTAX K-5 IIs（固件 1.07）三核逆向工程各阶段的完成状态与开放线索：FR80 主 SoC（**`1158`** 个已验证符号）+ 富士通 FR `MB91Fxxx` 机身控制 CPU（**`220`** 个已命名地址）+ 富士通 FM3 ARM Cortex-M3 防抖副核（**`63`** 个已命名地址），合计 **`1441` 个已命名地址（按处理器分别去重）**。基于上述逆向成果构建的模块化固件改进（Bug 修复、胶片模拟与视频增强）已独立归口至 [../mods/README.zh-CN.md](../mods/README.zh-CN.md)。
+> 本文件专用于跟踪 PENTAX K-5 IIs（固件 1.07）三核逆向工程各阶段的完成状态与开放线索：FR80 主 SoC（**`1200`** 个已验证符号）+ 富士通 FR `MB91Fxxx` 机身控制 CPU（**`220`** 个已命名地址）+ 富士通 FM3 ARM Cortex-M3 防抖副核（**`63`** 个已命名地址），合计 **`1483` 个已命名地址（按处理器分别去重）**。基于上述逆向成果构建的模块化固件改进（Bug 修复、胶片模拟与视频增强）已独立归口至 [../mods/README.zh-CN.md](../mods/README.zh-CN.md)。
 
 ---
 
@@ -46,6 +46,7 @@
 
 - **T1–T6（Phase 2）**：`BOARD TEST`（10–38）硬件 MMIO 映射与全部 50 个 μITRON `INT #0x40` 系统调用（[../../notes/board-test-and-mmio.zh-CN.md](../../notes/board-test-and-mmio.zh-CN.md)）、64 个 C++ 服务类与 55 个 `(DebugMapper)` 字段（[../../notes/telemetry-and-services.zh-CN.md](../../notes/telemetry-and-services.zh-CN.md)）、机身 CPU 分发表与 `KB541ADJ.CSV`/`LENSEEP.LNS`（[../../notes/lens-and-body-ipc.zh-CN.md](../../notes/lens-and-body-ipc.zh-CN.md)）、USB `LMTPClassDriver`/`PtpFileService` 与 `AUTORUN` `0x82` 根因（[../../notes/usb-vendor-protocol.zh-CN.md](../../notes/usb-vendor-protocol.zh-CN.md)、[../../notes/autorun.zh-CN.md](../../notes/autorun.zh-CN.md)）、`903×21` 字符串表与 `955/955` Stage-1 Zero-RLE 精灵（[../../notes/ui-assets-and-strings.zh-CN.md](../../notes/ui-assets-and-strings.zh-CN.md)、`tools/dump_ui_assets.py`）以及 FR80 符号化微汇编器（`tools/fr80_asm.py`、`--menu-demo`）。
 - [主核调度实验](../../notes/rtos-scheduling.zh-CN.md) 从复位跑到 60 个工作任务，验证镜头校正作业的邮箱、事件标志和设备中断。
+- [静态拍摄联调](../../notes/still-capture.zh-CN.md)核对设置和报告的采集时机、RAW 完成中断，以及 PEF 的 162 项和 DNG 的 204 项文件头记录。
 - **P0-1..P2-5（Phase 1）**：机身 CPU Ghidra/FrEmulator 复位（`--body-cpu`）、OSD `24×48` 字库引擎（`--osd-demo`）、`TBR @ 0x10001C00`（`--boot-probe`）、`0x10100000` UI 资源头（`tools/inspect_blob_101.py`）与 USB `PC VENDOR` 处理表。
 - **P2-6（阻塞：缺本地样本）**：K-5 1.16（`k5_v116m.zip`）跨代符号移植（待本地存放 `k5_v116m.zip` 后运行 `tools/port_names.py`）。
 

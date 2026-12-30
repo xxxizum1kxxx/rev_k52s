@@ -64,9 +64,9 @@ CATEGORIES: list[tuple[str, tuple[str, ...]]] = [
     ),
     (
         "IMX071 CIS Driver, Timing & Still ISP",
-        ("cis_", "isp_", "slice_bulb_"),
+        ("cis_", "isp_", "slice_bulb_", "still_", "image_build_", "image_run_"),
     ),
-    ("Still Files & TIFF Image Tags", ("dng_", "pef_", "tiff_")),
+    ("Still Files & TIFF Image Tags", ("dng_", "pef_", "tiff_", "media_")),
     (
         "Custom Image ISP, MakerNote & Recovery",
         ("custom_image_", "makernote_", "mn_", "input_poll_", "boot_recovery_", "fwup_version_"),
@@ -76,7 +76,7 @@ CATEGORIES: list[tuple[str, tuple[str, ...]]] = [
         ("board_test_", "sdram_", "lens_eep_", "csv_", "mem_pool_", "mem_alloc_", "mem_free_"),
     ),
     ("Lens Profiles, Correction Grid & Driver", ("lens_",)),
-    ("UI Sprites & PRIME II HW Codec", ("sprite_", "prime2_codec_")),
+    ("UI Sprites & PRIME II HW Codec", ("sprite_", "prime2_codec_", "prime2_read_codec_", "raw_codec_")),
     ("USB & PTP Transport", ("usb_", "ptp_")),
 ]
 

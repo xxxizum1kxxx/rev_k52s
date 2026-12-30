@@ -75,6 +75,12 @@ final class K5LensModel {
     final int tile, columns, rows, zoom, step, x0, y0, cx, cy;
     private final int factor;
 
+    static K5LensModel fromAxes(Profile p, int mode, int width, int height, int mask) {
+        int[] dx = { 0, -12, 0, -12, 0, 12, -12, 12 };
+        int[] dy = { 0, 0, 12, 12, 0, 0, 0, 12 };
+        return new K5LensModel(p, mode, width, height, dx[mask], dy[mask]);
+    }
+
     K5LensModel(Profile p, int mode, int width, int height, int dx, int dy) {
         factor = p.factor;
         cx = width / 2 + dx;

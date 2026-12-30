@@ -178,7 +178,7 @@ final class K5RawChecks extends K5StillChecks {
         expect("codec width", mem.loadUnsigned16(CODEC + 8), WIDTH);
         expect("codec height", mem.loadUnsigned16(CODEC + 10), mem.loadUnsigned16(FRAME + 0x12));
         expect("codec seed register", mem.loadUnsigned16(CODEC + 0x18), mem.loadUnsigned16(JOB + 0x20));
-        mem.store16(CODEC + 6, status);
+        mem.store16(CODEC + 6, 0xFFF8 | status);
         mem.store32(CODEC + 0x5C, 0xF8000000 | PAYLOAD);
         cpu.pc = 0x10524A2E;
         until(0x104CDC26);
@@ -186,7 +186,7 @@ final class K5RawChecks extends K5StillChecks {
         until(0x104CDC82);
         cpu.pc = 0x104CDC8E;
         until(RETURN);
-        expect("codec result", mem.load32(JOB + 0x1C), status);
+        expect("codec result", mem.load32(JOB + 0x1C), Math.min(status, 3));
         expect("masked byte count", mem.load32(JOB + 0x14), PAYLOAD);
         call(0x1050D414, ISP);
         expect("compression retained", mem.loadUnsigned8(ISP + 0x45), status == 1 ? 0 : 1);
@@ -308,6 +308,31 @@ final class K5RawChecks extends K5StillChecks {
         mem.store32(META + 0x708, stock);
     }
 
+    // Unavailable media still gets slot pointers, so check the return value too.
+    // Enumerate the seven Boolean fields decoded by 0x104D1194. This tests
+    // only the programmer-visible state, not the SD protocol.
+    private void checkMediaGate() throws Exception {
+        int input = MANAGER + 0x400;
+        mem.store32(GROUP, 1);
+        for (int slot = 1; slot >= 0; slot--) {
+            mem.store32(MANAGER + 0x8C, slot);
+            int flags = MANAGER + 0x40 + 0x34 * slot;
+            call(0x104D1212, flags);
+            for (int mask = 0; mask < 128; mask++) {
+                for (int j = 0; j < 7; j++) mem.store8(input + j, (mask >>> j) & 1);
+                call(0x104D1194, flags, input);
+                int ready = mask == 0x0B ? 1 : 0;
+                expect("media write gate", call(0x104D124A, flags), 1 - ready);
+                expect("file slot acceptance", call(0x104D272A, MANAGER, GROUP), ready);
+                expect("RAW slot even on rejection", mem.load32(ROOT + 0x14), RAW);
+            }
+        }
+        mem.store32(input, 0x01010001);
+        mem.store32(input + 4, 0);
+        call(0x104D1194, MANAGER + 0x40, input);
+        System.out.println("Media gate: 128 flag combinations on each of two slots [PASS]");
+    }
+
     private void checkFile(int bits, boolean dng, boolean compressed) throws Exception {
         int storedBits = dng && !compressed ? 16 : bits;
         int size = compressed ? PAYLOAD : mem.load32(ISP + 0x1C4);
@@ -318,7 +343,7 @@ final class K5RawChecks extends K5StillChecks {
         expect("buffer", mem.load32(RAW + 0x2C), compressed ? ENCODED : PLAIN);
         expect("buffer size", mem.load32(RAW + 0x18), size);
         expect("descriptor metadata", mem.load32(GROUP + 0x114), META);
-        call(0x104D272A, MANAGER, GROUP);
+        expect("file slots accepted", call(0x104D272A, MANAGER, GROUP), 1);
         expect("file class", mem.load32(MANAGER + 0x90), dng ? 2 : 1);
         expect("RAW slot", mem.load32(ROOT + 0x14), RAW);
         mem.store32(ROOT + 4, META);
@@ -362,12 +387,13 @@ final class K5RawChecks extends K5StillChecks {
     void verifyFiles() throws Exception {
         mem.store32(0xC005D984, 1); // Already constructed, bypass process-exit registration.
         mem.store32(0xC006C70C, 1);
+        checkMediaGate();
         for (int slot = 0; slot <= 1; slot++) {
             for (int bits : new int[] { 12, 14 }) {
                 loadFrame(slot, bits);
                 for (boolean dng : new boolean[] { false, true }) {
                     for (int format = 1; format <= 2; format++) {
-                        for (int status = 0; status <= 3; status++) {
+                        for (int status = 0; status < 8; status++) {
                             setupFormat(bits, dng, format);
                             runCodecWorker(status);
                             checkFile(bits, dng, status != 1);
@@ -380,7 +406,7 @@ final class K5RawChecks extends K5StillChecks {
         mem.store32(FRAME + 0x24, 0x01230234);
         call(0x104BBE36, FRAME + 0x200, FRAME);
         expect("asymmetric frame copy", mem.load32(FRAME + 0x224), 0x02340234);
-        System.out.println("RAW: 64 cases, PEF/DNG tags, MakerNote 0220 and SOF3 framing [PASS]");
+        System.out.println("RAW: 128 cases, PEF/DNG tags, MakerNote 0220 and SOF3 framing [PASS]");
         System.out.println("DNG crop: 4928x3264 at (22,10), stock PEF/DNG CFA BGGR [PASS]");
         System.out.println("Stock slots 0/1: 4992x3284/3344, 14-bit. Forced 12-bit DHT declares 15 symbols in 13 slots.");
     }

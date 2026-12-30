@@ -176,10 +176,8 @@ final class K5FileTags extends K5StillChecks {
         expect("serialized count", mem.loadUnsigned16(start + prefix), 101);
 
         // A separate firmware reader sees a fully populated in-memory cache.
-        call(0x10579730, INPUT);
-        call(0x10579B28, INPUT, BUFFER, at + length);
-        mem.store32(INPUT + 0x10, at + length);
-        call(0x10579AE2, INPUT, origin);
+        K5TiffInput input = new K5TiffInput(mem, this::call, INPUT, READ_TAG, 0x8000, BUFFER, at + length,
+                BUFFER + origin);
         int list = mem.load32(dir + 4);
         int nextValue = prefix + 2 + 101 * 12 + 4;
         expect("no next directory", mem.load32(start + nextValue - 4), 0);
@@ -208,17 +206,9 @@ final class K5FileTags extends K5StillChecks {
                 stored = start + nextValue;
                 nextValue += (bytes + 3) & ~3;
             }
-            int value = bytes <= 4 ? READ_TAG + 8 : READ_TAG + 0x40;
-            mem.store32(READ_TAG, -1);
-            mem.store32(READ_TAG + 4, -1);
-            mem.store32(READ_TAG + 12, bytes <= 4 ? 0 : value);
-            for (int j = 0; j < bytes; j++) mem.store8(value + j, mem.loadUnsigned8(source + j) ^ 255);
-            expect("native readback", call(0x1056D45E, READ_TAG, INPUT, entry - BUFFER - origin), 1);
-            expect("read number and type", mem.load32(READ_TAG), mem.load32(obj));
-            expect("read count", mem.load32(READ_TAG + 4), mem.load32(obj + 4));
+            input.read(entry, bytes);
             for (int j = 0; j < bytes; j++) {
                 expect("stored value", mem.loadUnsigned8(stored + j), mem.loadUnsigned8(source + j));
-                expect("read value", mem.loadUnsigned8(value + j), mem.loadUnsigned8(source + j));
             }
         }
         expect("independent aligned size", nextValue, length);

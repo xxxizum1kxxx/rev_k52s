@@ -2,28 +2,16 @@ import com.nikonhacker.disassembly.fr.FrCPUState;
 
 import java.io.BufferedReader;
 import java.io.File;
-import java.util.ArrayList;
-import java.util.List;
 
 /** Trace the native boot tasks, then enqueue one synthetic still job before task 1 exits. */
-final class K5ScheduledLensChecks extends K5Rtos {
+final class K5ScheduledLensChecks extends K5ImageRtos {
     private static final int APP_EXIT = 0x10481D52;
     private static final int FIRST_SD_RESET_POLL = 0x104A3C18;
-    private static final int ENGINE = 11, WORKER = 19, CONTROL = 36;
-    private static final int ISP = K5StillChecks.ISP;
-    private static final int WIDTH = 4992, HEIGHT = 3284;
-    private static final int TRANSFER = 0x40020000, FILTER = 0x40060000, LENS = 0x40160000;
-    private static final int DISPATCH_RETI = 0x100F924A;
-    private static final int IRQ26_RETI = 0x106A0256, IRQ28_RETI = 0x106A02A6;
     private final Task[] tasks = new Task[62];
     private final int[] objects = new int[tasks.length];
     private final int[] starts = new int[tasks.length];
     private final int[] entries = new int[tasks.length];
-    private final List<Integer> masks = new ArrayList<>();
-    private final List<Integer> callbacks = new ArrayList<>();
-    private int creates, alarms, cycles, commands, replies, sramAllocations;
-    private int controller, worker, engine;
-    private int imageDispatches, engineDispatches, gridIrqs;
+    private int creates, alarms, cycles, sramAllocations;
 
     private record Task(int createRp, int startRp, int priority, int size, int table, int delta,
                         int entry, int box, int dispatchDelta, int handler) {
@@ -64,15 +52,13 @@ final class K5ScheduledLensChecks extends K5Rtos {
         System.out.println("Boot: task 1 created and started 60 tasks, 36 common mailbox loops [PASS]");
 
         // No real shutter, lens or DMA. Resolve the live C++ objects from their task subobjects.
-        controller = objects[CONTROL] + tasks[CONTROL].delta;
-        worker = objects[WORKER] + tasks[WORKER].dispatchDelta;
-        engine = objects[ENGINE] + tasks[ENGINE].dispatchDelta;
-        expect("registered grid worker", word(controller + 0x58), worker);
-        expect("registered engine", word(worker + 0x34), engine);
-        expect("engine event flag", word(engine + 0x28), 24);
-        expect("worker event flag", word(worker + 0x38), 31);
+        watchLens(K5LensChecks.fixture(3), 0, 3, Layout.SYNTHETIC);
+        expect("controller adjustment", imageController(), objects[CONTROL] + tasks[CONTROL].delta);
+        expect("worker adjustment", word(imageController() + 0x58), objects[WORKER] + tasks[WORKER].dispatchDelta);
+        expect("engine adjustment", word(word(imageController() + 0x58) + 0x34),
+                objects[ENGINE] + tasks[ENGINE].dispatchDelta);
         seedImage();
-        expect("submitted job", call(0x105157E6, controller, ISP), 1);
+        expect("submitted job", call(0x105157E6, imageController(), ISP), 1);
         // Resume task 1's actual ext_tsk. The scheduler selects all subsequent tasks.
         runTo(FIRST_SD_RESET_POLL, 8_000_000);
         expect("exited application", u8(tcb(1) + 0x1E), 0x10);
@@ -82,22 +68,7 @@ final class K5ScheduledLensChecks extends K5Rtos {
             expect("trampoline count", entries[i], 1);
             expect("stack guard", word(word(tcb(i) + 16)), 0x5AA55AA5);
         }
-        expect("grid dispatch", imageDispatches, 1);
-        expect("engine dispatch", engineDispatches, 1);
-        expect("grid completion", gridIrqs, 1);
-        expect("controller replies", replies, 2);
-        List<Integer> expected = List.of(1, 4, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 1, 1, 1);
-        if (!masks.equals(expected) || !callbacks.equals(expected)) {
-            throw new AssertionError("Event mask trace " + masks + " callbacks " + callbacks);
-        }
-        for (int id : new int[]{ENGINE, WORKER}) {
-            expect("blocked on mailbox", u16(tcb(id) + 0x1E), 0x406);
-            expect("mailbox ID", u16(tcb(id) + 0x20), tasks[id].box);
-            expect("wait forever", word(tcb(id) + 0x34), -1);
-        }
-        expect("driver stopped", u16(LENS + 2), 0x60);
-        expect("IRQ disabled", u16(LENS + 4), 0);
-        expect("observer released", word(word(engine + 0x24) + 0x14), 0);
+        checkLensJob();
         System.out.println("Scheduler: 60 task entries, 24 alarms, 9 periodic handlers [PASS]");
         System.out.println("Lens: mailboxes 15/7, 780 commands, 15 injected device IRQs, 2 controller replies [PASS]");
     }
@@ -151,15 +122,7 @@ final class K5ScheduledLensChecks extends K5Rtos {
 
     @Override
     void observe(int pc, int from) {
-        // Only interrupt immediately after RETI or at a known idle loop boundary.
-        if (from == IRQ28_RETI) {
-            mem.store32(0x580, 0);
-            mem.store16(TRANSFER + 12, 0);
-        }
-        if (from == IRQ26_RETI) mem.store16(FILTER + 0x12, 0);
-        if (startupIo(pc, from)) return;
-        if ((from == IRQ26_RETI || from == IRQ28_RETI) && dispatchRequested()) return;
-        if (from == DISPATCH_RETI && worker != 0 && supplyDeviceCompletion()) return;
+        if (imageIo(pc, from) || startupIo(pc, from)) return;
         switch (pc) {
             case 0x101F4B40 -> alarms++;
             case 0x101F4C5C -> cycles++;
@@ -195,87 +158,6 @@ final class K5ScheduledLensChecks extends K5Rtos {
                 expect("indirect entry", r(12), t.entry);
                 expect("adjusted this", r(0), objects[current()] + t.delta);
             }
-            case 0x104C8F90 -> {
-                expect("worker", current(), WORKER);
-                expect("worker this", r(4), worker);
-                expect("worker message", r(5), ISP + 8);
-                expect("worker job", word(r(5) + 4), ISP + 0x18A4);
-                expect("worker opcode", word(r(5) + 8), 0x00708001);
-                imageDispatches++;
-            }
-            case 0x104CACAA -> {
-                expect("command count", r(4), 780);
-                commands = word(worker + 0xE88);
-                K5LensModel.Profile profile = K5LensModel.unpack(K5LensChecks.fixture(3));
-                K5LensModel model = new K5LensModel(profile, 3, WIDTH, HEIGHT, 0, 0);
-                K5LensChecks.checkCommands(mem, model, WIDTH, HEIGHT, worker + 0x40, commands, 0);
-            }
-            case 0x104BC2D4 -> {
-                expect("engine", current(), ENGINE);
-                expect("engine this", r(4), engine);
-                expect("engine opcode", word(r(5) + 8), 0x00708001);
-                expect("engine observer", word(r(5)), worker + 4);
-                expect("command list", word(word(r(5) + 4) + 0x34), commands);
-                engineDispatches++;
-            }
-            case 0x104BC2B2 -> {
-                expect("lens IRQ event", r(5), 0x02020001);
-                expect("ISR stack", cpu.getPS() & 0x20, 0);
-                gridIrqs++;
-            }
-            case 0x104C8F32 -> {
-                expect("worker observer", r(4), worker);
-                callbacks.add(switch (r(5)) {
-                    case 0x00300001 -> 1;
-                    case 0x020A0002 -> 2;
-                    case 0x020B0001 -> 4;
-                    default -> throw new AssertionError("Unexpected worker event " + Integer.toHexString(r(5)));
-                });
-            }
-            case 0x10513EFC -> {
-                expect("controller context", current(), WORKER);
-                expect("controller this", r(4), controller);
-                expect("controller event", r(5), 0x020F0001 + replies++);
-                expect("controller image", r(6), ISP);
-            }
         }
-    }
-
-    private boolean waitsFor(int id, int flag) {
-        return u16(tcb(id) + 0x1E) == 0x0403 && u16(tcb(id) + 0x20) == flag;
-    }
-
-    // The scheduler has actually parked the task on a flag. Supply the corresponding
-    // device status, using the real vector, listener table and callback fan-out.
-    private boolean supplyDeviceCompletion() {
-        if (!waitsFor(WORKER, 31)) return false;
-        int mask = word(tcb(WORKER) + 0x24);
-        if (mask == 4 && !waitsFor(ENGINE, 24)) return false;
-        masks.add(mask);
-        switch (mask) {
-            case 1 -> {
-                expect("transfer IRQ enabled", u16(TRANSFER + 10), 0x8000);
-                mem.store16(TRANSFER + 12, 0x8000);
-                mem.store32(0x580, 1 << 11);
-                interrupt(0x28);
-            }
-            case 2 -> {
-                expect("filter IRQ enabled", u16(FILTER + 0x10), 0x20);
-                mem.store16(FILTER + 0x12, 0x20);
-                interrupt(0x26);
-            }
-            case 4 -> {
-                expect("engine waits on bit 1", word(tcb(ENGINE) + 0x24), 1);
-                expect("lens start", u16(LENS + 2), 0x4060);
-                expect("lens IRQ enabled", u16(LENS + 4), 0x8000);
-                expect("lens command count", u16(LENS + 0x42), 780);
-                expect("lens list DMA", word(LENS + 0x44), commands & 0x3FFFFFF0);
-                mem.store16(LENS + 4, 0x8080);
-                mem.store32(0x580, 1 << 19);
-                interrupt(0x28);
-            }
-            default -> throw new AssertionError("Unknown worker mask " + mask);
-        }
-        return true;
     }
 }

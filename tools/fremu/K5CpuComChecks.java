@@ -4,7 +4,7 @@ import java.io.File;
 import java.util.Arrays;
 
 /** CPUCOM protocol 1 on the stock scheduler. The main CPU always starts at reset. */
-final class K5CpuComChecks extends K5Rtos {
+final class K5CpuComChecks extends K5ImageRtos {
     private static final int PINS = 0x5A7, REQUEST = 4, ACK = 0x40;
     private static final int STATUS = 0x82, DATA = 0x84;
     private static final int WAIT = 0x104911D6, RESULT = 0x10491D4E, DONE = 0x10491F7E;
@@ -28,8 +28,18 @@ final class K5CpuComChecks extends K5Rtos {
         for (int code : new int[]{5, 6, 7}) new K5CpuComChecks(image).failure(code);
         System.out.println("CPUCOM: serial error 5, timeout 6 after 51 ticks, bad sum 7 [PASS]");
         File body = new File(image.getParentFile(), "bodycpu_fr.bin");
-        if (body.isFile()) new K5CpuComChecks(image).session(new K5BodyLink(body));
-        else System.out.println("CPUCOM: missing bodycpu_fr.bin [SKIP]");
+        if (!body.isFile()) {
+            System.out.println("CPUCOM: missing bodycpu_fr.bin [SKIP]");
+            return;
+        }
+        new K5CpuComChecks(image).session(new K5BodyLink(body));
+        // This session needs no FM3. The three-CPU tests additionally feed
+        // live 5B records to the same second snapshot.
+        K5CpuComChecks rt = new K5CpuComChecks(image);
+        K5BodyLink peer = new K5BodyLink(body);
+        rt.startup(peer);
+        rt.finishStill(peer, rt.beginStill(0, true, 3), new byte[8], 7);
+        System.out.println("Still: RAW IRQ, 780 lens commands, 17 device IRQs, 101 DNG MakerNote tags [PASS]");
     }
 
     private void start() throws Exception {
@@ -183,16 +193,34 @@ final class K5CpuComChecks extends K5Rtos {
         expect("startup request IRQs", requestIrqs, 17);
     }
 
+    private void compact(K5BodyLink body, int selector, int marker) throws Exception {
+        body.compact(selector, marker);
+        for (int j = 0; j < 2; j++) {
+            requestFromBody(body);
+            transfer(body, 0, 0, 0x46, j, 26, j == 0);
+        }
+    }
+
+    K5CaptureChecks beginStill(int slot, boolean dng, int mode) throws Exception {
+        return new K5CaptureChecks(this, store, lens, slot, dng, mode);
+    }
+
+    void finishStill(K5BodyLink body, K5CaptureChecks shot, byte[] horizon, int status) throws Exception {
+        int before = frames;
+        compact(body, 4, 0x91);
+        shot.finish(lens, horizon, status);
+        expect("one full plus one short lens report", updates, 2);
+        expect("communication errors", alert, 0);
+        expect("all serial IRQs", serialIrqs, frames);
+        expect("all frames decoded", decoded, frames);
+        verifyComposition(before + 2);
+    }
+
     private void session(K5BodyLink body) throws Exception {
         startup(body);
         System.out.println("CPUCOM: 26 paired frames, 17 request IRQs, 8 Body IRQs, 6 settings segments [PASS]");
-        for (int i = 0; i < 2; i++) {
-            body.compact(i == 0 ? 4 : 7, 0x91 + i);
-            for (int j = 0; j < 2; j++) {
-                requestFromBody(body);
-                transfer(body, 0, 0, 0x46, j, 26, j == 0);
-            }
-        }
+        compact(body, 4, 0x91);
+        compact(body, 7, 0x92);
         runTo(IDLE_WAIT, 300_000);
         expect("full plus two short records", updates, 3);
         expect("frame count", frames, 30);
@@ -212,10 +240,11 @@ final class K5CpuComChecks extends K5Rtos {
 
     // Borrow the live stack before a delay in task 46. This provides a task
     // context for the injected calls, without inferring their normal caller.
-    private final class TaskFrame {
+    final class TaskFrame {
         private static final int DELAY = 0x101F5780;
         private final int[] regs = new int[16];
-        private final int ps, rp, hi, lo, scratch;
+        private final int ps, rp, hi, lo;
+        final int scratch;
 
         TaskFrame() throws Exception {
             this(0x60);
@@ -481,7 +510,7 @@ final class K5CpuComChecks extends K5Rtos {
     void observe(int pc, int from) {
         if (from == SERIAL_RETI) mem.store8(STATUS, u8(STATUS) & ~12);
         if ((from == REQUEST_RETI || from == SERIAL_RETI) && dispatchRequested()) return;
-        if (startupIo(pc, from)) return;
+        if (imageIo(pc, from) || startupIo(pc, from)) return;
         if (from == 0x10685A94 && r(0) == DATA && link != 0) tx[txBytes++] = u16(DATA);
         switch (pc) {
             case 0x104FBE8A -> {

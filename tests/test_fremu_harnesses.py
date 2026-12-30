@@ -100,6 +100,7 @@ def test_fremu_boot_and_scheduler() -> None:
         assert "30 serial IRQs, 91/26/26-byte lens records and both live buffers [PASS]" in proc.stdout
         assert "CPUCOM: 50 frames" in proc.stdout
         assert "ISO 3200 requested, mode 6 returned 100 via 1E and 3200 via 05 [PASS]" in proc.stdout
+        assert "RAW IRQ, 780 lens commands, 17 device IRQs, 101 DNG MakerNote tags [PASS]" in proc.stdout
     else:
         assert "CPUCOM: missing bodycpu_fr.bin [SKIP]" in proc.stdout
 
@@ -119,7 +120,8 @@ def test_fremu_imx071_probe_gated() -> None:
     assert "IFDs: PEF 22, DNG 38 + 25, both MakerNote directories 101 tags [PASS]" in proc.stdout
     assert "Slice Bulb stores: 12-bit packed, 14-bit BE16" in proc.stdout
     assert "PRIME II: 15 code/length pairs" in proc.stdout
-    assert "RAW: 64 cases, PEF/DNG tags, MakerNote 0220 and SOF3 framing [PASS]" in proc.stdout
+    assert "RAW: 128 cases, PEF/DNG tags, MakerNote 0220 and SOF3 framing [PASS]" in proc.stdout
+    assert "Media gate: 128 flag combinations on each of two slots [PASS]" in proc.stdout
     assert "Stock slots 0/1: 4992x3284/3344, 14-bit." in proc.stdout
     assert "DNG crop: 4928x3264 at (22,10), stock PEF/DNG CFA BGGR [PASS]" in proc.stdout
     assert "DHT declares 15 symbols in 13 slots" in proc.stdout

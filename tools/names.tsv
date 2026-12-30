@@ -1156,3 +1156,45 @@
 1077753c	iso_numeric_table	data
 10777afa	iso_index_codes	data
 10777b24	iso_index_values	data
+104d086c	still_metadata_ctor
+104d0e54	still_snapshot_settings
+104d1020	still_refresh_reports
+104d1194	media_decode_slot_flags
+104d1212	media_clear_slot_flags
+104d124a	media_slot_write_blocked
+1056b9b2	media_check_base_flags
+1056b9ec	media_check_write_flags
+105063d6	isp_still_ctor
+1050a1d0	isp_refresh_metadata
+1050931e	isp_set_plain_raw_buffer
+10509330	isp_set_encoded_raw_buffer
+10511d64	isp_place_image_buffers
+1051200c	isp_place_output_buffers
+10512156	isp_place_lens_planes
+10515712	isp_enqueue_raw_job
+104cda4a	raw_codec_dispatch
+1051fde0	prime2_codec_irq
+10524650	prime2_codec_completion
+106955d6	prime2_read_codec_result
+104c9f8c	image_build_rgb_thumbnail
+104ca478	image_run_fine_transfer
+104ce2d0	mn_size_0405
+104ce2f8	mn_pack_0405
+104ce4fe	mn_unpack_0405
+104ce702	mn_size_0404
+104ce714	mn_pack_0404
+104ce8b6	mn_size_0406
+104ce8c8	mn_pack_0406
+1056db74	mn_register_payload_sizes
+1057a770	dng_file_writer_ctor
+1057a964	dng_build_directories
+1057aa9a	dng_write_header
+105823cc	pef_file_writer_ctor
+105825bc	pef_build_directories
+105826de	pef_write_header
+1058b6c6	mn_write_007e_white_level
+106666b0	mn_read_007e_white_level
+107c2f2c	prime2_codec_result_cases	data
+1078e764	prime2_codec_status_cases	data
+107829fc	raw_codec_worker_cases	data
+10782cc4	tiff_group_mode_cases	data

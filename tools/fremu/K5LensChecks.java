@@ -39,8 +39,6 @@ final class K5LensChecks extends K5StillChecks {
     private static final int HORIZON = ISP + 0x2A8 + 0x2F0;
     private static final int IMAGE = MAKER + 0x200;
     private static final int TIFF = MAKER + 0x300;
-    private static final int[] DX = { 0, -12, 0, -12, 0, 12, -12, 12 };
-    private static final int[] DY = { 0, 0, 12, 12, 0, 0, 0, 12 };
 
     private void bindWriters() throws Exception {
         mem.store32(IMAGE + 4, ISP + 0x2A8);
@@ -322,6 +320,7 @@ final class K5LensChecks extends K5StillChecks {
         expect("sampling start y", (short) mem.loadUnsigned16(grid + 0x46), g.y0);
         expect("allocated command count", mem.load32(grid + 0x14), count + 1);
         int stride = (w + 255) & ~255;
+        int sourceStride = mem.loadUnsigned16(SOURCE + 0x14);
         int nodes = (g.columns + 1) * (g.rows + 1);
         int radii = commands + 0xB0000;
         int scales = radii + 4 * (nodes + g.columns + g.rows - 2);
@@ -342,7 +341,7 @@ final class K5LensChecks extends K5StillChecks {
             expect("untouched command byte", mem.loadUnsigned8(addr + 0x27), untouched);
             expect("source plane", mem.load32(addr + 0x28), src);
             for (int off = 0x34; off < 64; off += 4) expect("command tail", mem.load32(addr + off), 0);
-            expect("source stride and width", mem.load32(addr + 0x2C), (w << 16) | w);
+            expect("source stride and width", mem.load32(addr + 0x2C), (sourceStride << 16) | w);
             expect("height and destination stride", mem.load32(addr + 0x30), (h << 16) | stride);
             for (int j = 0; j < 4; j++) {
                 int x = col + (j & 1);
@@ -410,13 +409,13 @@ final class K5LensChecks extends K5StillChecks {
         cpu.pc = cpu.getReg(FrCPUState.RP);
         until(0x104CAACE);
         expect("grid call site", cpu.getReg(FrCPUState.RP), alternate ? 0x104C9504 : 0x104C9394);
-        K5LensModel g = new K5LensModel(profile, mode, w, h, DX[mask], DY[mask]);
+        K5LensModel g = K5LensModel.fromAxes(profile, mode, w, h, mask);
         int size = 64 * (3 * g.columns * g.rows + 1);
         for (int i = -4; i <= size; i += 4) mem.store32(COMMANDS + i, 0xA5A5A5A5);
         until(0x106479A2);
         expect("job mode", mem.load32(GRID), mode);
-        expect("center delta x", (short) mem.loadUnsigned16(GRID + 0x6E), DX[mask]);
-        expect("center delta y", (short) mem.loadUnsigned16(GRID + 0x70), DY[mask]);
+        expect("center delta x", (short) mem.loadUnsigned16(GRID + 0x6E), g.cx - w / 2);
+        expect("center delta y", (short) mem.loadUnsigned16(GRID + 0x70), g.cy - h / 2);
         for (int j = 0; j < 5; j++) {
             for (int plane = 0; plane < 3; plane++) {
                 int addr = cpu.getReg(14) - 0x5C + 4 * (3 * j + plane);

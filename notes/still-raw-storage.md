@@ -42,20 +42,20 @@ The test sweeps `0..16383` in each lane in opposite directions, then checks over
 
 ## 3. Compression selection and the two writers
 
-`0x10510186` reads settings `0x4E` (tested values 1 and 2, RAW and RAW+JPEG) and `0x8A` (tested values 0 and 1). `0x1050D38E` prepares `ISP+0x1374`. The worker at `0x104CDB6A` passes a descriptor to `0x1052467A`. The result path reads `0x40090006 & 7` and `0x4009005C & 0x07FFFFFF`. Of the four injected statuses, **only 1** clears `ISP+0x45` at `0x1050D414`. The reason real hardware would return that status remains open.
+`0x10510186` reads settings `0x4E` (tested values 1 and 2, RAW and RAW+JPEG) and `0x8A` (tested values 0 and 1). `0x1050D38E` prepares `ISP+0x1374`. The worker at `0x104CDB6A` passes a descriptor to `0x1052467A`. The result path reads `0x40090006 & 7` and `0x4009005C & 0x07FFFFFF`. `0x106955D6` uses the table at `0x107C2F2C`. Inputs 0 through 3 keep their values and 4 through 7 map to 3. `0x10524A82` and `0x104CDC8E` preserve these four results. **Only input 1** clears `ISP+0x45` at `0x1050D414`. The reason real hardware would return that status remains open.
 
 `0x105117F6` creates the descriptor at `group+0xD0`. `0x104D272A` binds it to image slot 3 and sets file class 1 or 2. The probe explicitly supplies that group's metadata to the corresponding writer. The PEF path uses IFD index 0 and the DNG path uses index 1 for RAW. The table shows the 14-bit cases.
 
 | Writer | Injected status | Group mode | Descriptor `+0x1C` | TIFF `0x0103` | TIFF `0x0102` | Reader enum | Strip bytes |
 | --- | --- | ---: | ---: | --- | ---: | ---: | --- |
-| PEF | 0, 2, 3 | 1 | 3 | `0xFFFF` | 14 | 3 | encoded count |
-| DNG | 0, 2, 3 | 2 | 3 | `7` | 14 | 1 | encoded count + 74 |
+| PEF | 0, 2–7 | 1 | 3 | `0xFFFF` | 14 | 3 | encoded count |
+| DNG | 0, 2–7 | 2 | 3 | `7` | 14 | 1 | encoded count + 74 |
 | PEF | 1 | 5 | 0 | `1` | 14 | 0 | frame size |
 | DNG | 1 | 6 | 0 | `1` | 16 | 0 | frame size |
 
 The compression writers are `0x10584400` and `0x1057D0AA`. `0x1058666C` writes BitsPerSample from descriptor `+0x24` and `0x1058684E` writes StripByteCounts from `+0x18`. The reader at `0x10574E80` groups TIFF 6 and 7 into enum 1. DNGVersion is `1.1.0.0`. WhiteLevel at `0x1057D3E6` comes from `*(writer+0x70) + 0x1A4C`, verified using two sentinel values. The test does not assume a calibrated white level.
 
-The 64 combinations cover both slots, two precision inputs, two output settings, two containers and four supplied statuses. The [offline RAW analyzer](../docs/re/sysparam-and-raw-diagnostics.md) accepts uncompressed DNG. A compressed strip requires a separate lossless conversion before that analysis.
+The 128 combinations cover both slots, two precision inputs, two output settings, two containers and eight supplied statuses. The [offline RAW analyzer](../docs/re/sysparam-and-raw-diagnostics.md) accepts uncompressed DNG. A compressed strip requires a separate lossless conversion before that analysis.
 
 ## 4. Following the same Huffman table
 
@@ -102,3 +102,5 @@ The TIFF binder `0x10585CFE` places the horizon record and settings at `+18/+1C`
 Moving the block to `0x240` changes the PEF offsets by `0x1C0` and leaves DNG offsets unchanged. All **404 entry reads** (101 × 2 formats × 2 locations) compare ID, type, count and payload against the source objects. These sizes use the default counts, with `0404..0406` empty and only the four selected writers supplying live values. The test covers the inner block and carrier allocation, without assembling an entire file or prescribing the final MakerNote size.
 
 See [still-image processing](still-iq-and-raw-pipeline.md) and [Body-CPU messages](bodycpu-fr.md).
+
+The [post-boot capture](still-capture.md) exercises the native allocator, media gate and callbacks. With the additional 30,404 aligned bytes for `0404..0406`, the inner lengths in that test are 34,772 and 34,776 bytes.

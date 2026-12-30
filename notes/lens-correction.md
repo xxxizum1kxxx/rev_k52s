@@ -126,6 +126,8 @@ dy      0     0    12    12     0     0     0    12
 
 The example uses 256-pixel tiles, 20 columns, 13 rows, three planes and destination stride 5,120. That gives **780 commands plus an end record**, 64 bytes each. Additional geometries exercise tile sizes from 16 to 256. The fields below describe the tested commands.
 
+The example uses a synthetic frame with equal source width and pitch. [Stock buffer placement](still-capture.md) gives 4928 × 3264 for the correction grid, source pitch 4992 and destination pitch 5120. The command count stays at 780.
+
 | Offset | Value |
 | --- | --- |
 | `00..1F` | BE32 x/y pairs for top left, top right, bottom left, bottom right |

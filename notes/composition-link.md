@@ -97,3 +97,5 @@ Keep all three processors running after the 24 active callbacks of the `(12, −
 The Body can clear the flag while the reported axes are nonzero and set it while they are zero. The probe invokes menu code, state publication and Body control separately. Their timing after a physical key press remains unknown, so the evidence does not establish a user-visible reset fault.
 
 After its separate 50-frame session, `--boot-probe` exercises all 38 entries in the camera object's table at `+D0` against `0x1049E2F8(state, 1)` and the reverse lookup at `0x104F46EC`. There are 37 distinct codes. Decimal indices 25 and 37 share `0x18` and the reverse lookup returns the first match, 25. Only index 26 maps to `0x19`.
+
+These counts end at the last `5B` readback. [The capture test](still-capture.md) then sends two more `46` frames, for 37 main CPU frames in a regular run. Stopping at the three reset stages gives totals of 42, 45 and 47. The first two retain the previous coordinates in `022B` and the grid. Both reach zero in the last case.
