@@ -29,6 +29,7 @@ abstract class K5Rtos {
     private final Services services;
     private int previous = -1;
     private int target;
+    int ticks;
 
     static final class Services {
         private final Map<Integer, Integer> targets = new HashMap<>();
@@ -100,6 +101,38 @@ abstract class K5Rtos {
 
     void observe(int pc, int from) {}
 
+    final boolean dispatchRequested() {
+        if ((cpu.getPS() & 0x1F0030) != 0x1F0030 || u8(0x44) != 1) return false;
+        interrupt(0x3F);
+        return true;
+    }
+
+    // Only the probes that continue through application startup supply ready
+    // bits and timer/dispatch interrupts. Isolated service calls control their own.
+    final boolean startupIo(int pc, int from) {
+        if ((from == 0x100F94FC || from == 0x100F253A) && dispatchRequested()) return true;
+        switch (pc) {
+            case 0x100FBD96 -> {
+                if (u16(0x6A014234) != 0xFFFF) {
+                    ticks++;
+                    interrupt(0x18);
+                    return true;
+                }
+            }
+            case 0x10685CAC -> {
+                if (word(r(4) + 36) == 0xA2) mem.store8(0xA2, u8(0xA2) | 2);
+            }
+            case 0x104A36CA -> {
+                if (word(r(4) + 12) == 0x67000000) mem.store32(0x67000024, word(0x67000024) | 0x20000);
+            }
+            case 0x10682A54 -> {
+                if (word(r(4) + 24) == 0x5C005000) mem.store8(0x5C005000, u8(0x5C005000) | 1);
+            }
+            case 0x1061E588 -> mem.store8(0x101, u8(0x101) | 1);
+        }
+        return false;
+    }
+
     final void runTo(int end, int budget) throws Exception {
         int start = cpu.pc;
         for (int cycle = 0; cycle < budget; cycle++) {
@@ -161,7 +194,8 @@ abstract class K5Rtos {
         }
         cpu.setReg(FrCPUState.RP, RETURN);
         cpu.pc = pc;
-        runTo(end, 100_000);
+        // On-demand subsystem construction creates several tasks and many objects.
+        runTo(end, 1_000_000);
         expect("balanced user stack", r(15), frameSp);
         cpu.setReg(15, sp);
         cpu.setReg(FrCPUState.RP, rp);

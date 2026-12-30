@@ -19,6 +19,7 @@ final class K5PoolChecks extends K5Rtos {
     static void verify(File image, boolean reserved) throws Exception {
         new K5PoolChecks(image, reserved).exercise();
         if (reserved) checkStartup(image);
+        new K5ServiceChecks(image).verify(reserved);
     }
 
     private static void checkStartup(File image) throws Exception {

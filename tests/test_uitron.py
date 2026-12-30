@@ -48,6 +48,20 @@ def test_service_and_task_fixtures():
     for task in tasks:
         for field in ("mbx", "handler", "handler_delta"):
             assert (task[field] != "-") == (task["entry"] == "101f523e")
+    extra = read_rows("service-tasks.tsv")
+    assert [int(task["id"]) for task in extra] == list(range(62, 72))
+    assert sum(int(task["stack_bytes"]) for task in extra) == 51200
+
+
+def test_pool_8_trace_fits_after_reservation():
+    requests = read_rows("usb-pool.tsv")
+    assert len(requests) == 45
+    assert sum(int(req["requested_bytes"]) for req in requests) == 68328
+    cursor = 0x6A02F900
+    for req in requests:
+        cursor -= (int(req["requested_bytes"]) + 255) & ~255
+        assert cursor == int(req["address"], 16)
+    assert cursor - 0x6A017200 == 0x5700
 
 
 @pytest.fixture(scope="module")
@@ -97,11 +111,21 @@ def test_task_callers_and_virtual_slots(rom):
         assert len(return_pcs) == count
         returns[target] = return_pcs
 
-    for task in read_rows("tasks.tsv"):
+    for task in read_rows("tasks.tsv") + read_rows("service-tasks.tsv"):
         assert int(task["create_rp"], 16) in returns[0x101F57E8]
         assert int(task["start_rp"], 16) in returns[0x101F5844]
         table = int(task["vtable"], 16) - BASE
         for slot, delta, method in ((16, "this_delta", "entry"), (24, "handler_delta", "handler")):
-            if task[method] != "-":
+            if task.get(method, "-") != "-":
                 expected = (int(task[delta]), 0, int(task[method], 16))
                 assert struct.unpack_from(">hHI", rom, table + slot) == expected
+
+
+def test_all_direct_pool_8_requests_executed(rom):
+    # R6 is the zero-based manager slot. A CALL:D loads #7 in its delay slot.
+    pattern = bytes.fromhex("9f8c 101f52b4 9f1c c076")
+    returns = {BASE + m.end() for m in re.finditer(re.escape(pattern), rom) if m.start() % 2 == 0}
+    assert len(returns) == 15
+    assert {int(req["alloc_rp"], 16) for req in read_rows("usb-pool.tsv")} == returns
+    pointers, relative = find_callers(rom, 0x101F52B4)
+    assert len(pointers) == 106 and not relative

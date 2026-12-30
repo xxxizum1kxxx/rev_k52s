@@ -58,6 +58,7 @@ harness_sources=(
     "$here/K5HookDemoHarness.java" "$here/K5OsdRenderHarness.java" "$here/K5BodyCpuHarness.java"
     "$here/K5BootProbeHarness.java" "$here/K5MenuDemoHarness.java" "$here/K5VideoHudHarness.java"
     "$here/K5Rtos.java" "$here/K5RtosChecks.java" "$here/K5ScheduledLensChecks.java" "$here/K5PoolChecks.java"
+    "$here/K5ServiceChecks.java"
     "$here/K5FilmSimHarness.java" "$here/K5Imx071Harness.java" "$here/K5IqVideoHarness.java"
     "$here/K5VideoModHarness.java"
     "$here/K5StillChecks.java" "$here/K5RawChecks.java" "$here/K5LensChecks.java" "$here/K5LensModel.java"

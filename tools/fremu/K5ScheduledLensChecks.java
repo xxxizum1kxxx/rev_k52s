@@ -21,7 +21,7 @@ final class K5ScheduledLensChecks extends K5Rtos {
     private final int[] entries = new int[tasks.length];
     private final List<Integer> masks = new ArrayList<>();
     private final List<Integer> callbacks = new ArrayList<>();
-    private int creates, alarms, cycles, ticks, commands, replies, sramAllocations;
+    private int creates, alarms, cycles, commands, replies, sramAllocations;
     private int controller, worker, engine;
     private int imageDispatches, engineDispatches, gridIrqs;
 
@@ -157,31 +157,10 @@ final class K5ScheduledLensChecks extends K5Rtos {
             mem.store16(TRANSFER + 12, 0);
         }
         if (from == IRQ26_RETI) mem.store16(FILTER + 0x12, 0);
-        if (from == 0x100F94FC || from == 0x100F253A || from == IRQ26_RETI || from == IRQ28_RETI) {
-            if ((cpu.getPS() & 0x1F0030) == 0x1F0030 && u8(0x44) == 1) {
-                interrupt(0x3F);
-                return;
-            }
-        }
+        if (startupIo(pc, from)) return;
+        if ((from == IRQ26_RETI || from == IRQ28_RETI) && dispatchRequested()) return;
         if (from == DISPATCH_RETI && worker != 0 && supplyDeviceCompletion()) return;
         switch (pc) {
-            case 0x100FBD96 -> {
-                if (u16(0x6A014234) != 0xFFFF) {
-                    ticks++;
-                    interrupt(0x18);
-                }
-            }
-            // Model only the polled ready bits. No peripheral data is provided.
-            case 0x10685CAC -> {
-                if (word(r(4) + 36) == 0xA2) mem.store8(0xA2, u8(0xA2) | 2);
-            }
-            case 0x104A36CA -> {
-                if (word(r(4) + 12) == 0x67000000) mem.store32(0x67000024, word(0x67000024) | 0x20000);
-            }
-            case 0x10682A54 -> {
-                if (word(r(4) + 24) == 0x5C005000) mem.store8(0x5C005000, u8(0x5C005000) | 1);
-            }
-            case 0x1061E588 -> mem.store8(0x101, u8(0x101) | 1);
             case 0x101F4B40 -> alarms++;
             case 0x101F4C5C -> cycles++;
             case 0x101F52B4 -> {
