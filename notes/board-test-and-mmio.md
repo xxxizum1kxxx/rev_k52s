@@ -1,8 +1,8 @@
 English | [简体中文](board-test-and-mmio.zh-CN.md)
 
-# `BOARD TEST` (10–38) Hardware Map & Complete μITRON 4.0 Service Table
+# `BOARD TEST` (10–38) Hardware Map & μITRON Service Table
 
-> Provenance: static disassembly and `LDI:32` / SRAM-pool cross-reference analysis of `fw/fwdc218b_dec.bin`. Not tested on physical hardware (except the `36 : FLASH INIT` safety warning already documented in [../docs/re/debug-mode-guide.md](../docs/re/debug-mode-guide.md)).
+> Provenance: static disassembly, SRAM tables and FrEmulator runs of `fw/fwdc218b_dec.bin`. Not tested on physical hardware (except the `36 : FLASH INIT` safety warning already documented in [../docs/re/debug-mode-guide.md](../docs/re/debug-mode-guide.md)).
 
 ## 1. `BOARD TEST` Command Suite (`10–38`, `0x105D23F8..0x105D3D00`)
 
@@ -25,77 +25,104 @@ The factory board-test screen (`"BOARD TEST START"` @ `0x10798790`, ref `0x105D2
 | `37` | `CPU ADJ INIT` | `0x105D3BA6` | `0x1058EFB4`, `0x106C216C`, `0x1047E176` | **Destructive:** loads `C:\KB%03dCPU.ADJ` (`0x10798808`) into Body-CPU calibration area |
 | `38` | `RTC2` | `0x105D3C9A` | `0x104A8A1E`, `0x104A7FB4`, `0x10481698/9E` | Secondary RTC readback / weekday-date formatting (`0x1077ABE0`) |
 
-## 2. μITRON 4.0 Kernel Pool Configuration (`0x100FDFF0..0x100FE050`)
+## 2. Kernel object tables
 
-| Config Ptr | SRAM Pool Base | Max / Init Count | Object Type |
-| --- | --- | --- | --- |
-| `0x100FDFF0` | `0x6A010838` | `40` / `20` (`0x100FE038/3A`) | Tasks (`TCB`, stride `0x18` B) |
-| `0x100FDFF4` | `0x6A010BF8` | — | Fixed-size memory pools / mutexes (`MPF`/`MTX`) |
-| `0x100FDFF8` | `0x6A010E28` | `10` / `10` (`0x100FE03C/3E`) | Data queues (`DTQ`) |
-| `0x100FDFFC` | `0x6A010F68` | — | Auxiliary kernel table |
-| `0x100FE004` | `0x6A011080` | `100` (`0x100FE042`) | Semaphores (`SEM`) |
-| `0x100FE008` | `0x6A0115F8` | `60` (`0x100FE044`) | Mailboxes (`MBX`) |
-| `0x100FE010` | `0x6A0119B8` | `140` / `100` (`0x100FE048/4A`) | Event flags (`FLG`) |
-| `0x100FE014` | `0x6A012048` | `100` / `31` (`0x100FE04C/4E`) | Cyclic / alarm handlers (`CYC`/`ALM`) |
+The service at `0x100FDA88` fills thirteen big-endian halfwords in a caller buffer. A call from task 1 returns `31, 32767, 100, 100, 140, 0, 60, 100, 0, 10, 10, 20, 40`. Table addresses and limits are in separate ROM arrays. The stride column uses bytes. Index an allocated object with its **ID minus one**.
 
-## 3. Complete `INT #0x40` Syscall & Wrapper Map (50 Kernel Entries)
-
-Every entry below was verified by forward `LDI:32 R12, #kern + INT #0x40` scan (`110` direct sites, `50` unique kernel entries):
-
-| Pool / Class | Kernel Entry | Calls | Wrapper (`0x101F4B00..5A00`) | μITRON 4.0 Role |
+| Pointer (hex) | SRAM base (hex) | Object | Slots × stride | Limit (hex) |
 | --- | --- | --- | --- | --- |
-| Task (`TCB`) | `0x100F97C8` | 1 | `0x101F4B20` (**28 callers**) | `acre_tsk` (auto-assign task ID, calls `0x100FD084`) |
-| Task (`TCB`) | `0x100FB138` | 1 | `0x101F4B78` (**28 callers**) | `sta_tsk` (start task with `stacd`) |
-| Task (`TCB`) | `0x100FBEE0` | 1 | `0x101F4B9C` (19 callers) | `del_tsk` / `ter_tsk` |
-| Task / Sleep | `0x100FB120` | 1 | `0x101F56F0` | `wup_tsk` / `rel_wai` |
-| Task / Wait | `0x100FCEE4` | 1 | `0x101F570E` | `slp_tsk` / `tslp_tsk` |
-| Time | `0x100FA2B8` | 1 | `0x101F5780` (`sleep_ms`) | `dly_tsk` (millisecond sleep) |
-| Flag (`FLG`) | `0x100F98E8` | 1 | `0x101F4EB6` | `acre_flg` |
-| Flag (`FLG`) | `0x100F9F8C` | 1 | `0x101F4ED0` | `del_flg` |
-| Flag (`FLG`) | `0x100FA6D4` | 1 | `0x101F4DDE` | `ref_flg` / `pol_flg` |
-| Flag (`FLG`) | `0x100FAD28` | 1 | `0x101F4E18` (`set_flg`) | `set_flg` |
-| Flag (`FLG`) | `0x100F9F20` | 1 | `0x101F4E30` (`clr_flg`) | `clr_flg` |
-| Flag (`FLG`) | `0x100FC2C4` | 4 | `0x101F4E1C..0x101F4E84` | `twai_flg` / `wai_flg` |
-| Sem (`SEM`) | `0x100F9AE8` | 1 | `0x101F5518` | `acre_sem` |
-| Sem (`SEM`) | `0x100FA090` | 1 | `0x101F5534` | `del_sem` |
-| Sem (`SEM`) | `0x100FBFE4` | 1 | `0x101F5500` (`mutex_lock`, 62 callers) | `wai_sem` / `twai_sem` |
-| Sem (`SEM`) | `0x100FC500` | 1 | `0x101F5524` (`mutex_unlock`) | `sig_sem` |
-| Sem (`SEM`) | `0x100FCBA8` | **26** | `0x101F5866` / `0x101F5888` + inline | `unl_cpu` / `sig_sem` (paired 11× with `0x100FA64C`) |
-| Sem (`SEM`) | `0x100FCF08` | **12** | inline | `sem` wait / poll helper |
-| Sem (`SEM`) | `0x100FC4F0` | 1 | `0x104832AE` | `ref_sem` / critical helper |
-| Sem (time?) | `0x100FA64C` | **11** | inline | `loc_cpu` / `dis_dsp` (paired 11× with `0x100FCBA8`) |
-| Mailbox (`MBX`) | `0x100F9968` | 1 | `0x101F50DC` | `acre_mbx` |
-| Mailbox (`MBX`) | `0x100FA000` | 1 | `0x101F50F6` | `del_mbx` |
-| Mailbox (`MBX`) | `0x100FA740` | 1 | `0x101F50A2` | `ref_mbx` / `prcv_mbx` |
-| Mailbox (`MBX`) | `0x100FAFAC` | 1 | `0x101F5006` | `snd_mbx` |
-| Mailbox (`MBX`) | `0x100FC1C0` | 1 | `0x101F5030` | `rcv_mbx` |
-| Mailbox (`MBX`) | `0x100FD97C` | 1 | `0x101F5092` | `trcv_mbx` |
-| DTQ (`DTQ`) | `0x100F9A10` | 3 | `0x101F53EE`, `0x1055FDE4` | `acre_dtq` |
-| DTQ (`DTQ`) | `0x100FA22C` | 1 | `0x1055FE2E` | `del_dtq` |
-| DTQ (`DTQ`) | `0x100FA7B4` | 1 | `0x1055FE98` | `ref_dtq` / `psnd_dtq` |
-| DTQ (`DTQ`) | `0x100FAA14` | 2 | `0x101F5334`, `0x1055FE6E` | `snd_dtq` |
-| DTQ (`DTQ`) | `0x100FD83C` | 2 | `0x101F52E4`, `0x1055FE5C` | `rcv_dtq` / `trcv_dtq` |
-| MTX/MPF | `0x100F9840` | 2 | `0x101F4C3C` (10 callers), `0x101F4CC4` | `acre_mpf` / `acre_mtx` |
-| MTX/MPF | `0x100FA1B8` | 1 | `0x101F4CEA` | `del_mpf` / `del_mtx` |
-| MTX/MPF | `0x100FBF54` | 2 | `0x101F4D5C` (19 callers), `0x101F4CC4` | `get_mpf` / `loc_mtx` |
-| MTX/MPF | `0x100FB1D4` | 2 | `0x101F4CD0`, `0x101F4CE4` | `rel_mpf` / `unl_mtx` |
-| CYC/ALM | `0x100F9B88` | 1 | `0x101F56AC` | `acre_cyc` / `acre_alm` |
-| CYC/ALM | `0x100FA124` | 1 | `0x101F56C4` | `del_cyc` / `del_alm` |
-| CYC/ALM | `0x100FA868` | 1 | `0x101F5682` | `sta_cyc` / `sta_alm` |
-| CYC/ALM | `0x100FAECC` | 1 | `0x101F568A` | `stp_cyc` / `stp_alm` |
-| CYC/ALM | `0x100FC40C` | 2 | `0x101F5678` (54 callers) | `cre_cyc` / `ref_cyc` wrapper |
-| CYC/ALM | `0x100F9C28` | 1 | `0x101F594E` | `acre_cyc` (with `0x5AA55AA5` guard) |
-| CYC/ALM | `0x100F924E` | 1 | `0x101F5968` | `cre_cyc` (explicit ID) |
-| CYC/ALM | `0x100FA8D4` | 1 | `0x101F58FE` | `sta_cyc` (global timer) |
-| System / Init | `0x100FDA88` | 1 | `0x101F58B0` | `ref_cfg` / kernel info query |
-| System / Init | `0x100FD6C8` | 2 | `0x100F32DE`, `0x10483264` | Kernel pool initialization |
-| System / Misc | `0x100F9356` | 3 | `0x101F5944`, `0x100F96A2`, `0x10481D52` | `ext_tsk` / `ret_int` / handler exit |
-| System / Misc | `0x100F93B6` | 1 | `0x101F5846` | `def_inh` / IRQ ctrl |
-| System / Misc | `0x100FAC94` | 1 | `0x10514DC8` | Auxiliary kernel call |
-| System / Misc | `0x100FAEA4` | 1 | `0x104A8966` | `get_tim` / `set_tim` |
-| System / Misc | `0x100FDD0C` | 1 | `0x106CB238` | `tcb`/`mpf` debug or stack query |
+| `100FDFF0` | `6A010838` | ALM | 40 × 24 | `100FE038` |
+| `100FDFF4` | `6A010BF8` | CYC | 20 × 28 | `100FE03A` |
+| `100FDFF8` | `6A010E28` | MPL | 10 × 32 | `100FE03C` |
+| `100FDFFC` | `6A010F68` | ? | 10 × 28 | `100FE03E` |
+| `100FE004` | `6A011080` | MTX | 100 × 14 | `100FE042` |
+| `100FE008` | `6A0115F8` | MBX | 60 × 16 | `100FE044` |
+| `100FE010` | `6A0119B8` | FLG | 140 × 12 | `100FE048` |
+| `100FE014` | `6A012048` | SEM | 100 × 10 | `100FE04A` |
 
-## 4. Dynamic Task Creation Sites (`acre_tsk` @ `0x101F4B20`, 28 Sites)
+The pointers at `100FE000` and `100FE00C` are zero. The ten slots at `6A010F68` could fit fixed-size pools. None of the recovered trap targets establishes their type. The first word of unused timer records is zero. Unallocated semaphore, mutex, flag, mailbox and variable-pool records start with `FFFE`.
 
-All 28 callers of `0x101F4B20` (`acre_tsk`, paired with `0x101F4B78` `sta_tsk`) live in:
-`0x102AEBA6`, `0x10348198`, `0x1042022C`, `0x104B0030`, `0x104B7A28`, `0x104BDD1E`, `0x104BEFB4`, `0x104BF68E`, `0x104C23B8`, `0x104C8E00`, `0x104CC868`, `0x104D4910`, `0x104D7D2C`, `0x104D8412`, `0x105203E4`, `0x105292EE`, `0x10532136`, `0x1054399E`, `0x10597FFC`, `0x105B07CE`, `0x105D1834`, `0x1060914C`, `0x1060BF8A`, `0x1060D130` (factory menu), `0x10658C58`, `0x1065C686`, `0x1067D24A`, `0x106A2C30`.
+Task records have a separate formula, `0x6A012758 + id × 0x44`, including idle task 0. See [the scheduler trace](rtos-scheduling.md) for the fields and wait reasons.
+
+## 3. Kernel entries reached through R12
+
+The [service fixture](../tools/fremu/fixtures/uitron.tsv) records **110 trap instructions**. Each role is a behavioral name for this firmware. The labels do not imply a particular kernel release or ABI compatibility. [The ROM check](../tests/test_uitron.py) reconstructs the instruction pairs. [The emulator](../tools/fremu/K5Rtos.java) compares the saved PC and R12 at `0x100F9442`, then checks the destination of `CALL @R12`. Two complementary runs execute all 50 targets. This does not imply that every caller ran.
+
+| Kernel entry | Observed role | Sites | `INT #0x40` instruction addresses (hex) |
+| --- | --- | --- | --- |
+| `0x100F924E` | `cre_tsk` | 1 | `101F59CE` |
+| `0x100F9356` | `ext_tsk` | 3 | `100F96A8`, `101F5962`, `10481D58` |
+| `0x100F93B6` | `sta_tsk` | 1 | `101F5858` |
+| `0x100F97C8` | `acre_alm` | 1 | `101F4B62` |
+| `0x100F9840` | `acre_cyc` | 2 | `101F4C86`, `101F4D1C` |
+| `0x100F98E8` | `acre_flg` | 1 | `101F4F1C` |
+| `0x100F9968` | `acre_mbx` | 1 | `101F5142` |
+| `0x100F9A10` | `acre_mpl` | 3 | `101F53EE`, `101F5454`, `1055FDEA` |
+| `0x100F9AE8` | `acre_mtx` | 1 | `101F557E` |
+| `0x100F9B88` | `acre_sem` | 1 | `101F5712` |
+| `0x100F9C28` | `acre_tsk` | 1 | `101F59B4` |
+| `0x100F9F20` | `clr_flg` | 1 | `101F4E42` |
+| `0x100F9F8C` | `cre_flg` | 1 | `101F4F36` |
+| `0x100FA000` | `cre_mbx` | 1 | `101F515C` |
+| `0x100FA090` | `cre_mtx` | 1 | `101F559A` |
+| `0x100FA124` | `cre_sem` | 1 | `101F572A` |
+| `0x100FA1B8` | `del_cyc` | 1 | `101F4CF2` |
+| `0x100FA22C` | `del_mpl` | 1 | `1055FE34` |
+| `0x100FA2B8` | `dly_tsk` | 1 | `101F5786` |
+| `0x100FA64C` | `get_pri` | 11 | `104C2572`, `104C261C`, `104D7E66`, `104D801E`, `1052A5C2`, `1052B05E`, `1052DCF2`, `1052F7E0`, `1052F928`, `1062C726`, `106BA8AC` |
+| `0x100FA6D4` | `ref_flg` | 1 | `101F4E04` |
+| `0x100FA740` | `ref_mbx` | 1 | `101F5108` |
+| `0x100FA7B4` | `ref_mpl` | 1 | `1055FE9E` |
+| `0x100FA868` | `ref_sem` | 1 | `101F56E8` |
+| `0x100FA8D4` | `ref_tsk` | 1 | `101F5904` |
+| `0x100FAA14` | `rel_mpl` | 2 | `101F533C`, `1055FE76` |
+| `0x100FAC94` | `rot_rdq` | 1 | `10514DCE` |
+| `0x100FAD28` | `set_flg` | 1 | `101F4E22` |
+| `0x100FAEA4` | `set_tim` | 1 | `104A896C` |
+| `0x100FAECC` | `sig_sem` | 1 | `101F5692` |
+| `0x100FAFAC` | `snd_mbx` | 1 | `101F500E` |
+| `0x100FB120` | `sns_ctx` | 1 | `101F5756` |
+| `0x100FB138` | `sta_alm` | 1 | `101F4B8E` |
+| `0x100FB1D4` | `sta_cyc` | 2 | `101F4D36`, `101F4D4A` |
+| `0x100FBEE0` | `stp_alm` | 1 | `101F4BAE` |
+| `0x100FBF54` | `stp_cyc` | 2 | `101F4CE4`, `101F4D6E` |
+| `0x100FBFE4` | `tloc_mtx` | 1 | `101F551E` |
+| `0x100FC1C0` | `trcv_mbx` | 1 | `101F504C` |
+| `0x100FC2C4` | `twai_flg` | 4 | `101F4E82`, `101F4E94`, `101F4ED8`, `101F4EEA` |
+| `0x100FC40C` | `twai_sem` | 2 | `101F56B2`, `101F56C0` |
+| `0x100FC4F0` | `unl_cpu` | 1 | `104832B4` |
+| `0x100FC500` | `unl_mtx` | 1 | `101F552E` |
+| `0x100FCBA8` | `chg_pri` | 26 | `101F587A`, `101F58A2`, `104C2588`, `104C25D0`, `104C2632`, `104C267A`, `104D7E7C`, `104D7FCA`, `104D8034`, `104D8094`, `1052A5D8`, `1052A6D4`, `1052A89A`, `1052AD8C`, `1052B074`, `1052B436`, `1052DD08`, `1052E59A`, `1052F7F6`, `1052F8F6`, `1052F93E`, `1052F9F4`, `1062C740`, `1062C77A`, `106BA8C8`, `106BAA7E` |
+| `0x100FCEE4` | `get_tid` | 1 | `101F5774` |
+| `0x100FCF08` | `get_tim` | 12 | `103B0E6C`, `103B0E90`, `104A8992`, `104D28B6`, `104D2E5C`, `1050F25A`, `1050F282`, `1065B56C`, `1065B906`, `106A6816`, `106A6BE2`, `106B205C` |
+| `0x100FD6C8` | `loc_cpu` | 2 | `100F32E4`, `1048326A` |
+| `0x100FD83C` | `pget_mpl` | 2 | `101F52EA`, `1055FE62` |
+| `0x100FD97C` | `prcv_mbx` | 1 | `101F50AE` |
+| `0x100FDA88` | `ref_cfg` | 1 | `101F58D0` |
+| `0x100FDD0C` | `tick` | 1 | `106CB23E` |
+
+## 4. C++ wrappers and caller counts
+
+Counts refer to immediate `LDI:32` plus `CALL` or `CALL:D` instructions. REL marks a relative call. An address in a vtable adds no direct call. The first address in each group gives the shared high halfword.
+
+| Wrappers (hex) | Roles in order | Direct calls or related operation |
+| --- | --- | --- |
+| `101F4B40 / 4B78 / 4B9C` | `acre_alm / sta_alm / stp_alm` | 28 / 28 / 19 |
+| `101F4C5C / 4CBE / 4D5C` | `acre_cyc / start_or_recreate_cyc / stp_cyc` | `4C5C` × 10 + 1 REL |
+| `101F4DDE / 4E18 / 4E30` | `acre_flg / set_flg / clr_flg` | `4E50` OR, `4EA6` AND |
+| `101F4FA2 / 4FB0 / 5030 / 5092` | `acre_mbx / snd_mbx / trcv_mbx / prcv_mbx` | `50F2` → `ref_mbx` |
+| `101F5282 / 52B4 / 52FC / 53B0` | `instance / allocate / release / create_memory_pools` | `acre_mpl` × 8 |
+| `101F5500 / 5510 / 5524` | `acre_mtx / tloc_mtx / unl_mtx` | `5500` × 62, `5510` × 184 |
+| `101F5678 / 5688 / 56A0` | `acre_sem / sig_sem / twai_sem` | `5678` × 54 |
+| `101F5750 / 5764 / 5780` | `in_task_context / get_tid / dly_tsk` | `5750` → `sns_ctx` |
+| `101F57E8 / 5844` | `create_task_with_stack / sta_tsk` | 79 / 78 |
+| `101F596A` | `acre_tsk / cre_tsk` | 1 REL |
+| `1055FDC2 / FE22 / FE4E / FE6C / FE88` | `acre_mpl / del_mpl / pget_mpl / rel_mpl / ref_mpl` | MPL |
+
+The former identification of `0x101F4B20` as task creation was incorrect. It restores a vtable and conditionally deletes an alarm object. Its 28 direct callers and one data reference are separate from the 28 direct calls to `0x101F4B40`. The latter installs `0x101F4BBC` as the alarm trampoline. Starting an alarm for two ticks fires it on the third injected tick. A period of three fires on ticks 4, 7 and 10. Neither operation creates a task.
+
+`0x101F57E8` requests a stack and calls `0x101F596A`. The descriptor holds attributes, the C++ task object, trampoline `0x101F5944`, a halfword priority at `+0x0C`, stack size and stack address. ID 0 selects automatic assignment. ID 99 exercised explicit creation. The wrapper reports `-2` on a misaligned stack size. [The trace](../tools/fremu/fixtures/tasks.tsv) pairs the 60 observed creation and start return PCs with task IDs, vtables and signed `this` adjustments.
+
+`0x100FA64C` reads a priority and `0x100FCBA8` changes it. Eleven sites save the current priority with ID 0, change it and later restore it. A real mutex uses `0x100FBFE4` and `0x100FC500`. Locking twice returned `-28` and the owner field cleared on release.
+
+The mailbox send helper allocates a 24-byte envelope, stores a priority at `+4` and copies a 32-bit payload least-significant byte first at `+8`. A send of `0x01234567` left `67 45 23 01` and polling returned the original value. Polling an empty mailbox failed. A timed receive with timeout zero also cleared the output word.

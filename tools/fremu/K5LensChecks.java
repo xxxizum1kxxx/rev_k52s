@@ -310,36 +310,36 @@ final class K5LensChecks extends K5StillChecks {
         System.out.println("MakerNote 022B and 1024 TIFF orientations [PASS]");
     }
 
-    private void checkCommands(K5LensModel g, int w, int h) {
+    static void checkCommands(DebuggableMemory mem, K5LensModel g, int w, int h,
+                              int grid, int commands, int untouched) {
         int count = 3 * g.columns * g.rows;
-        expect("tile step", mem.load32(GRID + 0x34), g.tile);
-        expect("tile columns", mem.load32(GRID + 0x3C), g.columns);
-        expect("tile rows", mem.load32(GRID + 0x40), g.rows);
-        expect("tile zoom", mem.loadUnsigned16(GRID + 0x2A), g.zoom);
-        expect("sampling step", mem.load32(GRID + 0x38), g.step);
-        expect("sampling start x", (short) mem.loadUnsigned16(GRID + 0x44), g.x0);
-        expect("sampling start y", (short) mem.loadUnsigned16(GRID + 0x46), g.y0);
-        expect("allocated command count", mem.load32(GRID + 0x14), count + 1);
-        expect("returned command count", cpu.getReg(4), count);
+        expect("tile step", mem.load32(grid + 0x34), g.tile);
+        expect("tile columns", mem.load32(grid + 0x3C), g.columns);
+        expect("tile rows", mem.load32(grid + 0x40), g.rows);
+        expect("tile zoom", mem.loadUnsigned16(grid + 0x2A), g.zoom);
+        expect("sampling step", mem.load32(grid + 0x38), g.step);
+        expect("sampling start x", (short) mem.loadUnsigned16(grid + 0x44), g.x0);
+        expect("sampling start y", (short) mem.loadUnsigned16(grid + 0x46), g.y0);
+        expect("allocated command count", mem.load32(grid + 0x14), count + 1);
         int stride = (w + 255) & ~255;
         int nodes = (g.columns + 1) * (g.rows + 1);
-        int radii = COMMANDS + 0xB0000;
+        int radii = commands + 0xB0000;
         int scales = radii + 4 * (nodes + g.columns + g.rows - 2);
-        expect("radius workspace", mem.load32(GRID + 0xE40), radii);
-        expect("scale workspace", mem.load32(GRID + 0xE44), scales);
+        expect("radius workspace", mem.load32(grid + 0xE40), radii);
+        expect("scale workspace", mem.load32(grid + 0xE44), scales);
         for (int i = 0; i < count; i++) {
             int plane = i / (g.columns * g.rows);
             int col = i % g.columns;
             int row = (i / g.columns) % g.rows;
-            int addr = COMMANDS + i * 64;
+            int addr = commands + i * 64;
             int src = mem.load32(SOURCE + 4 + 4 * plane) - stride * 128;
             int dst = src - stride * 512 + (row * stride + col) * g.tile;
             expect("destination tile", mem.load32(addr + 0x20), dst);
             int tileCode = Integer.numberOfTrailingZeros(g.tile) & 7;
             expect("tile code", mem.loadUnsigned8(addr + 0x24), tileCode);
             expect("second tile code", mem.loadUnsigned8(addr + 0x25), tileCode);
-            expect("second byte wins", mem.loadUnsigned8(addr + 0x26), mem.loadUnsigned8(GRID + 0x49));
-            expect("untouched command byte", mem.loadUnsigned8(addr + 0x27), 0xA5);
+            expect("second byte wins", mem.loadUnsigned8(addr + 0x26), mem.loadUnsigned8(grid + 0x49));
+            expect("untouched command byte", mem.loadUnsigned8(addr + 0x27), untouched);
             expect("source plane", mem.load32(addr + 0x28), src);
             for (int off = 0x34; off < 64; off += 4) expect("command tail", mem.load32(addr + off), 0);
             expect("source stride and width", mem.load32(addr + 0x2C), (w << 16) | w);
@@ -357,13 +357,11 @@ final class K5LensChecks extends K5StillChecks {
                 expect("corner y", mem.load32(xy + 4), K5LensModel.command(g.cy, g.y0 + y * g.step, scale));
             }
         }
-        int end = COMMANDS + count * 64;
+        int end = commands + count * 64;
         for (int i = 0; i < 64; i++) {
             // The native stores hit +0x26 twice and leave +0x27 untouched, even in the end record.
-            expect("end record", mem.loadUnsigned8(end + i), i == 0x27 ? 0xA5 : 0);
+            expect("end record", mem.loadUnsigned8(end + i), i == 0x27 ? untouched : 0);
         }
-        expect("leading command guard", mem.load32(COMMANDS - 4), 0xA5A5A5A5);
-        expect("trailing command guard", mem.load32(end + 64), 0xA5A5A5A5);
     }
 
     private void frames(int w, int h) {
@@ -426,8 +424,11 @@ final class K5LensChecks extends K5StillChecks {
             }
         }
         until(0x104CACAA, 3_000_000);
-        checkCommands(g, w, h);
+        checkCommands(mem, g, w, h, GRID, COMMANDS, 0xA5);
         int count = cpu.getReg(4);
+        expect("returned command count", count, 3 * g.columns * g.rows);
+        expect("leading command guard", mem.load32(COMMANDS - 4), 0xA5A5A5A5);
+        expect("trailing command guard", mem.load32(COMMANDS + size), 0xA5A5A5A5);
         bypass(0x101F4E30);
         until(0x101F5202);
         expect("engine queue", cpu.getReg(4), K5LensDriverChecks.ENGINE + 8);
@@ -439,7 +440,7 @@ final class K5LensChecks extends K5StillChecks {
         until(0x104CACC8);
     }
 
-    private static int[] fixture(int flags) {
+    static int[] fixture(int flags) {
         int[] packed = { 4, 0x12, 0x22, 0x17, 0x31, 2, 3, 6, 7, 8, 9, 0, 0, 0, 0, flags };
         int[] p = new int[91];
         p[0] = 1;

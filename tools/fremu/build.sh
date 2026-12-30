@@ -57,6 +57,7 @@ harness_sources=(
     "$here/K5ParseHarness.java" "$here/K5SysParamHarness.java" "$here/K5AutorunHarness.java"
     "$here/K5HookDemoHarness.java" "$here/K5OsdRenderHarness.java" "$here/K5BodyCpuHarness.java"
     "$here/K5BootProbeHarness.java" "$here/K5MenuDemoHarness.java" "$here/K5VideoHudHarness.java"
+    "$here/K5Rtos.java" "$here/K5RtosChecks.java" "$here/K5ScheduledLensChecks.java"
     "$here/K5FilmSimHarness.java" "$here/K5Imx071Harness.java" "$here/K5IqVideoHarness.java"
     "$here/K5VideoModHarness.java"
     "$here/K5StillChecks.java" "$here/K5RawChecks.java" "$here/K5LensChecks.java" "$here/K5LensModel.java"
@@ -101,7 +102,7 @@ if [ $# -gt 0 ]; then
         "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*" K5BodyCpuHarness "$root/fw/bodycpu_fr.bin" "$@"
     elif [ "$1" = "--boot-probe" ]; then
         shift
-        "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*" K5BootProbeHarness "$root/fw/fwdc218b_dec.bin" "$@"
+        "$JAVA" -cp "$out/harness:$out/classes:$emu/lib/*:$here/fixtures" K5BootProbeHarness "$root/fw/fwdc218b_dec.bin" "$@"
     elif [ "$1" = "--menu-demo" ]; then
         shift
         py_bin="$root/.venv/bin/python"

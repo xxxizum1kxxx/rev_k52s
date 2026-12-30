@@ -35,13 +35,14 @@ The update loader (`fwup_load_image` @ `0x104B6A0E`) checks file sizes:
 | --- | --- | --- | --- |
 | `0x00000000–0x00000FFF` | `IO_LO` | FR internal IO registers; symbols defined by the plugin pspec | FR architecture convention |
 | `0x10000000–0x10ABFFFF` | `ram` (image) | Code and read-only data; header read directly at runtime (`DAT_10000010/14`); `TBR` vector table at `0x10001C00` (256 entries, 51 unique ISRs, `INT #0x40` slot `[0xBF] = 0x100F9442`), reset entry `0x100F04AE` | 78% of indirect call targets land on function prologues |
-| `0x6A000000–0x6A017FFF` | (early SRAM) | Early boot stack initialized at reset `0x100F04AE` (`LDI:32 #0x6A017000, R15`) | Reset vector disassembly |
+| `0x6A000000–0x6A02FFFF` | `SRAM` | Reset SP `0x6A017000`, kernel SSP `0x6A010800`, tasks, kernel objects and pools 7 and 8 | Reset and descriptors at `0x106F1D90` |
+| `0x80200000–0x808FFFFF` | `SDRAM_POOLS` | Stock pools 6, 5 and 4, including most task stacks and the C++ heap | Pool descriptors and allocations |
 | `0xC0000000–0xC0FFFFFF` | `SDRAM_WORK` | Globals and singletons, e.g. `0xC006C090` (ScriptMode) and `0xC000468C` (0/1/2 mode value that picks the `DEBUG MODE`/`PC VENDOR` label; not the debug flag) | LDI:32 references cluster at 0xC000–0xC00F |
 | `0xFFF00000–0xFFFFFFFF` | `IO_HI` | Peripheral registers; references cluster at 0xFFFFFxxx (6858 sites) | LDI:32 reference distribution |
 
 ## RTOS and base library
 
-- **Correction:** the firmware **does** use `INT #0x40` (Fujitsu μITRON syscall trap). Static scan of `fw/fwdc218b_dec.bin` finds **112 `LDI:32 R12, target` + `INT #0x40` sites** (forward opcode scan allowing up to 3 setup halfwords), including a 50-target core kernel cluster in `0x100F924E–0x100FDD0C` called via wrappers in `0x101F4B00–0x101F5A00` (e.g. `mutex_lock` `0x101F5510` → `0x100FBFE4`, `mutex_unlock` `0x101F5524` → `0x100FC500`, `sleep_ms` `0x101F5780` → `0x100FA2B8`, `set_flg` `0x101F4E18` → `0x100FAD28`, `clr_flg` `0x101F4E30` → `0x100F9F20`). See [rtos-and-boot.md](rtos-and-boot.md) for the full table.
+- The 110 identified `INT #0x40` instructions target 50 kernel entries. See [boot and syscalls](rtos-and-boot.md) for instruction encodings and pools and [the scheduler trace](rtos-scheduling.md) for the 60 tasks.
 - The code is C++-style: vtables are `{int16 this_adj, int16 0, fnptr}` and singletons are lazily created by `*_instance()`.
 - Named functions (from `tools/names.tsv`, applied to the Ghidra project):
   - Memory and strings: `op_new`, `op_delete`, `sprintf`, `strcmp`

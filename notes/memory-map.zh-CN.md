@@ -34,13 +34,14 @@
 | --- | --- | --- | --- |
 | `0x00000000–0x00000FFF` | `IO_LO` | FR 内部 IO 寄存器，插件 pspec 已定义符号 | FR 架构惯例 |
 | `0x10000000–0x10ABFFFF` | `ram`（映像） | 代码和只读数据；运行时直接读文件头（`DAT_10000010/14`）；`TBR` 向量表位于 `0x10001C00`（256 项、51 个唯一 ISR，`INT #0x40` 槽 `[0xBF] = 0x100F9442`），复位入口 `0x100F04AE` | 78% 的间接调用目标落在函数序言上 |
-| `0x6A000000–0x6A017FFF` | （早期 SRAM） | 复位入口 `0x100F04AE` 初始化的早期启动栈（`LDI:32 #0x6A017000, R15`） | 复位向量反汇编 |
+| `0x6A000000–0x6A02FFFF` | `SRAM` | 复位栈顶 `0x6A017000`，内核栈顶 `0x6A010800`，任务表、内核对象和内存池 7、8 | 复位和 `0x106F1D90` 描述符 |
+| `0x80200000–0x808FFFFF` | `SDRAM_POOLS` | 原厂内存池 6、5、4，含大多数任务栈和 C++ 堆 | 内存池描述符和运行时分配 |
 | `0xC0000000–0xC0FFFFFF` | `SDRAM_WORK` | 全局变量和单例，例如 `0xC006C090`（ScriptMode）、`0xC000468C`（0/1/2 模式值，选择 `DEBUG MODE`/`PC VENDOR` 标签文字，不是调试模式开关） | LDI:32 引用集中在 0xC000–0xC00F |
 | `0xFFF00000–0xFFFFFFFF` | `IO_HI` | 外设寄存器，引用集中在 0xFFFFFxxx（6858 处） | LDI:32 引用分布 |
 
 ## RTOS 与基础库
 
-- **勘误**：固件**确实**使用了 `INT #0x40`（富士通 μITRON 系统调用陷阱）。对 `fw/fwdc218b_dec.bin` 的静态扫描共发现 **112 处 `LDI:32 R12, target` + `INT #0x40` 调用点**（前向指令扫描，允许最多 3 个参数准备半字），其中核心内核入口共 **50** 个（`0x100F924E–0x100FDD0C`），由 `0x101F4B00–0x101F5A00` 封装函数簇调用（如 `mutex_lock` `0x101F5510` → `0x100FBFE4`、`mutex_unlock` `0x101F5524` → `0x100FC500`、`sleep_ms` `0x101F5780` → `0x100FA2B8`、`set_flg` `0x101F4E18` → `0x100FAD28`、`clr_flg` `0x101F4E30` → `0x100F9F20`）。完整表见 [rtos-and-boot.zh-CN.md](rtos-and-boot.zh-CN.md)。
+- 在 110 处 `INT #0x40` 指令上识别出 50 个内核入口。[启动与系统调用](rtos-and-boot.zh-CN.md) 给出指令编码和内存池布局，[调度记录](rtos-scheduling.zh-CN.md) 给出 60 个任务的执行证据。
 - 代码是 C++ 风格：虚表格式为 `{int16 this_adj, int16 0, fnptr}`，单例通过 `*_instance()` 懒初始化。
 - 已命名的函数（来源：`tools/names.tsv`，已写回 Ghidra 项目）：
   - 内存与字符串：`op_new`、`op_delete`、`sprintf`、`strcmp`

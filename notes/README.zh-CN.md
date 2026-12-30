@@ -30,13 +30,13 @@
   - `0x1E0000–0x1FFFFF`：RTOS 封装函数簇与运行库（含 495 个 FR 函数序言）
   - `0x200000–0x6FFFFF`：主代码
   - `0x700000+`：字符串、资源及两块大体积 `0xFF` 空白区（`0x107CCF7E` 204.1 KiB、`0x109E5F40` 104.2 KiB）
-- 外设和 IO 地址：代码中大量出现 `0xFFFxxxxx` 和 `0xC000xxxx`（例如 `_DAT_c000468c` 是 0/1/2 的模式值，决定标签显示 `DEBUG MODE` 还是 `PC VENDOR`，并不是调试模式开关，见 [debug-mode-consumers.zh-CN.md](debug-mode-consumers.zh-CN.md) 第 5 节）。`SetupK5MemoryAndNames.java` 已自动建立 `IO_LO`、`SDRAM_WORK`、`IO_HI` 内存块并从 `tools/names.tsv` 导入符号。
+- 外设和 IO 地址：代码中大量出现 `0xFFFxxxxx` 和 `0xC000xxxx`（例如 `_DAT_c000468c` 是 0/1/2 的模式值，决定标签显示 `DEBUG MODE` 还是 `PC VENDOR`，并不是调试模式开关，见 [debug-mode-consumers.zh-CN.md](debug-mode-consumers.zh-CN.md) 第 5 节）。`SetupK5MemoryAndNames.java` 已自动建立 `IO_LO`、`SRAM`、`SDRAM_POOLS`、`SDRAM_WORK`、`IO_HI` 内存块并从 `tools/names.tsv` 导入符号。
 
 ## Ghidra 分析结果（`notes/ghidra_report.txt`）
 - `tools/gen_seeds.py` 生成了 [9809 个种子地址](seed_functions.txt)。连续的 `LDI:32` 过去会漏掉后一条，部分函数在保存 RP 前还会先压入一个寄存器。修正后增加 295 个候选，保留原有 9,514 个。Ghidra 12.2 在独立项目中以 `-noanalysis` 执行 `SeedFunctions.java`，成功建立全部 9,809 个入口。以下是历史记录。Ghidra 12.2 的一次分析记录了 **33,933 个函数**、**1,545,252 条指令**。仓库中保存的[另一份统计快照](ghidra_report.txt)包含 33,927 个函数和 1,537,956 条指令，下列错误计数来自该快照。
-- `SetupK5MemoryAndNames.java` 建立 `IO_LO`、`SDRAM_WORK`、`IO_HI` 内存块，当前 [FR80 符号表](../tools/names.tsv) 有 1035 个条目。第三列标为 `data` 的 30 处 ROM 数据只创建标签，生成的 C 头文件用 `NSTUB_DATA` 表示它们。
+- `SetupK5MemoryAndNames.java` 建立 `IO_LO`、`SRAM`、`SDRAM_POOLS`、`SDRAM_WORK`、`IO_HI` 内存块，当前 [FR80 符号表](../tools/names.tsv) 有 1089 个条目。第三列标为 `data` 的 34 处 ROM 数据只创建标签，生成的 C 头文件用 `NSTUB_DATA` 表示它们。
 - 解码失败 2,381 处，其中 2,363 处在 `0x10100000–0x101DFFFF` 打包数据区，属于把数据误当成代码。主代码区 `0x10200000–0x106FFFFF` 只有 2 处。
-  **结论：现有 FR81 SLEIGH 已能完整覆盖 FR80 代码，暂时不需要补指令。**
+  独立项目中 1055 个函数名和 34 个数据标签均与符号表相符。反编译输出仍需结合指令核对，例如 `0x101F531A` 是分支可到达的延迟槽，`0x101F52B4` 的 R5 字节数参数也可能被省略。
 - 反编译正常，例如：
   - `FUN_10245f40`：`ui_show_debug_mode_label`，`_DAT_c000468c` 为 0 时显示 `"DEBUG MODE"`，否则显示 `"PC VENDOR"`
   - `FUN_1060f57a`：用 `C:\%08d.%03d` 拼出调试脚本文件名
@@ -48,7 +48,8 @@
 - [subcpu-arm.zh-CN.md](subcpu-arm.zh-CN.md)、`subcpu-names.tsv`：富士通 FM3（ARM Cortex-M3）SR/DR/AH/天体追踪副处理器分析、霍尔分辨率（`0.932/0.921 µm/LSB`）、像素位移可行性与 Unicorn 验证（`tools/emulate_subcpu.py`）
 - [rtos-and-boot.zh-CN.md](rtos-and-boot.zh-CN.md)：三 CPU 启动流程、单例初始化中枢、勘误后的 μITRON `INT #0x40` 系统调用表与堆函数
 - [mmio-and-interrupts.zh-CN.md](mmio-and-interrupts.zh-CN.md)：FR80 `TBR @ 0x10001C00`（51 个唯一 ISR）、μITRON SRAM 对象池、`IO_HI` 寄存器分布与 FrEmulator 早期复位探测（`tools/fremu/K5BootProbeHarness.java`）
-- [board-test-and-mmio.zh-CN.md](board-test-and-mmio.zh-CN.md)：`BOARD TEST`（10–38）硬件外设映射、完整 50 项 μITRON 4.0 `INT #0x40` 服务分类与 28 个 `acre_tsk` 动态任务创建点
+- [rtos-scheduling.zh-CN.md](rtos-scheduling.zh-CN.md) 记录 60 个任务、36 个邮箱循环、两条 ISP 队列和 15 次设备中断。
+- [board-test-and-mmio.zh-CN.md](board-test-and-mmio.zh-CN.md)：`BOARD TEST`（10–38）硬件外设映射、50 项 μITRON 服务与 110 处 `INT #0x40` 指令
 - [gui-and-input.zh-CN.md](gui-and-input.zh-CN.md)：OSD/界面框架、完整 54 项按键矩阵、16 项模式拨盘跳转表
 - [osd-and-vram.zh-CN.md](osd-and-vram.zh-CN.md)：`osd_draw_string`（`0x1048354A`）/ `24×48` 2-bpp 点阵字库引擎与 FrEmulator HUD PNG 渲染 PoC（`tools/fremu/K5OsdRenderHarness.java`）
 - [ui-assets-and-strings.zh-CN.md](ui-assets-and-strings.zh-CN.md)：UI 精灵两级管线（`955/955` 软件 Zero-RLE + PRIME II 硬件解码 @ `0x40090000`）与 `903×21` 多语言字符串表（`tools/dump_ui_assets.py`）
@@ -69,7 +70,7 @@
 - [camera-subsystems.zh-CN.md](camera-subsystems.zh-CN.md)：中央设置库、Flash 分区、`InternalCmdBroker`、USB/`PC VENDOR` 代理、机身 CPU IPC、拍摄/LV/SR 挂钩点
 - [code-exec-and-patching.zh-CN.md](code-exec-and-patching.zh-CN.md)：SD/USB 代码加载面审计、签名审计、ROM 空白区、纯内存 Hook PoC（`--hook-demo`）与符号化 FR80 微汇编器 + 双页交互式 ML OSD 菜单 PoC（`tools/fr80_asm.py`、`--menu-demo`）
 - [camera-logs-and-adj.zh-CN.md](camera-logs-and-adj.zh-CN.md)：`KB541CAM.LOG`、`KB541.ADJ` 与 `KB541CPU.ADJ` 结构与只读解析工具（`tools/parse_cam_log.py`）
-- [k5iis_107_stubs.h](k5iis_107_stubs.h)：由 `tools/gen_stubs.py` 从 `tools/names.tsv`（**1035** 个已验证 FR80 符号；按处理器分别去重后共 **1274** 个已命名地址）生成的 Magic Lantern 风格 C 桩头文件
+- [k5iis_107_stubs.h](k5iis_107_stubs.h)：由 `tools/gen_stubs.py` 从 `tools/names.tsv`（**1089** 个已验证 FR80 符号；按处理器分别去重后共 **1328** 个已命名地址）生成的 Magic Lantern 风格 C 桩头文件
 - [sd-file-entrypoints.zh-CN.md](sd-file-entrypoints.zh-CN.md)：全部 SD 卡入口文件（`KBCHG.BIN`、`NOWAIT`、`C:\%08d.bin`/`.jpg`、`WRITE_CF_VNDR`）
 - [debug-script.zh-CN.md](debug-script.zh-CN.md)：工厂脚本的文件名、进入条件、命令表、执行语义
 - `notes/emulate_parse_all.txt`：P-code 模拟验证结果
@@ -95,7 +96,7 @@
   - `ENABLE_RELEASE_LAP_TIME_DISPLAY` 消费方（`0x102AA564`，条件 `obj+0x350 == 1`）— 见 [sysparam.zh-CN.md](sysparam.zh-CN.md)。
 - 仍待深入的方向（详表见 [../docs/re/roadmap.zh-CN.md](../docs/re/roadmap.zh-CN.md)）：
   - **P2-6**：K-5 1.16（`k5_v116m.zip`）跨代符号移植（阻塞：本地未存放 `k5_v116m.zip`）。
-  - 确定已映射的机身 CPU 命令在常规流程中的可达性及实际动作，并核对未命名 `uitron_kern_*` 的 μITRON 服务 ID。
+  - 确定已映射的机身 CPU 命令在常规流程中的可达性及实际动作，并确定 `0x6A010F68` 的十个 28 字节记录由谁使用。
   - 解码 `0x10103E78` 处 799 项 UI 精灵包的压缩格式以批量导出 PNG 图标。
   - 在有实机条件时验证其余 `SYSPARAM.TXT`、`AUTORUN.541` 和 `TEST MODE` 路径。
 

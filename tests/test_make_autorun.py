@@ -85,7 +85,7 @@ def test_fremu_handshake_and_hook_poc():
     assert "PASS: in-memory FR80 trampoline hook" in r2.stdout
 
 
-def test_fremu_osd_bodycpu_and_boot_probe(tmp_path):
+def test_fremu_osd_bodycpu_and_menu(tmp_path):
     import subprocess
 
     body_fw = ROOT / "fw" / "bodycpu_fr.bin"
@@ -107,20 +107,14 @@ def test_fremu_osd_bodycpu_and_boot_probe(tmp_path):
     assert "bss_word=0x00000000" in r2.stdout
     assert "PASS: Body-CPU FR image verified" in r2.stdout
 
-    r3 = subprocess.run([build_sh, "--boot-probe"], capture_output=True, text=True, check=False)
-    assert r3.returncode == 0, r3.stdout + r3.stderr
-    assert "tbr=0x10001C00" in r3.stdout
-    assert "CS0@0x00000600=0x10000165" in r3.stdout
-    assert "PASS: FR80 reset 0x100F04AE executed" in r3.stdout
-
     menu_dir = tmp_path / "ml_menu"
-    r4 = subprocess.run(
+    r3 = subprocess.run(
         [build_sh, "--menu-demo", "--out-dir", str(menu_dir)], capture_output=True, text=True, check=False
     )
-    assert r4.returncode == 0, r4.stdout + r4.stderr
+    assert r3.returncode == 0, r3.stdout + r3.stderr
     assert (menu_dir / "ml_menu_page0.png").exists()
     assert (menu_dir / "ml_menu_page1.png").exists()
-    assert "PASS: symbolic FR80 ML OSD menu responded" in r4.stdout
+    assert "PASS: symbolic FR80 ML OSD menu responded" in r3.stdout
 
 
 def test_reject_nul_and_missing_final_crlf():

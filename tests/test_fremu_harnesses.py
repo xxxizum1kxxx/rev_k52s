@@ -1,4 +1,4 @@
-"""Gated integration tests for reverse-engineering FrEmulator probes (IMX071 & IQ/Video PoC)."""
+"""Integration tests for the FR80 boot, imaging and UI probes."""
 from __future__ import annotations
 
 import pathlib
@@ -73,6 +73,24 @@ def test_incomplete_harness_arguments_show_usage(args):
     )
     assert proc.returncode == 2 and "usage:" in proc.stderr
     assert "Exception" not in proc.stderr
+
+
+@needs_fremu
+def test_fremu_boot_and_scheduler() -> None:
+    proc = subprocess.run(
+        [str(ROOT / "tools/fremu/build.sh"), "--boot-probe"],
+        cwd=ROOT, capture_output=True, text=True, timeout=120, check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "tbr=0x10001C00" in proc.stdout
+    assert "CS0@0x00000600=0x10000165" in proc.stdout
+    assert "PASS: FR80 reset 0x100F04AE executed" in proc.stdout
+    assert "INT 18: alarm [3], periodic [4, 7, 10], 64-bit clock rollover [PASS]" in proc.stdout
+    assert "Kernel objects: flags, semaphores, mutexes, pools, mailboxes and priorities [PASS]" in proc.stdout
+    assert "Boot: task 1 created and started 60 tasks, 36 common mailbox loops [PASS]" in proc.stdout
+    assert "Scheduler: 60 task entries, 24 alarms, 9 periodic handlers [PASS]" in proc.stdout
+    assert "780 commands, 15 injected device IRQs, 2 controller replies [PASS]" in proc.stdout
+    assert "INT 40: 50/50 kernel entries executed across isolated probes [PASS]" in proc.stdout
 
 
 @needs_fremu

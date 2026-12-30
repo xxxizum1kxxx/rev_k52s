@@ -5,7 +5,7 @@ import com.nikonhacker.emu.memory.DebuggableMemory;
 import java.io.File;
 
 /**
- * Early-boot FR80 reset probe for K-5 IIs 1.07 using minimal memory-mapped
+ * FR80 reset probe for K-5 IIs 1.07 using minimal memory-mapped
  * peripheral RAM stubs (bus controller 0xFFFFFE00..0xFFFFFEFF and external
  * SDRAM/bus config @ 0x50000000). Runs straight from hardware reset 0x100F04AE.
  *
@@ -70,5 +70,6 @@ public class K5BootProbeHarness {
             System.exit(1);
         }
         System.out.println("PASS: FR80 reset 0x100F04AE executed with minimal IO stubs.");
+        K5RtosChecks.verify(image);
     }
 }

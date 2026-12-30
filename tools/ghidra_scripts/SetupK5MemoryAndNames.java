@@ -1,4 +1,4 @@
-// Configure K-5 IIs memory blocks (SDRAM_WORK, IO_HI, IO_LO) and apply names from a TSV file.
+// Configure K-5 IIs SRAM, SDRAM pools and IO, then apply names from a TSV file.
 // @category K5IIs
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,8 +20,8 @@ public class SetupK5MemoryAndNames extends GhidraScript {
 			return;
 		}
 		Address addr = toAddr(start);
-		if (mem.getBlock(addr) != null) {
-			println("Address range already covered for " + name + " @ " + addr);
+		if (mem.intersects(addr, addr.add(length - 1))) {
+			println("Existing block overlaps " + name + " @ " + addr);
 			return;
 		}
 		MemoryBlock block = mem.createUninitializedBlock(name, addr, length, false);
@@ -35,6 +35,9 @@ public class SetupK5MemoryAndNames extends GhidraScript {
 	@Override
 	protected void run() throws Exception {
 		ensureBlock("IO_LO", 0x00000000L, 0x00001000L, true, true, false);
+		// Static kernel objects, stacks and the regions described at 0x106F1D90.
+		ensureBlock("SRAM", 0x6A000000L, 0x00030000L, true, true, false);
+		ensureBlock("SDRAM_POOLS", 0x80200000L, 0x00700000L, true, true, false);
 		ensureBlock("SDRAM_WORK", 0xC0000000L, 0x01000000L, true, true, false);
 		ensureBlock("IO_HI", 0xFFF00000L, 0x00100000L, true, true, false);
 

@@ -143,4 +143,6 @@ The example uses 256-pixel tiles, 20 columns, 13 rows, three planes and destinat
 | `20,24` | Destination address masked by `3FFFFFF0`, stride |
 | `40,42,44,50` | `80FF`, count, list address masked by `3FFFFFF0`, `0040` |
 
-For injected `+04=8080`, `0x1051F6F0` dispatches source `80000007` through `0x1052020A/0x10518C62`. `0x104BC2B2` receives `02020001` and signals bit 1. Either `8000` or `0080` alone produces no such notification. `0x10518F14` clears start and interrupt state. `0x104C8F32` receives `020B0001` and signals bit 4. The tests model RTOS service success, replace device registers with RAM and supply the pending interrupt. They do not validate DMA, pixel interpolation, scheduling or physical image quality.
+For injected `+04=8080`, `0x1051F6F0` dispatches source `80000007` through `0x1052020A/0x10518C62`. `0x104BC2B2` receives `02020001` and signals bit 1. Either `8000` or `0080` alone produces no such notification. `0x10518F14` clears start and interrupt state. `0x104C8F32` receives `020B0001` and signals bit 4. The isolated driver tests model RTOS service success, replace device registers with RAM and supply the pending interrupt. They do not validate DMA, pixel interpolation, scheduling or physical image quality.
+
+In a separate [run from reset](rtos-scheduling.md), the native kernel delivers messages to tasks 19 and 11 through mailboxes 15 and 7. After 15 injected device interrupts the controller receives both replies and the workers wait on their mailboxes again.

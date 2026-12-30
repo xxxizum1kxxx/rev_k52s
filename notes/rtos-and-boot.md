@@ -54,46 +54,17 @@ A central init routine at `0x104825D8..0x10482804` lazily fetches **21 subsystem
 | `0x104827CC` | `0x1036C9E6` | Playback / GUI manager |
 | `0x104827E6` | `0x1063F9BE` | Late subsystem init |
 
-## 2. μITRON RTOS syscalls (`INT #0x40`)
+## 2. Task scheduling and system calls
 
-Earlier notes incorrectly claimed the firmware does not use `INT #0x40`. In fact, FR80 uses the standard **Fujitsu μITRON trap pattern**:
+`tools/fremu/build.sh --boot-probe` runs from reset into the kernel and stops at the SD reset poll after all 60 workers have executed. See the [scheduler experiment](rtos-scheduling.md) and [kernel tables and callers](board-test-and-mmio.md).
 
-```text
-LDI:32  #<kernel_entry>, R12    ; 9F 8C xx xx xx xx
-INT     #0x40                   ; 1F 40  -> TBR[0xBF] (0x10001EFC) -> 0x100F9442
-```
+Vector slot `0x10001EFC` points to `0x100F9442`. The caller loads R12 with the service address and executes `INT #0x40`. The dispatcher saves context and calls via R12 at `0x100F94A8`. After `RETI` at `0x100F94FC` a request at byte `0x44` can trigger a task switch through vector `0x3F`. Clock vector `0x18` reaches `0x100FDD0C` through `0x106CB238`. The probe exercises carry between the two 32-bit halves of the clock.
 
-Scanning `fw/fwdc218b_dec.bin` (`0x10000000–0x109FFFFF`, forward `LDI:32 R12, imm32` opcode scan allowing up to 3 setup halfwords before `1F 40`) yields:
-- **165** raw `0x1F40` halfwords (includes some non-code data hits),
-- **112** genuine `LDI:32 R12, 0x10xxxxxx` + `INT #0x40` sites,
-- **50** unique core kernel entries in `0x100F924E..0x100FDD0C` (49 begin with `ST RP, @-R15`; `0x100FDA88` begins with `LDI:32`). All 50 are listed as `uitron_kern_*` in [k5iis_107_stubs.h](k5iis_107_stubs.h).
-- The RTOS wrapper cluster lives in `0x101F4B00–0x101F5A00` (right below the `0x10200000` application boundary).
-
-### Confirmed wrapper functions
-
-| Wrapper address | Kernel entry | Identified role | Evidence |
-| --- | --- | --- | --- |
-| `0x101F4E18` | `0x100FAD28` | `set_flg` (event flag set) | Syscall pattern + callers |
-| `0x101F4E30` | `0x100F9F20` | `clr_flg` (event flag clear) | Syscall pattern + callers |
-| `0x101F4E50` | (calls `wai_flg` path) | Event-flag wait helper | Disassembly inspection |
-| `0x101F5510` | `0x100FBFE4` | `mutex_lock` (semaphore/mutex acquire) | Paired with `0x101F5524` across firmware |
-| `0x101F5524` | `0x100FC500` | `mutex_unlock` (semaphore/mutex release) | Paired with `0x101F5510` across firmware |
-| `0x101F5780` | `0x100FA2B8` | `sleep_ms` (`dly_tsk` equivalent) | Single-arg millisecond delay |
-
-### Frequently inlined kernel entries (outside `0x101F4B00–0x101F5A00`)
-
-| Kernel entry | Site count | Notable call sites |
-| --- | --- | --- |
-| `0x100FCBA8` | 26 | `0x101F587A`, `0x101F58A2`, `0x104C2588..0x104D8094`, `0x1052A5D8..0x1052F9F4`, `0x1062C740/7A`, `0x106BA8C8/A7E` |
-| `0x100FCF08` | 12 | `0x103B0E6C/90`, `0x104A8992`, `0x104D28B6/E5C`, `0x1050F25A/82`, `0x1065B56C/906`, `0x106A6816/BE2`, `0x106B205C` |
-| `0x100FA64C` | 11 | `0x104C2572..0x104D801E`, `0x1052A5C2..0x1052F928`, `0x1062C726`, `0x106BA8AC` |
-| `0x100FC2C4` | 4 | `0x101F4E82/94`, `0x101F4ED8/EA` |
-| `0x100F9356` | 3 | `0x100F96A8`, `0x101F5962`, `0x10481D58` |
-| `0x100F9A10` | 3 | `0x101F53EE`, `0x101F5454`, `0x1055FDEA` |
-
-Note: `0x100FA64C` and `0x100FCBA8` are frequently paired around shared capture/SR state (11 pairs in the same functions), consistent with critical-section or lock/unlock primitives. For the complete 50-entry μITRON 4.0 classification (`acre_tsk` 28 task creation sites, `sem`/`flg`/`mbx`/`dtq`/`mpf`/`cyc`) and `BOARD TEST` peripheral map, see [board-test-and-mmio.md](board-test-and-mmio.md).
+`fw/fwdc218b_dec.bin` contains 360 occurrences of `1F 40`, 168 aligned on halfword boundaries. Pairing with `LDI:32 #entry,R12` and checking intervening instructions gives 110 sites and 50 destinations. The load is adjacent in 102 cases, followed by `EXTSH R4` in seven and by `A2B8 8B84` in one. The earlier scan also counted `0x1025C336` and `0x1045E8B2`. Both are immediate data inside `LDI:20 #0x1F40,R6`. A preceding `CALL:D` had already consumed the R12 target.
 
 ## 3. Heap and runtime library (`0x101F55xx`)
+
+`op_new` and `op_new_array` call `0x101F52B4` with the manager, byte count and index 4 (pool ID 5). Deletion uses `0x101F52FC` to find the owning pool by address. `0x101F53B0` copies eight 16-byte descriptors from `0x106F1D90`. Each holds attributes, size, base and granularity. Stock pool 8 spans `[0x6A017000, 0x6A030000)`.
 
 | Address | Symbol | Role |
 | --- | --- | --- |

@@ -29,8 +29,8 @@ Vector index `vec = 0xFF - int_num`:
 | `0x00` | `0x100F04AE` | Hardware reset |
 | `0x0E` | `0x100F9704` | Exception / NMI |
 | `0x10..0x17`, `0x19..0x3D` | `0x1069FEC0..0x106A05C8` (stride `0x28`, 45 stubs) | External/peripheral IRQ trampolines calling `irq_enter` (`0x101F4698`) + `irq_dispatch(irq)` (`0x101F46CA`) + `RETI` |
-| `0x18` | `0x100F251A` | Dedicated interrupt handler |
-| `0x3F` | `0x100F8EE4` | Dedicated system trap / handler |
+| `0x18` | `0x100F251A` | Clock tick via `0x106CB238` |
+| `0x3F` | `0x100F8EE4` | Save and restore task context for dispatch |
 | `0x40` | `0x100F9442` | μITRON syscall dispatcher (saves `R0..R14`, `RP`, `MDL`, `MDH`; invokes `@R12`) |
 | all other 206 vectors | `0x100FA348` | Default unhandled vector stub |
 
@@ -39,19 +39,9 @@ IRQ listener table: **`irq_register(this, irq_num, obj)`** (`0x101F46F6`) stores
 - `0x1061CABE`: IRQ `0x17`
 - `0x101F3DF6`, `0x101F3EF6`: early driver IRQ registrations
 
-## 3. μITRON 4.0 object pools (`0x100FDFF0–0x100FE050`)
+## 3. IRQ dispatch and kernel tables
 
-All 50 genuine `INT #0x40` kernel entries (`0x100F924E..0x100FDD0C`) reference these exact SRAM object pools inside `0x6A010838..0x6A017000` (the 2 earlier flagged "out-of-band" targets `0x101F756E` and `0x10480A6C` were confirmed as false-positive window matches — regular C++ functions `ui_set_text` and a destructor wrapper):
-
-| Config addr | Pool SRAM base | Count / limit (`0x100FE038..4C`) | Object class (verified by syscalls) |
-| --- | --- | --- | --- |
-| `0x100FDFF0` | `0x6A010838` | `40` / `20` | Task Control Blocks (`0x100F97C8`, `0x100FB120/38`, `0x100FBEE0`) |
-| `0x100FDFF4` | `0x6A010BF8` | — | Mutex / memory pool (`0x100F9840`, `0x100FA1B8`, `0x100FB1D4`, `0x100FBF54`) |
-| `0x100FDFF8` | `0x6A010E28` | `10` / `10` | Data queues / mailboxes (`0x100F9A10`, `0x100FA22C`, `0x100FA7B4`, `0x100FAA14`, `0x100FD83C`) |
-| `0x100FE004` | `0x6A011080` | `100` | **Semaphores / mutexes** (`mutex_lock` `0x100FBFE4`, `mutex_unlock` `0x100FC500`, `0x100FC4F0`, `0x100FCBA8` ×26, `0x100FD6C8`) |
-| `0x100FE008` | `0x6A0115F8` | `60` | Mailboxes / message buffers (`0x100F9968`, `0x100FA000`, `0x100FA740`, `0x100FAFAC`, `0x100FC1C0`, `0x100FD97C`) |
-| `0x100FE010` | `0x6A0119B8` | `140` / `100` | **Event flags** (`clr_flg` `0x100F9F20`, `set_flg` `0x100FAD28`, `wai_flg` `0x100FC2C4`, `0x100F98E8`, `0x100F9F8C`, `0x100FA6D4`) |
-| `0x100FE014` | `0x6A012048` | `100` / `31` | Cyclic / alarm handlers (`0x100F9B88`, `0x100FA124`, `0x100FA868`, `0x100FAECC`, `0x100FC40C`) |
+The peripheral stubs put the vector number minus `0x10` in R4. Vector `0x28` reaches listener `0x18`, vector `0x26` reaches listener `0x16`, and the dedicated clock vector `0x18` has its own handler. The [scheduler trace](rtos-scheduling.md) exercises all three paths. The [kernel tables](board-test-and-mmio.md) list object pointers at `0x100FDFF0`, limits at `0x100FE038` and the corresponding record sizes.
 
 ## 4. `IO_HI` (`0xFFF00000–0xFFFFFFFF`) peripheral block frequency map
 

@@ -75,14 +75,21 @@ final class K5EmuSupport {
     }
 
     static FrEmulator createEmulator(DebuggableMemory mem, FrCPUState cpu) {
+        return createEmulator(createPlatform(mem, cpu));
+    }
+
+    static Platform createPlatform(DebuggableMemory mem, FrCPUState cpu) {
         Platform platform = new Platform(new MasterClock());
         platform.setCpuState(cpu);
         platform.setMemory(mem);
-        FrInterruptController ic = new FrInterruptController(platform);
-        platform.setInterruptController(ic);
+        platform.setInterruptController(new FrInterruptController(platform));
+        return platform;
+    }
+
+    static FrEmulator createEmulator(Platform platform) {
         FrEmulator emu = new FrEmulator(platform);
         emu.setOutputOptions(OutputOption.defaultFormatOptions);
-        emu.setContext(mem, cpu, ic);
+        emu.setContextFromPlatform(platform);
         return emu;
     }
 

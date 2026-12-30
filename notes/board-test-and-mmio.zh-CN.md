@@ -1,8 +1,8 @@
 [English](board-test-and-mmio.md) | 简体中文
 
-# `BOARD TEST`（10–38）硬件外设映射与 μITRON 4.0 完整服务表
+# `BOARD TEST`（10–38）硬件外设映射与 μITRON 内核服务表
 
-> 数据来源：对 `fw/fwdc218b_dec.bin` 的静态反汇编、`LDI:32` 引用与 SRAM 对象池交叉分析。除 [../docs/re/debug-mode-guide.zh-CN.md](../docs/re/debug-mode-guide.zh-CN.md) 已记录的 `36 : FLASH INIT` 风险提示外，本文其余结论未在实机上验证。
+> 数据来源：对 `fw/fwdc218b_dec.bin` 的静态反汇编、SRAM 对象池分析与 FrEmulator 实验。除 [../docs/re/debug-mode-guide.zh-CN.md](../docs/re/debug-mode-guide.zh-CN.md) 已记录的 `36 : FLASH INIT` 风险提示外，本文其余结论未在实机上验证。
 
 ## 1. `BOARD TEST` 自检套件（`10–38`，`0x105D23F8..0x105D3D00`）
 
@@ -25,77 +25,104 @@
 | `37` | `CPU ADJ INIT` | `0x105D3BA6` | `0x1058EFB4`、`0x106C216C`、`0x1047E176` | **破坏性：** 从 `C:\KB%03dCPU.ADJ`（`0x10798808`）初始化机身校准区 |
 | `38` | `RTC2` | `0x105D3C9A` | `0x104A8A1E`、`0x104A7FB4`、`0x10481698/9E` | 第二项 RTC 回读与日期格式化（`0x1077ABE0`） |
 
-## 2. μITRON 4.0 内核对象池配置（`0x100FDFF0..0x100FE050`）
+## 2. 内核对象表
 
-| 配置指针 | SRAM 对象池基址 | 上限 / 初始值 | 对象类型 |
-| --- | --- | --- | --- |
-| `0x100FDFF0` | `0x6A010838` | `40` / `20`（`0x100FE038/3A`） | 任务控制块（`TCB`，步长 `0x18` B） |
-| `0x100FDFF4` | `0x6A010BF8` | — | 固定长内存池 / 互斥锁（`MPF`/`MTX`） |
-| `0x100FDFF8` | `0x6A010E28` | `10` / `10`（`0x100FE03C/3E`） | 数据队列（`DTQ`） |
-| `0x100FDFFC` | `0x6A010F68` | — | 辅助内核表 |
-| `0x100FE004` | `0x6A011080` | `100`（`0x100FE042`） | 信号量（`SEM`） |
-| `0x100FE008` | `0x6A0115F8` | `60`（`0x100FE044`） | 邮箱（`MBX`） |
-| `0x100FE010` | `0x6A0119B8` | `140` / `100`（`0x100FE048/4A`） | 事件标志（`FLG`） |
-| `0x100FE014` | `0x6A012048` | `100` / `31`（`0x100FE04C/4E`） | 周期 / 闹钟处理器（`CYC`/`ALM`） |
+任务 1 调用 `0x100FDA88` 时，服务向调用方提供的缓冲区写入 13 个大端半字，依次为 `31, 32767, 100, 100, 140, 0, 60, 100, 0, 10, 10, 20, 40`。下表给出 ROM 中分开存放的对象表指针和容量。对象下标取 **ID 减一**，步长单位为字节。
 
-## 3. 完整 `INT #0x40` 系统调用与封装映射（50 个内核入口）
-
-经前向 `LDI:32 R12, #kern + INT #0x40` 扫描确认全部 **110** 处调用点、**50** 个唯一内核入口：
-
-| 对象池 / 类别 | 内核入口 | 调用数 | 封装地址（`0x101F4B00..5A00`） | μITRON 4.0 角色 |
+| ROM 指针地址（十六进制） | SRAM 基址（十六进制） | 类型 | 容量 × 步长 | 容量字段地址（十六进制） |
 | --- | --- | --- | --- | --- |
-| Task (`TCB`) | `0x100F97C8` | 1 | `0x101F4B20`（**28 处调用**） | `acre_tsk`（自动分配任务 ID，转调 `0x100FD084`） |
-| Task (`TCB`) | `0x100FB138` | 1 | `0x101F4B78`（**28 处调用**） | `sta_tsk`（启动任务） |
-| Task (`TCB`) | `0x100FBEE0` | 1 | `0x101F4B9C`（19 处调用） | `del_tsk` / `ter_tsk` |
-| Task / Sleep | `0x100FB120` | 1 | `0x101F56F0` | `wup_tsk` / `rel_wai` |
-| Task / Wait | `0x100FCEE4` | 1 | `0x101F570E` | `slp_tsk` / `tslp_tsk` |
-| Time | `0x100FA2B8` | 1 | `0x101F5780`（`sleep_ms`） | `dly_tsk`（毫秒延时） |
-| Flag (`FLG`) | `0x100F98E8` | 1 | `0x101F4EB6` | `acre_flg` |
-| Flag (`FLG`) | `0x100F9F8C` | 1 | `0x101F4ED0` | `del_flg` |
-| Flag (`FLG`) | `0x100FA6D4` | 1 | `0x101F4DDE` | `ref_flg` / `pol_flg` |
-| Flag (`FLG`) | `0x100FAD28` | 1 | `0x101F4E18`（`set_flg`） | `set_flg` |
-| Flag (`FLG`) | `0x100F9F20` | 1 | `0x101F4E30`（`clr_flg`） | `clr_flg` |
-| Flag (`FLG`) | `0x100FC2C4` | 4 | `0x101F4E1C..0x101F4E84` | `twai_flg` / `wai_flg` |
-| Sem (`SEM`) | `0x100F9AE8` | 1 | `0x101F5518` | `acre_sem` |
-| Sem (`SEM`) | `0x100FA090` | 1 | `0x101F5534` | `del_sem` |
-| Sem (`SEM`) | `0x100FBFE4` | 1 | `0x101F5500`（`mutex_lock`，62 处） | `wai_sem` / `twai_sem` |
-| Sem (`SEM`) | `0x100FC500` | 1 | `0x101F5524`（`mutex_unlock`） | `sig_sem` |
-| Sem (`SEM`) | `0x100FCBA8` | **26** | `0x101F5866` / `0x101F5888` + 内联 | `unl_cpu` / `sig_sem`（与 `0x100FA64C` 成对 11 次） |
-| Sem (`SEM`) | `0x100FCF08` | **12** | 内联 | `sem` 等待 / 轮询辅助 |
-| Sem (`SEM`) | `0x100FC4F0` | 1 | `0x104832AE` | `ref_sem` / 临界辅助 |
-| Sem (临界) | `0x100FA64C` | **11** | 内联 | `loc_cpu` / `dis_dsp`（与 `0x100FCBA8` 成对 11 次） |
-| Mailbox (`MBX`) | `0x100F9968` | 1 | `0x101F50DC` | `acre_mbx` |
-| Mailbox (`MBX`) | `0x100FA000` | 1 | `0x101F50F6` | `del_mbx` |
-| Mailbox (`MBX`) | `0x100FA740` | 1 | `0x101F50A2` | `ref_mbx` / `prcv_mbx` |
-| Mailbox (`MBX`) | `0x100FAFAC` | 1 | `0x101F5006` | `snd_mbx` |
-| Mailbox (`MBX`) | `0x100FC1C0` | 1 | `0x101F5030` | `rcv_mbx` |
-| Mailbox (`MBX`) | `0x100FD97C` | 1 | `0x101F5092` | `trcv_mbx` |
-| DTQ (`DTQ`) | `0x100F9A10` | 3 | `0x101F53EE`、`0x1055FDE4` | `acre_dtq` |
-| DTQ (`DTQ`) | `0x100FA22C` | 1 | `0x1055FE2E` | `del_dtq` |
-| DTQ (`DTQ`) | `0x100FA7B4` | 1 | `0x1055FE98` | `ref_dtq` / `psnd_dtq` |
-| DTQ (`DTQ`) | `0x100FAA14` | 2 | `0x101F5334`、`0x1055FE6E` | `snd_dtq` |
-| DTQ (`DTQ`) | `0x100FD83C` | 2 | `0x101F52E4`、`0x1055FE5C` | `rcv_dtq` / `trcv_dtq` |
-| MTX/MPF | `0x100F9840` | 2 | `0x101F4C3C`（10 处）、`0x101F4CC4` | `acre_mpf` / `acre_mtx` |
-| MTX/MPF | `0x100FA1B8` | 1 | `0x101F4CEA` | `del_mpf` / `del_mtx` |
-| MTX/MPF | `0x100FBF54` | 2 | `0x101F4D5C`（19 处）、`0x101F4CC4` | `get_mpf` / `loc_mtx` |
-| MTX/MPF | `0x100FB1D4` | 2 | `0x101F4CD0`、`0x101F4CE4` | `rel_mpf` / `unl_mtx` |
-| CYC/ALM | `0x100F9B88` | 1 | `0x101F56AC` | `acre_cyc` / `acre_alm` |
-| CYC/ALM | `0x100FA124` | 1 | `0x101F56C4` | `del_cyc` / `del_alm` |
-| CYC/ALM | `0x100FA868` | 1 | `0x101F5682` | `sta_cyc` / `sta_alm` |
-| CYC/ALM | `0x100FAECC` | 1 | `0x101F568A` | `stp_cyc` / `stp_alm` |
-| CYC/ALM | `0x100FC40C` | 2 | `0x101F5678`（54 处） | `cre_cyc` / `ref_cyc` 封装 |
-| CYC/ALM | `0x100F9C28` | 1 | `0x101F594E` | `acre_cyc`（含 `0x5AA55AA5` 保护） |
-| CYC/ALM | `0x100F924E` | 1 | `0x101F5968` | `cre_cyc`（指定 ID） |
-| CYC/ALM | `0x100FA8D4` | 1 | `0x101F58FE` | `sta_cyc`（全局定时器） |
-| System / Init | `0x100FDA88` | 1 | `0x101F58B0` | `ref_cfg` / 内核配置查询 |
-| System / Init | `0x100FD6C8` | 2 | `0x100F32DE`、`0x10483264` | 内核对象池初始化 |
-| System / Misc | `0x100F9356` | 3 | `0x101F5944`、`0x100F96A2`、`0x10481D52` | `ext_tsk` / `ret_int` / 处理器退出 |
-| System / Misc | `0x100F93B6` | 1 | `0x101F5846` | `def_inh` / IRQ 控制 |
-| System / Misc | `0x100FAC94` | 1 | `0x10514DC8` | 辅助内核调用 |
-| System / Misc | `0x100FAEA4` | 1 | `0x104A8966` | `get_tim` / `set_tim` |
-| System / Misc | `0x100FDD0C` | 1 | `0x106CB238` | `tcb`/`mpf` 调试或栈查询 |
+| `100FDFF0` | `6A010838` | ALM | 40 × 24 | `100FE038` |
+| `100FDFF4` | `6A010BF8` | CYC | 20 × 28 | `100FE03A` |
+| `100FDFF8` | `6A010E28` | MPL | 10 × 32 | `100FE03C` |
+| `100FDFFC` | `6A010F68` | ? | 10 × 28 | `100FE03E` |
+| `100FE004` | `6A011080` | MTX | 100 × 14 | `100FE042` |
+| `100FE008` | `6A0115F8` | MBX | 60 × 16 | `100FE044` |
+| `100FE010` | `6A0119B8` | FLG | 140 × 12 | `100FE048` |
+| `100FE014` | `6A012048` | SEM | 100 × 10 | `100FE04A` |
 
-## 4. 动态任务创建点（`acre_tsk` @ `0x101F4B20`，共 28 处）
+`100FE000` 和 `100FE00C` 两处指针均为零。`6A010F68` 的十项空间可能对应定长内存池，目前没有足够的陷阱调用证据确认类型。未使用的定时器记录首字为零。空闲的信号量、互斥量、事件标志、邮箱和变长内存池记录以半字 `FFFE` 开头。
 
-`0x101F4B20`（与 `0x101F4B78` `sta_tsk` 配对）的全部 28 处调用点：
-`0x102AEBA6`、`0x10348198`、`0x1042022C`、`0x104B0030`、`0x104B7A28`、`0x104BDD1E`、`0x104BEFB4`、`0x104BF68E`、`0x104C23B8`、`0x104C8E00`、`0x104CC868`、`0x104D4910`、`0x104D7D2C`、`0x104D8412`、`0x105203E4`、`0x105292EE`、`0x10532136`、`0x1054399E`、`0x10597FFC`、`0x105B07CE`、`0x105D1834`、`0x1060914C`、`0x1060BF8A`、`0x1060D130`（工厂菜单）、`0x10658C58`、`0x1065C686`、`0x1067D24A`、`0x106A2C30`。
+任务记录单独按 `0x6A012758 + id × 0x44` 寻址，包含空闲任务 0。[调度记录](rtos-scheduling.zh-CN.md) 给出了字段与等待原因。
+
+## 3. 经 R12 调用的内核入口
+
+[服务清单](../tools/fremu/fixtures/uitron.tsv) 对应 **110 处陷阱指令**。操作名根据本版固件的行为推断，无法据此确定内核版本或 ABI 兼容性。[静态测试](../tests/test_uitron.py) 逐一提取指令对。[模拟器](../tools/fremu/K5Rtos.java) 在 `0x100F9442` 核对返回地址和 R12，再核对 `CALL @R12` 的实际目标。两次互补实验覆盖了全部 50 个入口，未覆盖每个调用点的所有路径。
+
+| 内核入口 | 推断操作 | 处数 | `INT #0x40` 指令地址（十六进制） |
+| --- | --- | --- | --- |
+| `0x100F924E` | `cre_tsk` | 1 | `101F59CE` |
+| `0x100F9356` | `ext_tsk` | 3 | `100F96A8`, `101F5962`, `10481D58` |
+| `0x100F93B6` | `sta_tsk` | 1 | `101F5858` |
+| `0x100F97C8` | `acre_alm` | 1 | `101F4B62` |
+| `0x100F9840` | `acre_cyc` | 2 | `101F4C86`, `101F4D1C` |
+| `0x100F98E8` | `acre_flg` | 1 | `101F4F1C` |
+| `0x100F9968` | `acre_mbx` | 1 | `101F5142` |
+| `0x100F9A10` | `acre_mpl` | 3 | `101F53EE`, `101F5454`, `1055FDEA` |
+| `0x100F9AE8` | `acre_mtx` | 1 | `101F557E` |
+| `0x100F9B88` | `acre_sem` | 1 | `101F5712` |
+| `0x100F9C28` | `acre_tsk` | 1 | `101F59B4` |
+| `0x100F9F20` | `clr_flg` | 1 | `101F4E42` |
+| `0x100F9F8C` | `cre_flg` | 1 | `101F4F36` |
+| `0x100FA000` | `cre_mbx` | 1 | `101F515C` |
+| `0x100FA090` | `cre_mtx` | 1 | `101F559A` |
+| `0x100FA124` | `cre_sem` | 1 | `101F572A` |
+| `0x100FA1B8` | `del_cyc` | 1 | `101F4CF2` |
+| `0x100FA22C` | `del_mpl` | 1 | `1055FE34` |
+| `0x100FA2B8` | `dly_tsk` | 1 | `101F5786` |
+| `0x100FA64C` | `get_pri` | 11 | `104C2572`, `104C261C`, `104D7E66`, `104D801E`, `1052A5C2`, `1052B05E`, `1052DCF2`, `1052F7E0`, `1052F928`, `1062C726`, `106BA8AC` |
+| `0x100FA6D4` | `ref_flg` | 1 | `101F4E04` |
+| `0x100FA740` | `ref_mbx` | 1 | `101F5108` |
+| `0x100FA7B4` | `ref_mpl` | 1 | `1055FE9E` |
+| `0x100FA868` | `ref_sem` | 1 | `101F56E8` |
+| `0x100FA8D4` | `ref_tsk` | 1 | `101F5904` |
+| `0x100FAA14` | `rel_mpl` | 2 | `101F533C`, `1055FE76` |
+| `0x100FAC94` | `rot_rdq` | 1 | `10514DCE` |
+| `0x100FAD28` | `set_flg` | 1 | `101F4E22` |
+| `0x100FAEA4` | `set_tim` | 1 | `104A896C` |
+| `0x100FAECC` | `sig_sem` | 1 | `101F5692` |
+| `0x100FAFAC` | `snd_mbx` | 1 | `101F500E` |
+| `0x100FB120` | `sns_ctx` | 1 | `101F5756` |
+| `0x100FB138` | `sta_alm` | 1 | `101F4B8E` |
+| `0x100FB1D4` | `sta_cyc` | 2 | `101F4D36`, `101F4D4A` |
+| `0x100FBEE0` | `stp_alm` | 1 | `101F4BAE` |
+| `0x100FBF54` | `stp_cyc` | 2 | `101F4CE4`, `101F4D6E` |
+| `0x100FBFE4` | `tloc_mtx` | 1 | `101F551E` |
+| `0x100FC1C0` | `trcv_mbx` | 1 | `101F504C` |
+| `0x100FC2C4` | `twai_flg` | 4 | `101F4E82`, `101F4E94`, `101F4ED8`, `101F4EEA` |
+| `0x100FC40C` | `twai_sem` | 2 | `101F56B2`, `101F56C0` |
+| `0x100FC4F0` | `unl_cpu` | 1 | `104832B4` |
+| `0x100FC500` | `unl_mtx` | 1 | `101F552E` |
+| `0x100FCBA8` | `chg_pri` | 26 | `101F587A`, `101F58A2`, `104C2588`, `104C25D0`, `104C2632`, `104C267A`, `104D7E7C`, `104D7FCA`, `104D8034`, `104D8094`, `1052A5D8`, `1052A6D4`, `1052A89A`, `1052AD8C`, `1052B074`, `1052B436`, `1052DD08`, `1052E59A`, `1052F7F6`, `1052F8F6`, `1052F93E`, `1052F9F4`, `1062C740`, `1062C77A`, `106BA8C8`, `106BAA7E` |
+| `0x100FCEE4` | `get_tid` | 1 | `101F5774` |
+| `0x100FCF08` | `get_tim` | 12 | `103B0E6C`, `103B0E90`, `104A8992`, `104D28B6`, `104D2E5C`, `1050F25A`, `1050F282`, `1065B56C`, `1065B906`, `106A6816`, `106A6BE2`, `106B205C` |
+| `0x100FD6C8` | `loc_cpu` | 2 | `100F32E4`, `1048326A` |
+| `0x100FD83C` | `pget_mpl` | 2 | `101F52EA`, `1055FE62` |
+| `0x100FD97C` | `prcv_mbx` | 1 | `101F50AE` |
+| `0x100FDA88` | `ref_cfg` | 1 | `101F58D0` |
+| `0x100FDD0C` | `tick` | 1 | `106CB23E` |
+
+## 4. C++ 封装与调用计数
+
+下表统计 `LDI:32` 紧接 `CALL` 或 `CALL:D` 的直接调用。REL 表示相对调用，虚表里的地址单独排除。每组首项给出高 16 位。
+
+| 封装地址（十六进制） | 对应操作 | 直接调用数或相关操作 |
+| --- | --- | --- |
+| `101F4B40 / 4B78 / 4B9C` | `acre_alm / sta_alm / stp_alm` | 28 / 28 / 19 |
+| `101F4C5C / 4CBE / 4D5C` | `acre_cyc / start_or_recreate_cyc / stp_cyc` | `4C5C` × 10 + 1 REL |
+| `101F4DDE / 4E18 / 4E30` | `acre_flg / set_flg / clr_flg` | `4E50` OR, `4EA6` AND |
+| `101F4FA2 / 4FB0 / 5030 / 5092` | `acre_mbx / snd_mbx / trcv_mbx / prcv_mbx` | `50F2` → `ref_mbx` |
+| `101F5282 / 52B4 / 52FC / 53B0` | `instance / allocate / release / create_memory_pools` | `acre_mpl` × 8 |
+| `101F5500 / 5510 / 5524` | `acre_mtx / tloc_mtx / unl_mtx` | `5500` × 62, `5510` × 184 |
+| `101F5678 / 5688 / 56A0` | `acre_sem / sig_sem / twai_sem` | `5678` × 54 |
+| `101F5750 / 5764 / 5780` | `in_task_context / get_tid / dly_tsk` | `5750` → `sns_ctx` |
+| `101F57E8 / 5844` | `create_task_with_stack / sta_tsk` | 79 / 78 |
+| `101F596A` | `acre_tsk / cre_tsk` | 1 REL |
+| `1055FDC2 / FE22 / FE4E / FE6C / FE88` | `acre_mpl / del_mpl / pget_mpl / rel_mpl / ref_mpl` | MPL |
+
+过去把 `0x101F4B20` 认作任务创建入口有误。它恢复虚表，按条件释放一次性定时器对象，有 28 处直接调用和一处数据引用。另有 28 处直接调用 `0x101F4B40`，后者安装一次性回调跳板 `0x101F4BBC`。设定延迟 2 拍的回调在第 3 拍触发，周期 3 拍的回调在第 4、7、10 拍触发。两者均未创建任务。
+
+`0x101F57E8` 分配栈后调用 `0x101F596A`。任务描述符依次保存属性、C++ 对象、跳板 `0x101F5944`、`+0x0C` 处的半字优先级、栈大小和栈地址。传入 ID 0 自动分配，用 ID 99 验证了指定 ID 的创建。栈大小不对齐时封装返回 `-2`。[任务清单](../tools/fremu/fixtures/tasks.tsv) 将 60 个任务的创建与启动返回地址逐一对应到 ID、虚表和带符号的 `this` 调整量。
+
+`0x100FA64C` 读取优先级，`0x100FCBA8` 修改优先级。11 处调用用 ID 0 读出当前任务的优先级，临时调整后再恢复。互斥量的加锁和释放实际经过 `0x100FBFE4`、`0x100FC500`。重复加锁返回 `-28`，解锁后持有者字段清零。
+
+邮箱发送封装分配 24 字节的消息，在 `+4` 放优先级，在 `+8` 按低字节在前的顺序存入 32 位载荷。发送 `0x01234567` 后，内存内为 `67 45 23 01`，轮询取回原值。邮箱空时轮询失败，传入超时值零的接收还会清空输出字。
