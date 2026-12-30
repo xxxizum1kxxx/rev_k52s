@@ -56,7 +56,7 @@ The call at `0xC68C8` enters the second copy at `0x3E30A` with argument 3 and RP
 
 The hardware initialization routine `0xC6C72` returns to `0xC6C32`. The application then calls `0x80382 → … → 0x80536 → 0x801A6`. The relative call at `0x801AA` reaches **`0x80080`** with R4 = 9 and RP `0x801AC`. The regression stops before executing this target. Continuing in the stock image produced an unsupported instruction at `0x80086` in FrEmulator. The image hash matches section 1. No return value is assumed. This trace does not reach the [CPUCOM experiment](cpucom.md) at `0xC6EB4`. The reported step counts apply to this emulator and these inputs.
 
-A separate Ghidra 12.2 import reproduced the three RAM copies and checked the [Body symbol table](bodycpu-names.tsv) under `-noanalysis`. All 208 function entries and 11 distinct table addresses matched. `0xF5FA4` has two names and `0xD6C00` labels an instruction inside `0xD6BA2`, giving 221 names at 220 addresses. This targeted import covers a subset of the historical analysis in section 1.
+A separate Ghidra 12.2 import reproduced the three RAM copies and checked the [Body symbol table](bodycpu-names.tsv) under `-noanalysis`. All 238 function entries and 12 distinct table addresses matched. `0xF5FA4` has two names and `0xD6C00` labels an instruction inside `0xD6BA2`, giving 252 names at 251 addresses. This targeted import covers a subset of the historical analysis in section 1.
 
 ## 3. FR80 requests and Body-CPU dispatch
 

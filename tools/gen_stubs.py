@@ -53,6 +53,7 @@ CATEGORIES: list[tuple[str, tuple[str, ...]]] = [
         ("InternalCmdBroker_", "UsbVendorBroker_", "usb_vendor_", "BrokerSlot_"),
     ),
     ("Body-CPU IPC & Camera State", ("body_", "boot_sync_", "cpucom_", "iso_")),
+    ("RTC, Calendar & Interval Shooting", ("rtc_", "calendar_", "interval_")),
     ("SD & Serial Peripheral Drivers", ("sd_", "serial_")),
     (
         "Capture, Live View & Shake Reduction",

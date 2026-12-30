@@ -549,8 +549,8 @@
 104a8028	board_test_rtc_start
 104813c6	board_test_rtc_pack
 1048140e	board_test_rtc_free
-10481698	board_test_rtc_day
-1048169e	board_test_rtc_wday
+10481698	calendar_minute
+1048169e	calendar_second
 101f3f0e	board_test_afe_inst
 101f3f40	board_test_afe_flag
 104fcc10	debug_mapper_ctor
@@ -1198,3 +1198,95 @@
 1078e764	prime2_codec_status_cases	data
 107829fc	raw_codec_worker_cases	data
 10782cc4	tiff_group_mode_cases	data
+102416c2	calendar_menu_edit_year
+102416fc	calendar_menu_edit_month
+10241724	calendar_menu_edit_day
+1024176a	calendar_menu_clamp_day
+10241a20	calendar_menu_save
+1038d1a0	interval_count_changed
+1038d1ce	interval_count_zero
+1038e09a	interval_menu_stop
+103905c0	interval_menu_event
+10391050	interval_edit_units
+103910da	interval_edit_tens
+1039115e	interval_edit_hundreds
+103911e2	interval_edit_hours
+10391240	interval_edit_minutes
+1039129c	interval_edit_seconds
+103912f6	interval_edit_start_hour
+1039131a	interval_edit_start_minute
+10391554	interval_redraw_count
+103915bc	interval_redraw_period
+10391684	interval_redraw_start
+10391940	interval_finish_period
+103919cc	interval_finish_count
+10391a64	interval_finish_mode
+10391aa0	interval_finish_start
+10481452	calendar_set_year
+10481456	calendar_set_month
+1048146a	calendar_set_day
+104814ca	calendar_set_hour
+104814d8	calendar_set_minute
+104814e6	calendar_set_second
+1048150a	calendar_year
+1048150e	calendar_month
+10481514	calendar_day
+1048151a	calendar_weekday
+10481692	calendar_hour
+104816dc	calendar_current_month_days
+104816ea	calendar_month_days
+1048171c	calendar_leap_year
+10488138	rtc_write_valid_marker
+1048837a	rtc_test_valid_marker
+10489a2e	rtc_encode_and_write
+10489b0e	rtc_read_and_decode
+10489bd6	rtc_get_error
+10489c16	rtc_bus_write16
+10489d9c	rtc_bus_read16
+10489fce	rtc_bus_error
+1048d1c2	rtc_set_valid_both_copies
+1048d522	rtc_settings_valid
+104939e8	body_report_join_bytes
+104a807a	calendar_set_local_time
+104a80b4	calendar_set_seconds
+104a810c	calendar_get_local_time
+104a81ce	calendar_get_seconds
+104a8230	calendar_zone_index
+104a824c	calendar_dst_enabled
+104a8268	calendar_set_zone_pair
+104a8384	calendar_seconds_to_local
+104a8586	calendar_local_to_seconds
+104a87fa	calendar_seconds_to_ms48
+104a8828	calendar_ms48_to_seconds
+104a893c	calendar_offset_seconds
+104a8956	calendar_kernel_set_time
+104a897c	calendar_kernel_get_time
+104a89ac	calendar_init_epoch
+104f8e28	interval_set_enabled_and_send
+104f8eb6	interval_is_enabled
+104f8ed2	interval_get_mode
+104f8ee4	interval_set_mode
+104f8ef8	interval_set_period
+104f8f38	interval_get_period
+104f8f78	interval_set_start_hm
+104f8fa6	interval_get_start_hms
+104f8fe6	interval_set_count
+104f9018	interval_get_count
+104f904c	interval_get_remaining
+104f9bc2	rtc_camera_set_valid
+104f9bd4	rtc_camera_is_valid
+104fa23e	body_ipc_send_camera_settings
+105ebe0a	rtc_startup_sync
+10682a04	rtc_bus_put_byte
+10682a0c	rtc_bus_get_byte
+10682a44	rtc_bus_clear_ready
+10682a54	rtc_bus_ready
+10744a74	interval_period_exit_table	data
+10744ae4	interval_count_exit_table	data
+10744b54	interval_mode_exit_table	data
+10744bc4	interval_start_exit_table	data
+1077924c	calendar_default_year	data
+10779250	calendar_days_in_month	data
+1077abe0	rtc_bcd_encode	data
+1077ace0	rtc_bcd_decode	data
+10780ff4	calendar_zone_offsets	data

@@ -10,7 +10,7 @@ The factory board-test screen (`"BOARD TEST START"` @ `0x10798790`, ref `0x105D2
 
 | Test # | Label | Code Ref | Driver / Helper Calls | Mapped Hardware / MMIO / Note |
 | --- | --- | --- | --- | --- |
-| `10` | `RTC1` | `0x105D2E8A` | `0x104A8A1E`, `0x104A8028`, `0x104A7FC6`, `0x104813C6` | RTC / System clock (`IO_HI` `0xFFFFF410..0xFFFFF458`, `0xFFFFF4D8`, `0xFFFFFE00`, `0xFFFFFE80`) |
+| `10` | `RTC1` | `0x105D2E8A` | `0x104A8028`, `0x104A7FC6`, `0x104A7FB4` | Resets the system time to the default date, writes the RTC, then reads it back. [Register trace](rtc-calendar.md) |
 | `11` | `SD CARD` | `0x105D3072` | `0x105D2692` | SD slot presence / card I/O test |
 | `13` | `SDRAM` | `0x105D3118` | `0x105D3E30` (`ch%02X`, `0x101F5282`/`0x101F52B4`) | Ch0/Ch1 byte/word/dword random & sequential test (buffer size `0x02001000`, `0xFFF00000` alignment mask) |
 | `14` | `Flash Memory` | `0x105D31E0` | `0x10615B0C`, `0x106163EC` → `0x1048CAC8` | NOR Flash read/magic check (`0xA55A5AA5`), marker `0x3E3` |
@@ -23,7 +23,7 @@ The factory board-test screen (`"BOARD TEST START"` @ `0x10798790`, ref `0x105D2
 | `35` | `O300 & SDLED` | `0x105D3A34` | `0x104A4A7E` → `0x1067DA2A`/`0x1067D9E6`, `0x105D257E`/`0x105D264E` | Status LCD/LED (`O300` + SD access LED) & overlay framebuffer init (`0x104AC19C`/`0x1061B840`) |
 | `36` | `FLASH INIT` | `0x105D3AEE` | `0x1061619E`, `0x10615F40`, `0x10615F82` | **Destructive:** wipes flags then **re-enables** `DEBUG_MODE` + `CFDOOR_OPEN` |
 | `37` | `CPU ADJ INIT` | `0x105D3BA6` | `0x1058EFB4`, `0x106C216C`, `0x1047E176` | **Destructive:** loads `C:\KB%03dCPU.ADJ` (`0x10798808`) into Body-CPU calibration area |
-| `38` | `RTC2` | `0x105D3C9A` | `0x104A8A1E`, `0x104A7FB4`, `0x10481698/9E` | Secondary RTC readback / weekday-date formatting (`0x1077ABE0`) |
+| `38` | `RTC2` | `0x105D3C9A` | `0x104A8A1E`, `0x104A7FB4`, `0x10481698/9E` | Reads minutes and seconds with format `0x107987D8`. Passes 1 to `0x105D2E14` only on a successful read with a nonzero minute or second. |
 
 ## 2. Kernel object tables
 
