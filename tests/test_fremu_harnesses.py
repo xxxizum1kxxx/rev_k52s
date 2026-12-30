@@ -77,9 +77,11 @@ def test_incomplete_harness_arguments_show_usage(args):
 
 @needs_fremu
 def test_fremu_boot_and_scheduler() -> None:
+    # Includes a possible cold Java build, the full RTC sweep and repeated
+    # dual-CPU boots. Each individual firmware wait has its own cycle limit.
     proc = subprocess.run(
         [str(ROOT / "tools/fremu/build.sh"), "--boot-probe"],
-        cwd=ROOT, capture_output=True, text=True, timeout=120, check=False,
+        cwd=ROOT, capture_output=True, text=True, timeout=600, check=False,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "tbr=0x10001C00" in proc.stdout
@@ -103,6 +105,9 @@ def test_fremu_boot_and_scheduler() -> None:
         assert "CPUCOM: 50 frames" in proc.stdout
         assert "68 clock cases, 4 menu starts, 2449 timer IRQs, 13 count reports [PASS]" in proc.stdout
         assert "256 counts, 57 events, 8 complete plans, 2 partial stops [PASS]" in proc.stdout
+        assert "JPEG worker: capacity, sample cutoffs, quality wrap and 49 error IRQs [PASS]" in proc.stdout
+        assert "Media: independent gates, JPG/PEF/DNG headers and two failed writes [PASS]" in proc.stdout
+        assert "4 early stops, 6 files preserve the last 22-byte Body report [PASS]" in proc.stdout
         assert "ISO 3200 requested, mode 6 returned 100 via 1E and 3200 via 05 [PASS]" in proc.stdout
         assert "RAW IRQ, 780 lens commands, 17 device IRQs, 101 DNG MakerNote tags [PASS]" in proc.stdout
     else:

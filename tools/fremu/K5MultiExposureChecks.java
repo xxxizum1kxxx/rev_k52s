@@ -14,6 +14,7 @@ final class K5MultiExposureChecks {
     private final K5MultiImageChecks image;
     private final DebuggableMemory mem;
     private final int camera, store, owner, pool, ui;
+    private K5MediaChecks.Mode medium;
 
     K5MultiExposureChecks(K5CpuComChecks rt, K5BodyLink body, K5MultiImageChecks image, int camera, int store) {
         this.rt = rt;
@@ -230,10 +231,13 @@ final class K5MultiExposureChecks {
         rt.call(0x10509C18, isp, 0);
         int meta = isp + 0x2A8;
         expect("42 mode in snapshot", rt.call(0x104964BA, meta, 0x1D), 1);
+        rt.checkExposureReport(meta + 4);
+        expect("snapshot remaining", rt.u8(meta + 4 + 10) & 15, n - i);
         expect("snapshot count", rt.u8(meta + 0x3B4 + 0xEA + 0x62), n);
         expect("active gate", rt.u8(isp + 0x4B), 1);
         expect("raw capture", rt.u8(isp + 0x41), format == 0 ? 0 : 1);
         if (i == n) {
+            if (medium != null) image.prepareMedia(medium, isp, format, dng, frame.scratch);
             frame.enter(0x1053D5E4, owner);
             rt.transferField(body, 0x1A, 0);
             frame.finish(1);
@@ -260,13 +264,14 @@ final class K5MultiExposureChecks {
         expect("latch cleared", rt.u8(owner + 0x1654), 0);
         expect("final index retained", rt.u16(owner + 0x1658), n);
         expect("pending jobs", rt.call(0x10512C04, pool), 0);
+        image.releaseMedia();
         frame.restore();
         rt.applyCameraProfile(body, 0);
         progress(n, 0, 0, 0, false);
         body.verify(8 + 1 + 6 + 3 + 1 + 6, 18);
     }
 
-    private void cancel(int n, boolean event) throws Exception {
+    private void cancel(int n, int format, boolean dng, boolean event) throws Exception {
         var frame = rt.new TaskFrame();
         expect("capture waiting", word(rt.tcb(45) + 30), 0x0403003E);
         expect("capture event 20", word(rt.tcb(45) + 36), 0x20);
@@ -276,6 +281,7 @@ final class K5MultiExposureChecks {
         frame.finish(1);
         expect("cancel requested", rt.u8(owner + 0x1C68), 1);
         expect("Body stopped", b(MODE) & 8, 0);
+        if (medium != null) image.prepareMedia(medium, word(owner + 0x165C), format, dng, frame.scratch);
         if (event) {
             expect("default UI route", rt.u8(ui + 0x58), 0);
             mem.store8(ui + 0x58, 1);
@@ -287,13 +293,18 @@ final class K5MultiExposureChecks {
             rt.runTo(0x1053D730, 45, 15_000_000);
             expect("partial stop", rt.r(5), 1);
         }
-        image.develop(false, false);
-        image.output(0, true);
+        image.develop(format != 0, dng);
+        image.output(format, true);
         rt.runTo(0x1053D8D8, 45, 2_800_000);
         rt.transferField(body, 0x1A, 0);
         rt.runTo(K5Rtos.IDLE_WAIT, 750_000);
         expect("latch cleared", rt.u8(owner + 0x1654), 0);
         expect("index reset", rt.u16(owner + 0x1658), 0);
+        if (medium != null) {
+            var cleanup = rt.new TaskFrame();
+            image.releaseMedia();
+            cleanup.restore();
+        }
         progress(n, 0, 0, 0, true);
         body.verify(8 + 1 + 6 + 3 + 3, 12);
     }
@@ -301,7 +312,7 @@ final class K5MultiExposureChecks {
     private void run(int n, int shots, boolean auto, int format, boolean dng, boolean event) throws Exception {
         start(n, auto, format, dng);
         for (int i = 1; i <= shots; i++) expose(n, i, auto, format, dng);
-        if (shots < n) cancel(n, event);
+        if (shots < n) cancel(n, format, dng, event);
         else finish(n);
         rt.verifyTraffic();
         image.verify(shots, event, shots < n && !event);
@@ -325,8 +336,9 @@ final class K5MultiExposureChecks {
         session(main, peer).run(3, 1, true, 0, false, false);
         session(main, peer).run(3, 2, true, 0, false, true);
         System.out.println("Multiple exposure: 256 counts, 57 events, 8 complete plans, 2 partial stops [PASS]");
-        for (K5JpegOutputChecks.Feedback feedback : K5JpegOutputChecks.Feedback.values()) {
-            if (feedback == K5JpegOutputChecks.Feedback.FIXED) continue;
+        for (var feedback : new K5JpegOutputChecks.Feedback[]{
+                K5JpegOutputChecks.Feedback.CAPACITY, K5JpegOutputChecks.Feedback.BELOW,
+                K5JpegOutputChecks.Feedback.ABOVE, K5JpegOutputChecks.Feedback.ERRORS}) {
             K5MultiExposureChecks test = session(main, peer);
             test.image.setFeedback(feedback);
             boolean dng = feedback == K5JpegOutputChecks.Feedback.BELOW || feedback == K5JpegOutputChecks.Feedback.ABOVE;
@@ -334,5 +346,18 @@ final class K5MultiExposureChecks {
             test.run(2, 2, true, format, dng, false);
         }
         System.out.println("JPEG worker: capacity, sample cutoffs, quality wrap and 49 error IRQs [PASS]");
+        for (var mode : K5MediaChecks.Mode.values()) {
+            K5MultiExposureChecks test = session(main, peer);
+            test.medium = mode;
+            switch (mode) {
+                case STOP_TIMEOUT -> test.run(3, 1, true, 0, false, false);
+                case STOP_EVENT -> test.run(3, 2, true, 0, false, true);
+                case STOP_PEF -> test.run(4, 2, true, 2, false, true);
+                case STOP_DNG -> test.run(3, 2, true, 2, true, true);
+                default -> test.run(2, 2, true, mode.format, mode.dng, false);
+            }
+        }
+        System.out.println("Media: independent gates, JPG/PEF/DNG headers and two failed writes [PASS]");
+        System.out.println("Partial output: 4 early stops, 6 files preserve the last 22-byte Body report [PASS]");
     }
 }

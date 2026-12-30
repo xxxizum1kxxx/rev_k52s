@@ -200,7 +200,7 @@ final class K5CaptureTags {
         mem.store32(STREAM + 8, CAPACITY);
         for (int p = FILE - 4; p <= FILE + CAPACITY; p += 4) mem.store32(p, 0xA5A5A5A5);
         expect("TIFF writer", rt.call(dng ? 0x1057AA9A : 0x105826DE, WRITER, STREAM, root), 1);
-        rt.checkTagCallbacks();
+        rt.checkTagCallbacks(101);
         expect("maker metadata", word(maker + 0x64), meta);
         expect("leading guard", word(FILE - 4), 0xA5A5A5A5);
         expect("trailing guard", word(FILE + CAPACITY), 0xA5A5A5A5);

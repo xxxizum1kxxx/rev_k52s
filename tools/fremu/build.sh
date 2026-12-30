@@ -68,6 +68,7 @@ harness_sources=(
     "$here/K5IntervalMenuChecks.java" "$here/K5IntervalTimerChecks.java" "$here/K5IntervalChecks.java"
     "$here/K5MultiExposureChecks.java" "$here/K5MultiImageChecks.java"
     "$here/K5JpegChecks.java" "$here/K5JpegOutputChecks.java"
+    "$here/K5MediaChecks.java" "$here/K5MediaHeader.java"
 )
 harness_stamp="$out/harness/.compiled"
 harness_state() {

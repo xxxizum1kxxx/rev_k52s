@@ -18,6 +18,7 @@ final class K5MultiImageChecks {
     private final int controller, worker;
     private int spi, tx, blends, ended, ack, timeout;
     private K5JpegOutputChecks jpeg;
+    private K5MediaChecks media;
     private K5JpegOutputChecks.Feedback feedback = K5JpegOutputChecks.Feedback.FIXED;
     private int image, input, prior;
     private final int[] buffers = new int[2];
@@ -41,7 +42,10 @@ final class K5MultiImageChecks {
     private static int bank(int i) { return FILTER + 0x1000 + 0x4000 * i; }
 
     void observe(int pc, int from) {
-        if (jpeg != null) jpeg.observe(pc);
+        if (jpeg != null) {
+            jpeg.observe(pc);
+            if (media != null) media.observe(pc, from);
+        }
         if (from == 0x10685A94 && rt.r(0) == 0x94) {
             expect("sensor sender", rt.current(), 44);
             int reg = SENSOR[tx / 3];
@@ -182,6 +186,12 @@ final class K5MultiImageChecks {
             expect("codec control", half(CODEC + 2), dng ? 0x4030 : 0x4000);
             expect("codec enabled", half(CODEC + 4), 0x8000);
             expect("codec lines", half(CODEC + 10), H);
+            if (media != null) {
+                int payload = word(image + 0x17C);
+                expect("RAW job destination", word(image + 0x1380), payload);
+                if (payload == 0) throw new AssertionError("missing RAW buffer");
+                for (int i = 0; i < 32; i++) mem.store8(payload + i, 0x80 + i);
+            }
             mem.store32(CODEC + 0x5C, 0xF8000020);
             complete(13, CODEC + 6, 0x8000, 0);
         }
@@ -216,11 +226,23 @@ final class K5MultiImageChecks {
 
     void setFeedback(K5JpegOutputChecks.Feedback value) { feedback = value; }
 
+    void prepareMedia(K5MediaChecks.Mode mode, int isp, int format, boolean dng, int scratch) throws Exception {
+        feedback = K5JpegOutputChecks.Feedback.MEDIA;
+        media = new K5MediaChecks(rt, mode, isp, format, dng);
+        media.prepare(scratch);
+    }
+
+    void releaseMedia() throws Exception {
+        if (media != null) media.release();
+    }
+
     void output(int format, boolean partial) throws Exception {
         jpeg = new K5JpegOutputChecks(rt, image, format, feedback);
         jpeg.drive(this);
-        rt.runTo(0x10514C3A, 36, 2_000_000);
+        // The stock writer clears 0x43000 bytes and serializes each header on task 62.
+        rt.runTo(0x10514C3A, 36, media == null ? 2_000_000 : 18_000_000);
         jpeg.verify();
+        if (media != null) media.verify();
         jpeg = null;
         expect("last image", rt.r(8), image);
         expect("output position", word(image + 0x38), partial ? 22 : 44);
@@ -235,7 +257,7 @@ final class K5MultiImageChecks {
         expect("finished plans", ended, frames);
         expect("capture event", ack, event ? 1 : 0);
         expect("capture timeout", timeout, timedOut ? 1 : 0);
-        for (int id : new int[]{12, 14, 15, 16, 17, 19, 21, 25, 27, 28, 29, 30, 36, 44, 45, 46}) {
+        for (int id : new int[]{5, 12, 14, 15, 16, 17, 19, 21, 25, 27, 28, 29, 30, 36, 44, 45, 46}) {
             expect("stack guard", word(word(rt.tcb(id) + 16)), 0x5AA55AA5);
         }
     }

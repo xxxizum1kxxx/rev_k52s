@@ -31,9 +31,12 @@ abstract class K5ImageRtos extends K5Rtos {
         return word(tcb(CONTROL) + 64) - 20;
     }
 
-    final void checkTagCallbacks() {
+    final void checkTagCallbacks(int count) {
         expect("MakerNote size registration", lengthRegistrations, 1);
-        expect("MakerNote callbacks", tagCallbacks, 101);
+        expect("MakerNote callbacks", tagCallbacks, count);
+        // The next file in the same capture starts its own sorted directory.
+        tagCallbacks = 0;
+        previousTag = -1;
     }
 
     // Task offsets are also checked against the ROM vtables in the boot probe.

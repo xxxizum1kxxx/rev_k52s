@@ -3,7 +3,7 @@ import java.util.Arrays;
 /** Task 21 still JPEG requests, task 36 replies and the media gate on task 5.
  * Lengths are deliberately synthetic. Only the device completion is supplied. */
 final class K5JpegOutputChecks {
-    enum Feedback { FIXED, CAPACITY, BELOW, ABOVE, ERRORS }
+    enum Feedback { FIXED, CAPACITY, BELOW, ABOVE, ERRORS, MEDIA }
 
     // Slots in the image object, ordered as stored. The worker visits 0, 3, 1, 2.
     private static final int[] ORDER = {0, 3, 1, 2}, EVENT = {3, 5, 4, 2};
@@ -42,8 +42,8 @@ final class K5JpegOutputChecks {
 
     private Trial plan() {
         int cap = CAPACITY[slot], a = FIRST[slot], q = slot == 3 ? 100 : 9500;
-        if (feedback == Feedback.FIXED) {
-            int[] lengths = {0x1020, 0x1020, 0x1020};
+        if (feedback == Feedback.FIXED || feedback == Feedback.MEDIA) {
+            int[] lengths = {0x1020, 0x1020, feedback == Feedback.MEDIA ? K5MediaChecks.size(slot) : 0x1020};
             return slot == 2 ? new Trial(lengths, 9500, 9921, 9971) : new Trial(lengths, 9500, 10000, 10000);
         }
         if (feedback == Feedback.CAPACITY) {
@@ -226,7 +226,8 @@ final class K5JpegOutputChecks {
             case 0x1050E6B4 -> summary();
             case 0x105924F4 -> {
                 expect("media task", rt.current(), 5);
-                expect("no medium", rt.r(4), 0);
+                // The media cases check both independent gates and the final reply.
+                if (feedback != Feedback.MEDIA) expect("no medium", rt.r(4), 0);
                 media++;
             }
         }
@@ -251,6 +252,9 @@ final class K5JpegOutputChecks {
             if (pending == ERROR) {
                 device.complete(10, 0x40150FF6, 0x2000, 0);
             } else {
+                if (feedback == Feedback.MEDIA && attempts == 3) {
+                    K5MediaChecks.mark(rt, slot, word(destination), pending);
+                }
                 rt.mem.store8(0x4015000B, pending >>> 16);
                 rt.mem.store16(0x4015000C, pending);
                 device.complete(10, JPEG + 2, 0x8080, 0x8000);
@@ -263,7 +267,7 @@ final class K5JpegOutputChecks {
     void verify() {
         int outputs = flags == 0x01010101 ? 4 : 3;
         int count = switch (feedback) {
-            case FIXED, BELOW -> outputs * 3;
+            case FIXED, MEDIA, BELOW -> outputs * 3;
             case CAPACITY -> 18;
             case ABOVE -> 16;
             case ERRORS -> 49;

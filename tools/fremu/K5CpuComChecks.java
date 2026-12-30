@@ -20,6 +20,7 @@ final class K5CpuComChecks extends K5ImageRtos {
     private int control, store, options, receiver, camera, stateOwner;
     private TaskFrame submitter;
     private K5MultiImageChecks multiple;
+    private int[] exposureReport;
 
     K5CpuComChecks(File image) throws Exception {
         super(image, new Services());
@@ -263,7 +264,15 @@ final class K5CpuComChecks extends K5ImageRtos {
     int multipleExposureReport(K5BodyLink body, int enabled, boolean afterImage) throws Exception {
         report(body, 0, afterImage);
         expect("multiple exposure mode on wire", message[7] >>> 7, enabled);
+        exposureReport = Arrays.copyOf(message, 22);
         return message[10] & 15;
+    }
+
+    void checkExposureReport(int address) {
+        if (exposureReport == null) throw new AssertionError("missing Body report");
+        for (int i = 0; i < exposureReport.length; i++) {
+            expect("preserved 42 report", u8(address + i), exposureReport[i]);
+        }
     }
 
     int intervalReport(K5BodyLink body) throws Exception {
