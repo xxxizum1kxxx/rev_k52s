@@ -18,7 +18,7 @@ Custom firmware builds are composed of orthogonal, byte-disjoint modules managed
 
 When `--enable filmsim` / `--enable video` are **omitted**, the builder produces a **pure `bugfix` firmware** and enforces **0 byte diffs** across the entire FilmSim ROM cave (`0x7CD800..0x7CEFFF`), `STR_ROW_619`, all 9 FilmSim hook sites, and every video cave, table, and hook site.
 
-Enabling either optional module reserves 512 bytes at the low end of SRAM pool 8 once. Capacity falls from 393 units to 391. A bugfix-only build leaves the pool table unchanged. The new layout passed [allocator stress and boot emulation](../../notes/rtos-scheduling.md). Hardware observations and samples predate this change. The new layout has no camera validation.
+Enabling either optional module reserves 512 bytes at the low end of SRAM pool 8 once. Capacity falls from 393 units to 391. A bugfix-only build leaves the pool table unchanged. The [new layout](../../notes/rtos-scheduling.md) and [movie gain corrections](../../notes/imx071-sensor-modes.md) have only been tested in emulation. Hardware observations and sample clips predate both changes.
 
 With the local stock images, Body FR image and FrEmulator installed, run `python -m pytest -q tests/test_module_sram.py`. The capture tests boot FilmSim alone, Video alone and both together. Each configuration runs a complete JPEG + PEF save, an early stop with JPEG + DNG and a simulated JPEG write failure. The tests compare all 512 bytes after startup and after each transfer using an in-memory drive.
 

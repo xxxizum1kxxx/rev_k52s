@@ -18,7 +18,7 @@
 
 当**不传** `--enable filmsim` / `--enable video` 时，构建器默认产出**纯 Bug 修复版固件**，并强制校验胶片模拟的全部 ROM Cave（`0x7CD800..0x7CEFFF`）、多语言表 `STR_ROW_619`、9 处胶片钩子点，以及全部视频 Cave、数据表与钩子点为 **0 字节差异**。
 
-启用任一可选模块时，构建器会从 SRAM 第 8 池的低地址端一次性预留 512 字节，池容量由 393 个单元降为 391 个。仅启用 `bugfix` 时池表不变。此内存布局已经过[原厂分配器压力测试和启动模拟](../../notes/rtos-scheduling.zh-CN.md)，尚未实机验证。历史样片和实机记录对应此前的布局。
+启用任一可选模块时，构建器会从 SRAM 第 8 池的低地址端一次性预留 512 字节，池容量由 393 个单元降为 391 个。仅启用 `bugfix` 时池表不变。[新内存布局](../../notes/rtos-scheduling.zh-CN.md)和[视频增益修正](../../notes/imx071-sensor-modes.zh-CN.md)仅通过模拟器验证。已有样片和实机记录早于这两项改动。
 
 备好本地原厂固件、Body FR 镜像和 FrEmulator 后，可运行 `python -m pytest -q tests/test_module_sram.py`。拍摄测试分别启动仅启用 FilmSim、仅启用 Video 和两者合用的镜像。每种配置都在内存中模拟三种情况，包括正常保存 JPEG + PEF、提前停止后保存 JPEG + DNG，以及 JPEG 写入失败。每次都对比启动后和输出结束时的全部 512 字节。
 

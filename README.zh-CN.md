@@ -4,7 +4,8 @@
 
 > [!IMPORTANT]
 > **AI 生成内容声明。** 本仓库几乎所有的逆向分析、工具、补丁模块和文档，都是在仓库所有者的指导下由 AI 编程代理完成的。
-> - 核心免刷机 SD 卡工厂调试流程（`devmenu`、`enable`、`TEST MODE`、`STRINGS DISP TEST`/`Icon Test`、`SWITCH TEST`、`camlog`、全部 4 项 `backup-*` 导出、`DEBUG MODE DISABLE` 以及 `OK + 回放` 四段版本画面）及模块化改进固件均已通过 **K-5 IIs（1.07）** 实机测试与 **FrEmulator + Unicorn Cortex-M3** 双模拟器动态门禁验证。
+> - **K-5 IIs（1.07）** 的实机测试覆盖了早期模块化固件和核心免刷机 SD 卡工厂调试流程（`devmenu`、`enable`、`TEST MODE`、`STRINGS DISP TEST`/`Icon Test`、`SWITCH TEST`、`camlog`、全部 4 项 `backup-*` 导出、`DEBUG MODE DISABLE` 以及 `OK + 回放` 四段版本画面）。
+> - [FilmSim 和视频模块的新 SRAM 布局](notes/rtos-scheduling.zh-CN.md)与[视频增益修正](notes/imx071-sensor-modes.zh-CN.md)**仅通过模拟器验证**。已有实机测试早于这两项改动。
 > - 运行代码前请先阅读代码，刷入任何自定义固件前务必完成本机全量备份，并将未实测路径视作假设。
 
 > [!IMPORTANT]

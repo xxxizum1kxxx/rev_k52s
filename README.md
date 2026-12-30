@@ -4,7 +4,8 @@ English | [简体中文](README.zh-CN.md)
 
 > [!IMPORTANT]
 > **AI-generated content.** Almost all of the analysis, tooling, patches, and documentation in this repository were produced by AI coding agents under the direction of the repository owner.
-> - Core zero-flash SD-card debug workflows (`devmenu`, `enable`, `TEST MODE`, `STRINGS DISP TEST`/`Icon Test`, `SWITCH TEST`, `camlog`, all 4 `backup-*` dumps, `DEBUG MODE DISABLE`, and the `OK + Playback` four-part version screen) and modular firmware builds have been tested on real **K-5 IIs (1.07)** hardware as well as live **FrEmulator** + **Unicorn Cortex-M3** emulation gates.
+> - Hardware tests on a **K-5 IIs (1.07)** covered earlier modular firmware builds and core zero-flash SD-card workflows (`devmenu`, `enable`, `TEST MODE`, `STRINGS DISP TEST`/`Icon Test`, `SWITCH TEST`, `camlog`, all four `backup-*` dumps, `DEBUG MODE DISABLE`, and the `OK + Playback` four-part version screen).
+> - The [revised SRAM layout for FilmSim and Video](notes/rtos-scheduling.md) and [movie gain corrections](notes/imx071-sensor-modes.md) have **only been tested in emulation**. The hardware tests predate both changes.
 > - Always read the code before running it, archive full hardware backups first, and treat untested paths as hypotheses.
 
 > [!IMPORTANT]
