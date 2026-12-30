@@ -35,12 +35,12 @@ This repository is cleanly separated into **Part I: Reverse Engineering & Zero-F
 ### Part I — Reverse Engineering & Factory Debug Mode (Read-Only / Zero-Flash)
 
 Covers the triple-CPU architecture of the K-5 IIs (v1.07) without modifying a single byte of firmware:
-- **Triple-CPU Reverse Engineering ([`notes/`](notes/README.md), [`docs/re/roadmap.md`](docs/re/roadmap.md))**: Fujitsu FR80 PRIME II main SoC (`804` verified symbols in [`notes/k5iis_107_stubs.h`](notes/k5iis_107_stubs.h)) + Fujitsu FR `MB91Fxxx` Body-CPU (`128` symbols) + Fujitsu FM3 ARM Cortex-M3 SR/AstroTracer Sub-CPU (`57` symbols) — **989 unique verified symbols**, 50 μITRON 4.0 `INT #0x40` syscalls, `BOARD TEST` (10–38) MMIO mapping, 64 C++ services, IMX071 256-register SPI & 18 LV readout modes, Custom Image 3-layer Q13 ISP (`PDCU-MOD` 0-LSB match), PRIME II M-JPEG/Huffman & `WM8978` audio tables, and a **47-item 3-CPU stock bug audit** ([`notes/firmware-bugs-and-audit.md`](notes/firmware-bugs-and-audit.md)).
+- **Triple-CPU Reverse Engineering ([`notes/`](notes/README.md), [`docs/re/roadmap.md`](docs/re/roadmap.md))**: Fujitsu FR80 PRIME II main SoC (`815` verified symbols in [`notes/k5iis_107_stubs.h`](notes/k5iis_107_stubs.h)) + Fujitsu FR `MB91Fxxx` Body-CPU (`128` named addresses) + Fujitsu FM3 ARM Cortex-M3 SR/AstroTracer Sub-CPU (`57` named addresses) — **1000 named addresses in total**, 50 μITRON 4.0 `INT #0x40` syscalls, `BOARD TEST` (10–38) MMIO mapping, 64 C++ services, IMX071 256-register SPI & 18 LV readout modes, Custom Image 3-layer Q13 ISP (`PDCU-MOD` 0-LSB match), PRIME II M-JPEG/Huffman & `WM8978` audio tables, and a **47-item 3-CPU stock bug audit** ([`notes/firmware-bugs-and-audit.md`](notes/firmware-bugs-and-audit.md)).
 - **Factory Script Mode & Zero-Flash Diagnostics ([`docs/re/debug-mode-guide.md`](docs/re/debug-mode-guide.md), [`docs/re/sysparam-and-raw-diagnostics.md`](docs/re/sysparam-and-raw-diagnostics.md))**: SD-card `00077681.541` + `DEVELOP.MOD` scripts (`sdcard/`), hidden Development Menu 1–5, read-only ROM/ADJ backup helpers (`tools/hw_test.py`), 11 FrEmulator-verified `SYSPARAM.TXT` presets (`tools/make_sysparam.py`), offline DNG/RAW diagnostics (`tools/analyze_imx071_raw.py`), and FrEmulator/Unicorn harnesses (`tools/fremu/`, `tools/emulate_subcpu.py`).
 
 ### Part II — Modular Firmware Improvements ([`mods/`](mods/build_fw.py), [`docs/mods/`](docs/mods/README.md))
 
-Unified offline firmware builder ([`mods/build_fw.py`](mods/build_fw.py)) assembling byte-disjoint modules on top of your local stock 1.07 image, gated on live **FrEmulator + Unicorn Cortex-M3** execution, protected-region 0-diff assertions, and dual-section zero word-sums:
+The [offline builder](mods/build_fw.py) verifies the stock SHA-256 hashes, patch boundaries, protected regions, both section sums and the container round trip. Custom builds also run **FrEmulator and Unicorn Cortex-M3** by default. Reserve `--skip-emu` for offline diagnostics. It skips both emulator checks.
 
 1. **Module 1: Stock Bug Fixes ([`mods/bugfix/`](docs/mods/bugfix.md) — Always Enabled)**: Mandatory core base included in **every** custom build. Fixes all **20 verified stock bugs** across FR80 (`15` fixes: IMX071 SPI OOB `hw_ptr` corruption, Slice Bulb cooling/4-channel/rounding/14-bit wrap safety, `24p` 16:9 movie framing & remaining-time estimator, V-Shading Highlight Correction `-1 EV` shift, DPC `1x` bounds, Mode `0x14` `SHR`, Row 3 `V_lines`, HDMI bit-7 mask) and FM3 Sub-CPU (`5` fixes: O-GPS1 `seq <= 12` overflow guard, AstroTracer sidereal angular rate, unsigned tick past `858.99 s`, `0x016200` sub-ms Q8 linear interpolator eliminating the 2-second initial dead-zone & 1 Hz stepping, and `301 -> 300` self-test buffer bound).
 2. **Module 2: Virtual Film Magazine ([`mods/filmsim/`](docs/mods/filmsim.md) — Optional `--enable filmsim`)**: Adds a **12-slot, 20-language Interactive Virtual Film Magazine** (Pentax Four-Seasons `HARUBENI`/`KATEN`/`KYUSHU`/`FUYUNO` + `SATOBI`/`FLAT`/`GOLD` + `CLASSIC CHROME`/`VELVIA 50`/`KODACHROME 64`/`PORTRA 400`) strictly scoped to Custom Image `Screen 0x0113` (`ERASE` summon, `MUTED`/`GLOBAL` mounting, `GREEN` A/B toggle, dynamic LCD badge).
@@ -69,6 +69,27 @@ python3 tools/firmware_setup.py status
 
 ## Quick Start
 
+### Local checks
+
+Use Python 3.10 or newer from the repository root. The tests report missing local inputs as skips. They use temporary directories for SD-card writes.
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install 'pytest>=7' ruff unicorn
+python -m pytest -q -ra
+ruff check .
+```
+
+For the full suite, import the firmware above and use a JDK with `javac` (JDK 21+ recommended, tested on 25). Run the following once before repeating the tests. The first command fetches the external FrEmulator sources only if they are missing. The second prepares the Body-CPU image for the boot probe.
+
+```bash
+bash tools/fremu/build.sh
+python tools/pentax_fw.py extract-body fw/fwdc218b.bin fw/bodycpu_fr.bin
+```
+
+For concurrent checkouts set a separate `FREMU_OUT` directory per checkout. Video clip analysis uses `ffprobe` and `ffmpeg`.
+
 ### A. Zero-Flash Factory Debug & Hardware Backups (Do This First)
 
 1. Read [docs/re/debug-mode-guide.md](docs/re/debug-mode-guide.md) in full.
@@ -95,7 +116,7 @@ python3 mods/build_fw.py stock --out /tmp/FWDC218B.BIN                    # unmo
 | Path | Track | Contents |
 | --- | --- | --- |
 | [`docs/re/`](docs/re/debug-mode-guide.md) | Reverse Engineering | Zero-flash factory debug guide, `SYSPARAM.TXT` & RAW diagnostics guide, and RE roadmap |
-| [`notes/`](notes/README.md) | Reverse Engineering | 27 bilingual analysis notes, 3-CPU symbol TSVs, 47-item bug audit, and C stubs (`k5iis_107_stubs.h`) |
+| [`notes/`](notes/README.md) | Reverse Engineering | 31 bilingual analysis notes and an index, 3-CPU symbol TSVs, 47-item bug audit, and C stubs (`k5iis_107_stubs.h`) |
 | `sdcard/` | Reverse Engineering | Pre-generated zero-flash SD-card debug presets (`devmenu`, `enable`, `disable`, `backup-*`, `sysparam-laptime`) |
 | `tools/` | Reverse Engineering | Stock firmware importer (`firmware_setup.py`), container codec (`pentax_fw.py`), SD script generators (`make_*.py`, `hw_test.py`), read-only binary/RAW/video inspectors (`inspect_*.py`, `analyze_imx071_raw.py`, `verify_video_clips.py`, `dump_ui_assets.py`), FR80 micro-assembler (`fr80_asm.py`), Ghidra helpers, FrEmulator harnesses (`tools/fremu/`), and Unicorn Sub-CPU emulator (`emulate_subcpu.py`) |
 | [`mods/`](mods/build_fw.py) | Firmware Mods | Unified modular builder (`mods/build_fw.py`), mandatory `mods/bugfix/` (20 fixes), optional `mods/filmsim/` (12-slot Virtual Film Magazine), optional `mods/video/` (Video Enhancement), and opt-in CLI `mods/tweaks.py` |

@@ -14,13 +14,13 @@ decode it locally:
 Nothing is downloaded automatically and nothing leaves your machine.
 """
 import hashlib
-import io
 import pathlib
 import sys
 import webbrowser
 import zipfile
 
 import pentax_fw
+from verified_io import write_verified_files
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FW = ROOT / "fw"
@@ -73,19 +73,30 @@ def identify_bin(data):
 
 def read_input(path):
     p = pathlib.Path(path)
-    raw = p.read_bytes()
-    if zipfile.is_zipfile(io.BytesIO(raw)):
-        h = sha256(raw)
+    if zipfile.is_zipfile(p):
+        digest = hashlib.sha256()
+        with p.open("rb") as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                digest.update(chunk)
+        h = digest.hexdigest()
         known = [k for k, t in TARGETS.items() if t["archive_sha256"] == h]
         match_note = f"matches {known[0]}" if known else "not a known archive hash"
         print(f"archive {p.name}: sha256 {h} ({match_note})")
-        with zipfile.ZipFile(io.BytesIO(raw)) as z:
-            members = {n.lower().rsplit("/", 1)[-1]: n for n in z.namelist()}
+        with zipfile.ZipFile(p) as z:
             for t in TARGETS.values():
-                if t["member"] in members:
-                    return z.read(members[t["member"]])
+                matches = [m for m in z.infolist() if m.filename.lower().rsplit("/", 1)[-1] == t["member"]]
+                if not matches:
+                    continue
+                if len(matches) != 1:
+                    raise SystemExit(f"ambiguous firmware: multiple copies of {t['member']} in {p.name}")
+                member = matches[0]
+                if member.file_size not in pentax_fw.LAYOUTS:
+                    raise SystemExit(f"unexpected firmware size in {p.name}: {member.file_size:#x}")
+                return z.read(member)
         raise SystemExit(f"no fwdc218b.bin / fwdc209b.bin inside {p.name}")
-    return raw
+    if p.stat().st_size > max(pentax_fw.LAYOUTS):
+        raise SystemExit(f"unexpected firmware size: {p.name}")
+    return p.read_bytes()
 
 
 def derive(key, data):
@@ -111,15 +122,13 @@ def cmd_import(path):
             "other versions will not line up with the addresses in notes/.")
     t = TARGETS[key]
     print(f"identified: {t['camera']}")
+    outputs = derive(key, data)
+    if {name: sha256(blob) for name, blob in outputs.items()} != t["outputs"]:
+        raise SystemExit("derived files do not match the reference hashes; nothing written")
     FW.mkdir(exist_ok=True)
-    ok = True
-    for name, blob in derive(key, data).items():
-        good = sha256(blob) == t["outputs"][name]
-        ok &= good
-        (FW / name).write_bytes(blob)
-        print(f"  fw/{name:24} {len(blob):#9x}  {'OK' if good else 'HASH MISMATCH'}")
-    if not ok:
-        raise SystemExit("some derived files do not match the reference hashes")
+    write_verified_files({FW / name: blob for name, blob in outputs.items()})
+    for name, blob in outputs.items():
+        print(f"  fw/{name:24} {len(blob):#9x}  OK")
     print("done. fw/ is git-ignored; keep it out of commits.")
 
 
@@ -150,6 +159,8 @@ def main():
     elif a[0] == "info":
         cmd_info()
     elif a[0] == "open":
+        if len(a) > 2 or (len(a) == 2 and a[1] not in TARGETS):
+            raise SystemExit("usage: firmware_setup.py open [k5iis|k5]")
         t = TARGETS[a[1] if len(a) > 1 else "k5iis"]
         print(f"opening {t['page_en']}\nRead and accept Ricoh's license agreement there, "
               f"download {t['archive']}, then run: firmware_setup.py import <path>")

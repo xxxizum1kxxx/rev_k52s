@@ -23,6 +23,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+if __package__:
+    from .verified_io import write_verified
+else:
+    from verified_io import write_verified
+
 BASE_ADDR = 0x10000000
 STR_TABLE_ADDR = 0x1001915C
 STR_TABLE_END = 0x1002B9A8
@@ -67,6 +72,8 @@ SPRITE_TABLE1_ID_BASE = 1000
 
 def stage1_unrle(src: bytes, start: int, out_len: int) -> tuple[bytes, int]:
     """Exact replica of FR80 Zero-RLE expander at 0x10405382."""
+    if start < 0 or start > len(src) or out_len < 0:
+        raise ValueError("Invalid Zero-RLE range")
     out = bytearray()
     i = start
     end = len(src)
@@ -127,6 +134,8 @@ def parse_string_table(
     if start < 0 or end > len(fw) or start >= end:
         raise ValueError(f"string table 0x{table_addr:08X}..0x{table_end:08X} out of bounds")
     stride = num_langs * 4
+    if stride <= 0 or (end - start) % stride:
+        raise ValueError("Invalid language count or partial string table row")
     n_rows = (end - start) // stride
     rows: list[list[int]] = []
     for r in range(n_rows):
@@ -189,8 +198,10 @@ def inspect_sprite_table(
 ) -> dict[str, Any]:
     desc_off = desc_addr - base
     blob_off = blob_addr - base
-    if desc_off < 0 or desc_off + count * 20 > len(fw):
+    if count < 0 or desc_off < 0 or desc_off + count * 20 > len(fw):
         raise ValueError(f"descriptor table 0x{desc_addr:08X} out of bounds")
+    if not 0 <= blob_off <= len(fw):
+        raise ValueError(f"sprite blob 0x{blob_addr:08X} out of bounds")
     nonzero = 0
     exact_wh = 0
     stage1_ok = 0
@@ -208,7 +219,10 @@ def inspect_sprite_table(
         if w * h == dec_sz:
             exact_wh += 1
         raw_start = blob_off + off
+        exporting = export_dir is not None and (filter_ids is None or sprite_id in filter_ids)
         if raw_start < 0 or raw_start >= len(fw):
+            if exporting:
+                raise ValueError(f"Sprite {sprite_id} starts outside the image")
             continue
         s1, consumed = stage1_unrle(fw, raw_start, sz)
         ok = len(s1) == sz
@@ -231,9 +245,11 @@ def inspect_sprite_table(
                     "dst_offset": f"0x{dst:06X}",
                 }
             )
-        if export_dir is not None and (filter_ids is None or sprite_id in filter_ids):
+        if exporting:
+            if not ok:
+                raise ValueError(f"Truncated sprite {sprite_id}: decoded {len(s1)} of {sz} bytes")
             out_path = export_dir / f"sprite_{sprite_id:04d}_{w}x{h}.s1"
-            out_path.write_bytes(s1)
+            write_verified(out_path, s1)
             exported += 1
     return {
         "desc_addr": f"0x{desc_addr:08X}",

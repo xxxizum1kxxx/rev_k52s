@@ -11,6 +11,7 @@
   gh.py post <endpoint> k=v ...      raw POST (JSON body)
 """
 import json
+import re
 import sys
 import urllib.parse
 import urllib.request
@@ -51,19 +52,33 @@ public class McpListing extends GhidraScript {
 """
 
 
+def hex_address(addr):
+    value = addr.strip().lower().removeprefix("0x")
+    if not re.fullmatch(r"[0-9a-f]+", value) or int(value, 16) > 0xFFFFFFFF:
+        raise ValueError(f"Expected a 32-bit hex address, got {addr!r}")
+    return value
+
+
 def listing(addr, n):
-    a = addr.lower().removeprefix("0x")
+    a = hex_address(addr)
     out = json.loads(post("run_script_inline", code=LISTING_JAVA % (a, n)))
     text = out.get("console_output", str(out))
     return text.split("--- SCRIPT OUTPUT ---\n", 1)[-1].split("\n\n=== SCRIPT", 1)[0]
 
 
 def _kv(args):
+    if any("=" not in arg or arg.startswith("=") for arg in args):
+        raise SystemExit("Expected key=value arguments")
     return dict(a.split("=", 1) for a in args)
 
 
 def main():
+    if len(sys.argv) == 1 or sys.argv[1] in ("-h", "--help"):
+        print(__doc__)
+        return
     cmd, *a = sys.argv[1:]
+    if not a or (cmd == "mem" and len(a) < 2):
+        raise SystemExit(__doc__)
     if cmd == "dec":
         out = json.loads(get("force_decompile", function=a[0]))
         print(out.get("decompiled", out))
@@ -81,6 +96,8 @@ def main():
         print(get(a[0], **_kv(a[1:])))
     elif cmd == "post":
         print(post(a[0], **_kv(a[1:])))
+    else:
+        raise SystemExit(__doc__)
 
 
 if __name__ == "__main__":

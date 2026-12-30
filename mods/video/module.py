@@ -25,20 +25,17 @@ from __future__ import annotations
 import math
 import pathlib
 import struct
-import subprocess
 from typing import Any
-
-import fr80_asm as fasm
 
 from mods.common import (
     BASE,
-    BUILD_SH,
-    ROOT,
-    STUBS_H,
     PatchArtifact,
     apply_checked_patch,
+    assemble_fr80_cave,
     jump_stub,
+    run_fremu_verify,
 )
+from mods.tweaks import EXPERIMENTAL_TWEAKS
 
 VIDEO_ASM = pathlib.Path(__file__).resolve().parent / "video.s"
 
@@ -127,18 +124,7 @@ VIDEO_INPLACE_PATCHES: tuple[tuple[int, bytes, bytes, str], ...] = (
         "Video: SD staging buffer stream init 879 KiB -> 2.0 MiB",
     ),
     # Raise 25-minute single-clip duration ceiling to 24 hours
-    (
-        0x62C028,
-        bytes.fromhex("9f800016e360"),
-        bytes.fromhex("9f8005265c00"),
-        "Video: raise 25-minute clip timer cap -> 24h (site A)",
-    ),
-    (
-        0x62C328,
-        bytes.fromhex("9f800016e360"),
-        bytes.fromhex("9f8005265c00"),
-        "Video: raise 25-minute clip timer cap -> 24h (site B)",
-    ),
+    *EXPERIMENTAL_TWEAKS["no_25min"],
     # Configure Slot 6 (LV 0x10 / CIS 0x15 2432x912 2:1 HBin) for 16:9 aspect & exact 24.0002 fps
     (
         0x78FF80,
@@ -226,7 +212,8 @@ VIDEO_CAVE_HOOKS: tuple[tuple[int, bytes, str, str], ...] = (
         0x4FBE8A,
         bytes.fromhex("1781c10d00449f8c1048e68a"),
         "video_cam_param_get_hook",
-        "Video: cam_param_get (Mode 0 1080p30->25p self-heal + Av lock 0x010F + DF 0x0113 lockout on Log gamma)",
+        "Video: cam_param_get (Mode 0 1080p30->25p self-heal + Av lock 0x010F "
+        "+ DF 0x0113 lockout on Log gamma)",
     ),
     (
         0x4FF9EA,
@@ -409,6 +396,8 @@ VIDEO_PROTECTED_WHEN_DISABLED: tuple[tuple[int, int, str], ...] = (
     (0x7C3338, 0x7C333C, "CIS 0x11 Row 3 route (video disabled)"),
     (0x7A2598, 0x7A259C, "AVI dwScale[3] (video disabled)"),
     (0x7A25C0, 0x7A25C4, "AVI dwMicroSecPerFrame[3] (video disabled)"),
+    (0x69F1D4, 0x69F1D6, "HDMI hook before --clean-hdmi (video disabled)"),
+    (0x69F1D8, 0x69F1DE, "HDMI hook after --clean-hdmi (video disabled)"),
     *(
         (off, off + len(exp), f"{desc} (video disabled)")
         for off, exp, _lbl, desc in VIDEO_CAVE_HOOKS
@@ -425,7 +414,7 @@ def build_flat_log_gamma_lut() -> bytes:
     """Build monotonic 4096-entry 12-bit -> 8-bit Flat-Log high-DR grading curve.
 
     Lifts deep shadows cleanly (pedestal-aware log2 knee) while preserving smooth
-    highlight rolloff up to 4095 without S-curve midtone clipping (`mid_2048 = 198`).
+    highlight rolloff up to 4095 without S-curve midtone clipping (`mid_2048 = 203`).
     """
     k = 24.0
     denom = math.log2(1.0 + k)
@@ -453,21 +442,13 @@ def apply_video_module(
     enable_diag_osd: bool = False,
 ) -> PatchArtifact:
     """Assemble and install `mods/video` into decoded FR80+Sub firmware buffer `dec`."""
-    syms = fasm.load_symbols_from_stubs(STUBS_H)
-    bundle = fasm.assemble(VIDEO_ASM.read_text(encoding="utf-8"), syms)
-    org = int(bundle["org"], 16)
-    blob = bytes.fromhex(bundle["bytes_hex"])
-    cave_off = org - BASE
-    cave_end = cave_off + len(blob)
-    if cave_off != CAVE_START or cave_end > CAVE_END:
-        raise SystemExit(
-            f"Video blob [{cave_off:#x}, {cave_end:#x}) outside cave [{CAVE_START:#x}, {CAVE_END:#x})"
-        )
-    if not all(b == 0xFF for b in stock_dec[cave_off:cave_end]):
-        raise SystemExit("Video ROM cave slice is not all 0xFF in stock firmware")
+    org, blob, cave_off, cave_end, labels = assemble_fr80_cave(
+        VIDEO_ASM, stock_dec, CAVE_START, CAVE_END,
+        label="Video", non_empty_msg="Video ROM cave slice is not all 0xFF in stock firmware",
+    )
 
     flat_lut = build_flat_log_gamma_lut()
-    if not all(b == 0xFF for b in stock_dec[FLAT_LUT_START:FLAT_LUT_END]):
+    if stock_dec[FLAT_LUT_START:FLAT_LUT_END] != b"\xff" * FLAT_LUT_LEN:
         raise SystemExit("Video Flat-Log LUT cave slice is not all 0xFF in stock firmware")
 
     orig_show = struct.unpack_from(">I", stock_dec, HOOK_S117_SHOW_PTR_OFF)[0]
@@ -507,7 +488,6 @@ def apply_video_module(
     if stock_staging_buf:
         notes.append("Video [DIAG]: kept stock 879 KiB SD staging (--video-stock-buf)")
 
-    labels = bundle["labels"]
     if enable_diag_osd:
         if "diag_osd_enable" not in labels:
             raise SystemExit(f"Missing label 'diag_osd_enable' in {VIDEO_ASM}")
@@ -577,10 +557,6 @@ def apply_video_module(
 
 def verify_video_emulator(patched_fr80: pathlib.Path) -> None:
     """Execute live FrEmulator dynamic instruction verification for `mods/video`."""
-    r = subprocess.run(
-        ["bash", str(BUILD_SH), "--verify-video", str(patched_fr80)],
-        cwd=str(ROOT),
-        check=False,
+    run_fremu_verify(
+        "--verify-video", patched_fr80, "FrEmulator Video Enhancement (`mods/video`) verification gate FAILED"
     )
-    if r.returncode != 0:
-        raise SystemExit("FrEmulator Video Enhancement (`mods/video`) verification gate FAILED")

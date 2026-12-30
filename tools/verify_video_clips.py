@@ -19,20 +19,23 @@ import statistics
 import subprocess
 import tempfile
 from collections import Counter
+from collections.abc import Iterator
 from fractions import Fraction
 from typing import Any
+
+if __package__:
+    from .verified_io import write_verified
+else:
+    from verified_io import write_verified
 
 
 def parse_frame_rate(rate_str: str) -> float:
     """Parse ffprobe rational frame rate string (e.g. '500000/20833', '25/1')."""
     try:
-        frac = Fraction(rate_str)
-        return float(frac) if frac > 0 else 0.0
-    except (ValueError, ZeroDivisionError):
-        try:
-            return float(rate_str)
-        except ValueError:
-            return 0.0
+        rate = float(Fraction(rate_str))
+    except (TypeError, ValueError, ZeroDivisionError, OverflowError):
+        return 0.0
+    return rate if math.isfinite(rate) and rate > 0 else 0.0
 
 
 def find_duplicate_indices(sizes: list[int]) -> list[int]:
@@ -86,10 +89,8 @@ def classify_dup_pattern(sizes: list[int], fps: float) -> dict[str, Any]:
     back_slots = slot_hist[split:]
     front_mean = (sum(front_slots) / len(front_slots)) if front_slots else 0.0
     back_mean = (sum(back_slots) / len(back_slots)) if back_slots else 0.0
-    if back_mean > 0:
-        front_vs_back = front_mean / back_mean
-    else:
-        front_vs_back = float("inf") if front_mean > 0 else 0.0
+    no_back_ratio = float("inf") if front_mean > 0 else 0.0
+    front_vs_back = front_mean / back_mean if back_mean else no_back_ratio
 
     if dup_ratio < 0.01:
         pattern = "CLEAN"
@@ -161,7 +162,7 @@ def probe_packets(path: pathlib.Path, stream_spec: str) -> list[tuple[int, int]]
             "-v",
             "error",
             "-select_streams",
-            stream_spec,
+            f"{stream_spec}:0" if stream_spec in ("v", "a") else stream_spec,
             "-show_entries",
             "packet=size,pos",
             "-of",
@@ -179,7 +180,7 @@ def probe_packets(path: pathlib.Path, stream_spec: str) -> list[tuple[int, int]]
             continue
         parts = line.split(",")
         size = int(parts[0])
-        pos = int(parts[1]) if len(parts) > 1 and parts[1] else -1
+        pos = int(parts[1]) if len(parts) > 1 and parts[1] not in ("", "N/A") else -1
         out.append((size, pos))
     return out
 
@@ -204,8 +205,10 @@ def verify_duplicate_pair_pixels(
                 "ffmpeg",
                 "-v",
                 "error",
-                "-i",
-                str(path),
+                "-threads", "1", "-filter_threads", "1",
+                "-i", str(path),
+                "-map", "0:v:0",
+                "-frames:v", "2",
                 "-vf",
                 f"select='between(n,{start},{idx})',scale={dw}:{dh},format=gray",
                 "-fps_mode",
@@ -228,6 +231,34 @@ def verify_duplicate_pair_pixels(
     return results
 
 
+def _gray_frames(cmd: list[str], frame_bytes: int) -> Iterator[bytes]:
+    """Stream frames, keeping memory independent of the raw video's duration."""
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE) as proc:
+        if proc.stdout is None:
+            raise RuntimeError("ffmpeg output pipe unavailable")
+        while frame := proc.stdout.read(frame_bytes):
+            if len(frame) != frame_bytes:
+                raise ValueError("Incomplete grayscale frame from ffmpeg")
+            yield frame
+        if proc.wait():
+            raise subprocess.CalledProcessError(proc.returncode, cmd)
+
+
+def _profile_shift(a: list[float], b: list[float], max_shift: int) -> int:
+    width = len(a)
+    if sum(abs(x - y) for x, y in zip(a, b, strict=True)) / width < 0.05:
+        return 0
+    best_c = -math.inf
+    best_s = 0
+    for shift in range(-max_shift, max_shift + 1):
+        start = max(0, -shift)
+        stop = min(width, width - shift)
+        corr = sum(a[x] * b[x + shift] for x in range(start, stop)) / (stop - start)
+        if corr > best_c or (corr == best_c and abs(shift) < abs(best_s)):
+            best_c, best_s = corr, shift
+    return best_s
+
+
 def analyze_motion_band(
     path: pathlib.Path,
     width: int,
@@ -239,69 +270,34 @@ def analyze_motion_band(
     """Pure-Python 1-D horizontal profile cross-correlation for TestUFO uniformity."""
     y0_s, y1_s = band.split(":", 1)
     y0_full, y1_full = int(y0_s), int(y1_s)
-    if y1_full <= y0_full or width <= 0 or height <= 0:
+    if not 0 <= y0_full < y1_full <= height or width <= 0:
         raise ValueError(f"Invalid motion band {band!r} for {width}x{height}")
 
     # Downscale to 1/4 width and crop band for fast pure-Python correlation
     dw = max(64, (width // 4) & ~1)
     dh = max(8, ((y1_full - y0_full) // 4) & ~1)
     ch = y1_full - y0_full
-    r = subprocess.run(
-        [
-            "ffmpeg",
-            "-v",
-            "error",
-            "-i",
-            str(path),
-            "-vf",
-            f"crop={width}:{ch}:0:{y0_full},scale={dw}:{dh},format=gray",
-            "-f",
-            "rawvideo",
-            "-",
-        ],
-        capture_output=True,
-        check=True,
-    )
-    raw = r.stdout
-    fb = dw * dh
-    n_frames = len(raw) // fb
+    if not 0 <= max_shift < dw:
+        raise ValueError(f"Invalid max_shift={max_shift} for downscaled width {dw}")
+    cmd = [
+        "ffmpeg", "-v", "error", "-threads", "1", "-filter_threads", "1",
+        "-i", str(path), "-map", "0:v:0",
+        "-vf", f"crop={width}:{ch}:0:{y0_full}:exact=1,scale={dw}:{dh},format=gray",
+        "-fps_mode", "passthrough", "-f", "rawvideo", "-",
+    ]
+    shifts: list[int] = []
+    previous = None
+    n_frames = 0
+    for frame in _gray_frames(cmd, dw * dh):
+        n_frames += 1
+        col_sums = [sum(frame[col::dw]) for col in range(dw)]
+        mean = sum(col_sums) / (dw * dh)
+        profile = [v / dh - mean for v in col_sums]
+        if previous is not None:
+            shifts.append(_profile_shift(previous, profile, max_shift))
+        previous = profile
     if n_frames < 2:
         return {"frames": n_frames, "error": "too few frames"}
-
-    profiles: list[list[float]] = []
-    for f in range(n_frames):
-        base = f * fb
-        col_sums = [0.0] * dw
-        for row in range(dh):
-            off = base + row * dw
-            for col in range(dw):
-                col_sums[col] += raw[off + col]
-        mean = sum(col_sums) / (dw * dh)
-        profiles.append([v / dh - mean for v in col_sums])
-
-    shifts: list[int] = []
-    mads: list[float] = []
-    for i in range(1, n_frames):
-        a = profiles[i - 1]
-        b = profiles[i]
-        mad = sum(abs(x - y) for x, y in zip(a, b)) / dw
-        mads.append(mad)
-        if mad < 0.05:
-            shifts.append(0)
-            continue
-        best_c = -1e30
-        best_s = 0
-        for s in range(-max_shift, max_shift + 1):
-            if s >= 0:
-                cnt = dw - s
-                c = sum(a[x] * b[x + s] for x in range(cnt)) / cnt
-            else:
-                cnt = dw + s
-                c = sum(a[x - s] * b[x] for x in range(cnt)) / cnt
-            if c > best_c:
-                best_c = c
-                best_s = s
-        shifts.append(best_s)
 
     nonzero = [s for s in shifts if s != 0]
     if not nonzero or fps <= 0:
@@ -359,7 +355,9 @@ def inspect_clip(
     height = int(v_stream.get("height", 0))
     pix_fmt = str(v_stream.get("pix_fmt", "unknown"))
     r_fps_str = str(v_stream.get("r_frame_rate", "0/1"))
-    fps = parse_frame_rate(r_fps_str)
+    fps = parse_frame_rate(r_fps_str) or parse_frame_rate(str(v_stream.get("avg_frame_rate", "")))
+    if fps <= 0 or width <= 0 or height <= 0:
+        raise ValueError(f"Invalid video frame rate or dimensions in {path}")
 
     v_packets = probe_packets(path, "v")
     sizes = [s for s, _p in v_packets]
@@ -426,15 +424,18 @@ def _find_bright_bbox(
     path: pathlib.Path, width: int, height: int, threshold: int
 ) -> dict[str, Any] | None:
     """Compute bright-region bounding box and aspect ratio on a grayscale image."""
+    if width <= 0 or height <= 0 or not 0 <= threshold <= 255:
+        raise ValueError("Invalid dimensions or threshold for bright-region analysis")
     dw = min(width, 640)
-    dh = max(16, int(round(height * dw / width)))
+    dh = max(16, round(height * dw / width))
     r = subprocess.run(
         [
             "ffmpeg",
             "-v",
             "error",
-            "-i",
-            str(path),
+            "-threads", "1", "-filter_threads", "1",
+            "-i", str(path),
+            "-map", "0:v:0",
             "-vf",
             f"scale={dw}:{dh},format=gray",
             "-frames:v",
@@ -497,36 +498,53 @@ def calibrate_geometry(
 
     sw, sh = int(sv["width"]), int(sv["height"])
     vw, vh = int(vv["width"]), int(vv["height"])
+    if min(sw, sh, vw, vh) <= 0:
+        raise ValueError("Invalid image/video dimensions in calibration inputs")
     dur = float(v_info.get("format", {}).get("duration", 0.0) or 0.0)
+    if not math.isfinite(dur) or dur < 0:
+        raise ValueError("Invalid video duration in calibration input")
     mid_t = max(0.0, dur / 2.0)
 
     target_dir = out_dir or pathlib.Path(tempfile.mkdtemp(prefix="k5iis_calib_"))
     target_dir.mkdir(parents=True, exist_ok=True)
     mid_png = target_dir / f"{video_path.stem}_mid.png"
-    subprocess.run(
+    if mid_png.is_symlink() or mid_png.resolve() in (still_path.resolve(), video_path.resolve()):
+        raise ValueError("Calibration output would overwrite an input or symbolic link")
+    if mid_png.exists() and any(mid_png.samefile(p) for p in (still_path, video_path)):
+        raise ValueError("Calibration output would overwrite an input")
+    # Seeking past the last decodable frame can return success with no output.
+    # Read this invocation's bytes before touching any earlier calibration.
+    frame = subprocess.run(
         [
             "ffmpeg",
             "-v",
             "error",
-            "-y",
+            "-threads", "1", "-filter_threads", "1",
             "-ss",
             f"{mid_t:.3f}",
             "-i",
             str(video_path),
+            "-map", "0:v:0",
             "-frames:v",
             "1",
-            str(mid_png),
+            "-threads:v", "1",
+            "-c:v", "png",
+            "-f", "image2pipe", "-",
         ],
         check=True,
-    )
+        stdout=subprocess.PIPE,
+    ).stdout
+    if not frame.startswith(b"\x89PNG\r\n\x1a\n") or not frame.endswith(b"IEND\xae\x42\x60\x82"):
+        raise ValueError(f"Could not extract a complete calibration frame from {video_path}")
+    write_verified(mid_png, frame)
 
     result: dict[str, Any] = {
         "still": str(still_path),
         "still_size": [sw, sh],
-        "still_aspect": round(sw / sh, 4) if sh > 0 else 0.0,
+        "still_aspect": round(sw / sh, 4),
         "video": str(video_path),
         "video_size": [vw, vh],
-        "video_aspect": round(vw / vh, 4) if vh > 0 else 0.0,
+        "video_aspect": round(vw / vh, 4),
         "mid_frame_png": str(mid_png),
     }
 
@@ -537,7 +555,7 @@ def calibrate_geometry(
         result["still_bbox"] = sb
         result["video_bbox"] = vb
         if sb and vb and sb["w_norm"] > 0 and sb["h_norm"] > 0 and sb["aspect_wh"] > 0:
-            # If the target spans fraction w_norm of frame width, FOV_video / FOV_still = still_norm / video_norm
+            # For the same target, the FOV ratio is still_norm / video_norm.
             result["est_fov_h_ratio"] = round(sb["w_norm"] / vb["w_norm"], 4)
             result["est_fov_v_ratio"] = round(sb["h_norm"] / vb["h_norm"], 4)
             result["est_par_stretch"] = round(vb["aspect_wh"] / sb["aspect_wh"], 4)
@@ -552,7 +570,7 @@ def collect_avi_paths(paths: list[str]) -> list[pathlib.Path]:
     for raw in paths:
         p = pathlib.Path(raw)
         if p.is_dir():
-            candidates = sorted(p.rglob("*.AVI")) + sorted(p.rglob("*.avi"))
+            candidates = sorted(c for c in p.rglob("*") if c.suffix.lower() == ".avi" and c.is_file())
         elif p.is_file():
             candidates = [p]
         else:
@@ -633,6 +651,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="Print JSON output")
     args = parser.parse_args(argv)
 
+    if args.calib_threshold is not None and not 0 <= args.calib_threshold <= 255:
+        parser.error("--calib-threshold must be in 0..255")
+    if args.pixel_samples < 0:
+        parser.error("--pixel-samples must be non-negative")
+    calib = None
     if args.calib_still or args.calib_video:
         if not (args.calib_still and args.calib_video):
             parser.error("--calib-still and --calib-video must be passed together")
@@ -643,7 +666,8 @@ def main(argv: list[str] | None = None) -> int:
             threshold=args.calib_threshold,
         )
         if args.json:
-            print(json.dumps(calib, indent=2))
+            if not args.paths:
+                print(json.dumps(calib, indent=2))
         else:
             print(
                 f"CALIB still={calib['still_size'][0]}x{calib['still_size'][1]} "
@@ -677,14 +701,15 @@ def main(argv: list[str] | None = None) -> int:
     ]
 
     if args.json:
-        print(json.dumps(reports, indent=2))
+        print(json.dumps(reports if calib is None else {"calibration": calib, "clips": reports}, indent=2))
     else:
         print(format_report_table(reports, show_slot_hist=args.slot_hist))
 
-    if args.strict and any(r["dup_ratio"] >= 0.01 for r in reports):
+    # Compare exact counts. A 2/201 ratio rounds to 0.0100 but remains below the threshold.
+    if args.strict and any(r["dup_count"] * 100 >= max(1, r["frames"] - 1) for r in reports):
         return 1
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    sys.exit(main())

@@ -7,18 +7,22 @@
 
 Only the root debug entry files (00077681.541, DEVELOP.MOD, SYSPARAM.TXT,
 AUTORUN.541) and their macOS AppleDouble (._*) sidecars are ever written or
-removed. DCIM/ and camera dump files are never modified or deleted.
+removed by default. --clean-chkdat additionally removes CHKDAT.541 and its sidecar.
+DCIM/ and camera dump files are never modified or deleted.
 """
 import argparse
+import os
 import pathlib
 import re
 import shutil
 import stat
+import tempfile
 from dataclasses import dataclass
 
 import make_autorun as mar
 import make_debug_card as mdc
 import make_sysparam as msp
+from verified_io import write_verified_files
 
 SCRIPT_FILE = "00077681.541"
 DEVMOD_FILE = "DEVELOP.MOD"
@@ -148,18 +152,48 @@ STEPS: dict[str, Step] = {
 }
 
 
-def _remove_file_and_sidecar(sd_root: pathlib.Path, name: str) -> list[str]:
-    removed = []
-    for candidate in (name, f"._{name}"):
-        p = sd_root / candidate
-        if p.exists() or p.is_symlink():
-            p.unlink()
-            removed.append(candidate)
-    return removed
-
-
 def _is_dump_file(name: str) -> bool:
-    return any(rx.match(name) for rx in DUMP_PATTERNS)
+    return not name.startswith("._") and any(rx.search(name) for rx in DUMP_PATTERNS)
+
+
+def _prepare_step(step: Step, emulate: bool) -> tuple[dict[str, bytes], str]:
+    """Validate the new step before touching the card, including optional emulator checks."""
+    skipped = "emulation skipped"
+    if step.script_preset:
+        cmds = mdc.PRESETS[step.script_preset]
+        data = mdc.build(cmds)
+        files = {SCRIPT_FILE: data, DEVMOD_FILE: mdc.DEVELOP_MOD}
+        if not (emulate and mdc.DEC_FW.is_file() and mdc.FREMU_DIR.is_dir()):
+            return files, skipped
+        used, rows = mdc.run_emulation(mdc.firmware_tokens(data), "fremu")
+        if [r["token"] for r in rows] != cmds or any(not r["ok"] or r["ret"] != 1 for r in rows):
+            raise SystemExit(f"FrEmulator check failed on {SCRIPT_FILE}: {rows}")
+        return files, f"emulated ({used}: {len(rows)} ok)"
+
+    if step.sysparam_preset:
+        name = SYSPARAM_FILE
+        data = msp.build_sysparam(msp.PRESETS[step.sysparam_preset])
+        _items, errs, _warns = msp.parse_sysparam(data)
+        check = msp.emulate_sysparam
+    elif step.autorun_preset:
+        name = AUTORUN_FILE
+        data = mar.build_autorun(mar.PRESETS[step.autorun_preset])
+        _items, errs, _warns = mar.parse_autorun(data)
+        check = mar.emulate_autorun
+    else:
+        return {}, "no files staged"
+
+    if errs:
+        raise SystemExit(f"SD {name} validation failed: " + "; ".join(errs))
+    if not (emulate and mdc.DEC_FW.is_file() and mdc.FREMU_DIR.is_dir()):
+        return {name: data}, skipped
+    with tempfile.TemporaryDirectory() as td:
+        path = pathlib.Path(td) / name
+        path.write_bytes(data)
+        rc, out = check(path)
+    if rc != 0 or not out.startswith("OK "):
+        raise SystemExit(f"FrEmulator {name} check failed: {out}")
+    return {name: data}, f"emulated (fremu: {out.splitlines()[0]})"
 
 
 def stage_step(
@@ -171,106 +205,72 @@ def stage_step(
     if not sd_root.is_dir():
         raise SystemExit(f"SD card root not found: {sd_root}")
     step = STEPS[step_key]
+    files, emu_info = _prepare_step(step, emulate)
     removed = []
-    written = []
+    managed = (*MANAGED_FILES, "CHKDAT.541") if clean_chkdat else MANAGED_FILES
+    for name in managed:
+        for candidate in (name, f"._{name}"):
+            path = sd_root / candidate
+            if candidate in files or not (path.exists() or path.is_symlink()):
+                continue
+            if not (path.is_symlink() or path.is_file()):
+                raise SystemExit(f"Refusing to remove non-file: {path}")
+            removed.append(candidate)
+    write_verified_files({sd_root / name: data for name, data in files.items()})
+    for name in removed:
+        (sd_root / name).unlink()
+    return {"step": step, "written": list(files), "removed": removed, "emu": emu_info}
 
-    for name in MANAGED_FILES:
-        removed.extend(_remove_file_and_sidecar(sd_root, name))
-    if clean_chkdat:
-        removed.extend(_remove_file_and_sidecar(sd_root, "CHKDAT.541"))
 
-    if step.script_preset:
-        cmds = mdc.PRESETS[step.script_preset]
-        data = mdc.build(cmds)
-        script_path = sd_root / SCRIPT_FILE
-        script_path.write_bytes(data)
-        (sd_root / DEVMOD_FILE).write_bytes(mdc.DEVELOP_MOD)
-        written.extend([SCRIPT_FILE, DEVMOD_FILE])
-        # Verify written bytes directly on the SD card.
-        errs = mdc.validate_script_bytes(script_path.read_bytes())
-        if errs:
-            raise SystemExit("SD script validation failed: " + "; ".join(errs))
-        if emulate and mdc.DEC_FW.exists() and mdc.FREMU_DIR.is_dir():
-            used, rows = mdc.run_emulation(mdc.firmware_tokens(script_path.read_bytes()), "fremu")
-            bad = [r for r in rows if not r["ok"] or r["ret"] != 1]
-            if bad:
-                raise SystemExit(f"FrEmulator check failed on {script_path}: {bad}")
-            emu_info = f"emulated ({used}: {len(rows)} ok)"
-        else:
-            emu_info = "emulation skipped"
-    elif step.sysparam_preset:
-        entries = msp.PRESETS[step.sysparam_preset]
-        data = msp.build_sysparam(entries)
-        sp_path = sd_root / SYSPARAM_FILE
-        sp_path.write_bytes(data)
-        written.append(SYSPARAM_FILE)
-        _ent, errs, _warns = msp.parse_sysparam(sp_path.read_bytes())
-        if errs:
-            raise SystemExit("SD SYSPARAM validation failed: " + "; ".join(errs))
-        if emulate and msp.DEC_FW.exists() and msp.FREMU_DIR.is_dir():
-            rc, out = msp.emulate_sysparam(sp_path)
-            if rc != 0 or not out.startswith("OK"):
-                raise SystemExit(f"FrEmulator SYSPARAM check failed: {out}")
-            emu_info = f"emulated (fremu: {out.splitlines()[0]})"
-        else:
-            emu_info = "emulation skipped"
-    elif step.autorun_preset:
-        lines = mar.PRESETS[step.autorun_preset]
-        data = mar.build_autorun(lines)
-        ar_path = sd_root / AUTORUN_FILE
-        ar_path.write_bytes(data)
-        written.append(AUTORUN_FILE)
-        _parsed, errs, _warns = mar.parse_autorun(ar_path.read_bytes())
-        if errs:
-            raise SystemExit("SD AUTORUN validation failed: " + "; ".join(errs))
-        if emulate and mar.DEC_FW.exists() and mar.FREMU_DIR.is_dir():
-            rc, out = mar.emulate_autorun(ar_path)
-            if rc != 0 or not out.startswith("OK"):
-                raise SystemExit(f"FrEmulator AUTORUN check failed: {out}")
-            emu_info = f"emulated (fremu: {out.splitlines()[0]})"
-        else:
-            emu_info = "emulation skipped"
-    else:
-        emu_info = "no files staged"
-
-    # Remove any AppleDouble sidecars macOS might have created during write.
-    for name in written:
-        sidecar = sd_root / f"._{name}"
-        if sidecar.exists():
-            sidecar.unlink()
-            removed.append(f"._{name}")
-
-    return {"step": step, "written": written, "removed": removed, "emu": emu_info}
+def _identical(src: pathlib.Path, dst: pathlib.Path) -> bool:
+    with src.open("rb") as a, dst.open("rb") as b:
+        while True:
+            chunk = a.read(1024 * 1024)
+            if chunk != b.read(1024 * 1024):
+                return False
+            if not chunk:
+                return True
 
 
 def inspect_sd(sd_root: pathlib.Path, backup_dir: pathlib.Path | None = None) -> dict:
     if not sd_root.is_dir():
         raise SystemExit(f"SD card root not found: {sd_root}")
-    entry_present = sorted(p.name for p in sd_root.iterdir() if p.is_file() and p.name in MANAGED_FILES)
-    sidecars = sorted(
-        p.name for p in sd_root.iterdir() if p.is_file() and p.name in {f"._{n}" for n in MANAGED_FILES}
-    )
+    names = [p.name for p in sd_root.iterdir() if not p.is_symlink() and p.is_file()]
+    entry_present = sorted(n for n in names if n.upper() in MANAGED_FILES)
+    sidecar_names = {f"._{n}" for n in MANAGED_FILES}
+    sidecars = sorted(n for n in names if n.upper() in sidecar_names)
     dumps = sorted(
-        ((p.name, p.stat().st_size, p) for p in sd_root.iterdir() if p.is_file() and _is_dump_file(p.name)),
-        key=lambda t: t[0],
+        (name, (sd_root / name).stat().st_size, sd_root / name) for name in names if _is_dump_file(name)
     )
     archived = []
     if backup_dir is not None and dumps:
         backup_dir.mkdir(parents=True, exist_ok=True)
         for name, size, src in dumps:
             dst = backup_dir / name
+            if dst.is_symlink() or (dst.exists() and dst.samefile(src)):
+                raise SystemExit(f"backup must be an independent regular file: {dst}")
             if dst.exists():
-                if dst.stat().st_size == size and dst.read_bytes() == src.read_bytes():
+                if dst.is_file() and dst.stat().st_size == size and _identical(src, dst):
                     archived.append((name, size, "already archived"))
                 else:
                     raise SystemExit(f"refusing to overwrite different existing backup: {dst}")
                 continue
-            shutil.copy2(src, dst)
-            dst.chmod(stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)  # 0444 read-only
+            with src.open("rb") as source, dst.open("xb") as target:
+                try:
+                    shutil.copyfileobj(source, target, length=1024 * 1024)
+                    target.flush()
+                    os.fsync(target.fileno())
+                    if dst.stat().st_size != size or not _identical(src, dst):
+                        raise SystemExit(f"backup read-back mismatch: {dst}")
+                    shutil.copystat(src, dst)
+                    dst.chmod(stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
+                except BaseException:
+                    dst.unlink(missing_ok=True)
+                    raise
             archived.append((name, size, "copied (0444)"))
     chkdat_path = sd_root / "CHKDAT.541"
     chkdat_text = None
-    if chkdat_path.is_file():
+    if not chkdat_path.is_symlink() and chkdat_path.is_file():
         chkdat_text = chkdat_path.read_bytes().decode("ascii", errors="replace")
     return {
         "entries": entry_present,

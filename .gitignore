@@ -1,4 +1,4 @@
-*.zip
+*.[Zz][Ii][Pp]
 fw/
 ghidra/
 notes/*.log
@@ -12,13 +12,19 @@ __pycache__/
 tools/nikon-firmware-tools/
 .cursor/
 notes/dec_*.c
-# camera dumps written by debug scripts / DEBUG_MODE (camera-unique data)
+# Camera dumps may arrive with mixed case even on case-sensitive filesystems.
 backups/
-KB[0-9]*.BIN
-KB[0-9]*.CSV
-*.ADJ
-*.USR
-*.LNS
-*CAM.LOG
-*FWDC218B*.BIN
-*fwdc218b*.bin
+[Kk][Bb][0-9]*.[Bb][Ii][Nn]
+[Kk][Bb][0-9]*.[Cc][Ss][Vv]
+*.[Aa][Dd][Jj]
+*.[Uu][Ss][Rr]
+*.[Ll][Nn][Ss]
+*[Cc][Aa][Mm].[Ll][Oo][Gg]
+[Cc][Hh][Kk][Dd][Aa][Tt].[0-9][0-9][0-9]
+._*
+# Official containers and extracted CPU images, including copies outside fw/.
+*[Ff][Ww][Dd][Cc]218[Bb]*.[Bb][Ii][Nn]
+*[Ff][Ww][Dd][Cc]209[Bb]*.[Bb][Ii][Nn]
+bodycpu_fr.bin
+subcpu_arm.bin
+k5-v116_dec.bin

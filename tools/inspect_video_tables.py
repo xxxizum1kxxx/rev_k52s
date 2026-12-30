@@ -82,7 +82,7 @@ def parse_resolutions(
     base: int = BASE,
 ) -> dict[str, Any]:
     off = table_va - base
-    if off < 0 or off + count * 4 > len(fw_bytes):
+    if count < 0 or off < 0 or off + count * 4 > len(fw_bytes):
         raise ValueError(f"resolution table out of bounds at 0x{table_va:08X}")
     entries = []
     for i in range(count):
@@ -180,7 +180,8 @@ def parse_audio_regs(
 ) -> dict[str, Any]:
     masks: list[dict[str, str]] = []
     start_off = max(0, scan_start_va - base)
-    end_off = min(len(fw_bytes) - 6, scan_end_va - base)
+    # The last six bytes can hold a complete LDI:32. range() excludes its end.
+    end_off = min(len(fw_bytes) - 6 + 1, scan_end_va - base)
     for off in range(start_off, end_off, 2):
         if fw_bytes[off] == 0x9F and (fw_bytes[off + 1] & 0xF0) == 0x80:
             val = struct.unpack_from(">I", fw_bytes, off + 2)[0]
@@ -300,6 +301,8 @@ def parse_exp_luts(
     """Audit the 34 x 256 B (128 x be u16) exponential LUT bank @ 0x107AEBFA..0x107B0DFA."""
     off = start_va - base
     total = end_va - start_va
+    if off < 0 or total <= 0 or total % 0x100 or off + total > len(fw_bytes):
+        raise ValueError("Invalid exponential LUT range or incomplete 256-byte slot")
     n_slots = total // 0x100
     slots = []
     for i in range(n_slots):
@@ -334,10 +337,14 @@ def parse_movie_rate_tables(fw_bytes: bytes, base: int = BASE) -> dict[str, Any]
     ]
     out = []
     for name, w, h, fps, va in specs:
+        if not 0 <= va - base <= len(fw_bytes) - 16:
+            raise ValueError(f"Movie rate table out of bounds at 0x{va:08X}")
         vals = list(struct.unpack_from(">4I", fw_bytes, va - base))
         stars = {}
         for idx, label in ((1, "3star"), (2, "2star"), (3, "1star")):
             div = vals[idx]
+            if div == 0:
+                raise ValueError(f"Zero movie rate divisor for {name} {label} at 0x{va + idx * 4:08X}")
             target_b = (((w * h * 3) // 2) * 100 // div + 15) & ~15
             max_b = (target_b * 120 // 100 + 15) & ~15
             stars[label] = {
@@ -360,6 +367,8 @@ def parse_gamma_tone_luts(fw_bytes: bytes, base: int = BASE) -> dict[str, Any]:
     gammas = []
     for name, va, note in ISP_GAMMA_LUTS_4K:
         off = va - base
+        if not 0 <= off <= len(fw_bytes) - 4096:
+            raise ValueError(f"Gamma LUT {name} out of bounds at 0x{va:08X}")
         data = fw_bytes[off : off + 4096]
         gammas.append(
             {
@@ -373,6 +382,8 @@ def parse_gamma_tone_luts(fw_bytes: bytes, base: int = BASE) -> dict[str, Any]:
             }
         )
     tc_off = ISP_TONECURVE_BANK_VA - base
+    if not 0 <= tc_off <= len(fw_bytes) - 512 * ISP_TONECURVE_COUNT:
+        raise ValueError("Tone curve bank out of bounds")
     tc_maxes = []
     for i in range(ISP_TONECURVE_COUNT):
         vals = struct.unpack_from(">256H", fw_bytes, tc_off + i * 512)
@@ -435,7 +446,8 @@ def main(argv: list[str] | None = None) -> int:
             "wm8978-audio",
         ),
     )
-    ap.add_argument("--image", type=pathlib.Path, default=pathlib.Path("fw/fwdc218b_dec.bin"))
+    default_image = pathlib.Path(__file__).resolve().parents[1] / "fw" / "fwdc218b_dec.bin"
+    ap.add_argument("--image", type=pathlib.Path, default=default_image)
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
 

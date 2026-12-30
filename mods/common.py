@@ -10,13 +10,17 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+import fr80_asm as fasm
 import pentax_fw as pfw
+from firmware_setup import TARGETS
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 STOCK_ENC = ROOT / "fw" / "fwdc218b.bin"
 STOCK_DEC = ROOT / "fw" / "fwdc218b_dec.bin"
-STOCK_DEC_SHA256 = "8379b15c058dfa6cb597ef159b3920c50722c033c7e83a0e8a55a46a91ffecd1"
+_REFERENCE = TARGETS["k5iis"]["outputs"]
+STOCK_ENC_SHA256 = _REFERENCE[STOCK_ENC.name]
+STOCK_DEC_SHA256 = _REFERENCE[STOCK_DEC.name]
 
 STUBS_H = ROOT / "notes" / "k5iis_107_stubs.h"
 BUILD_SH = ROOT / "tools" / "fremu" / "build.sh"
@@ -69,49 +73,62 @@ def resolve_python() -> str:
     return sys.executable
 
 
-def verify_stock_files() -> tuple[bytes, bytes]:
-    """Read and verify unmodified stock firmware images under fw/."""
+def read_verified_stock() -> bytes:
+    """Check both on-disk inputs against the import manifest, including Section C."""
     if not STOCK_ENC.is_file() or not STOCK_DEC.is_file():
         raise SystemExit(f"Missing stock firmware files under {ROOT / 'fw'}")
     enc = STOCK_ENC.read_bytes()
-    repo_dec = STOCK_DEC.read_bytes()
-    got = sha256_hex(repo_dec)
-    if got != STOCK_DEC_SHA256:
-        raise SystemExit(
-            f"Stock fw/fwdc218b_dec.bin SHA-256 mismatch: got {got}, expected {STOCK_DEC_SHA256}"
-        )
-    if len(enc) != pfw.SIZE or len(repo_dec) != pfw.SIZE:
-        raise SystemExit(
-            f"Unexpected firmware container size: enc={len(enc):#x} dec={len(repo_dec):#x}"
-        )
+    for path, data, expected in (
+        (STOCK_ENC, enc, STOCK_ENC_SHA256),
+        (STOCK_DEC, STOCK_DEC.read_bytes(), STOCK_DEC_SHA256),
+    ):
+        got = sha256_hex(data)
+        if got != expected:
+            raise SystemExit(f"Stock {path} SHA-256 mismatch: got {got}, expected {expected}")
+    return enc
+
+
+def verify_stock_files() -> tuple[bytes, bytes]:
+    """Read and verify unmodified stock firmware images under fw/."""
+    enc = read_verified_stock()
     # Decode all 3 sections (main, sec2, sub) directly from fw/fwdc218b.bin;
     # fw/fwdc218b_dec.bin (pfwtool legacy) leaves Section S [0xA80000, 0xABFF80) obfuscated.
     full_dec = pfw.transform(enc)
-    if not pfw.cmd_checksum(enc):
+    if sha256_hex(full_dec) != _REFERENCE["fwdc218b_full_dec.bin"]:
+        raise SystemExit("Decoded stock firmware SHA-256 mismatch")
+    if not pfw.cmd_checksum(full_dec):
         raise SystemExit("Stock fw/fwdc218b.bin failed pentax_fw.py checksum")
     return enc, full_dec
 
 
 def check_safe_output_path(out_path: pathlib.Path) -> pathlib.Path:
     """Refuse to write inside fw/ or overwrite any git-tracked file."""
+    if out_path.is_symlink():
+        raise SystemExit(f"Refusing to write through a symbolic link: {out_path}")
     resolved = out_path.resolve()
     fw_dir = (ROOT / "fw").resolve()
-    if resolved == fw_dir or fw_dir in resolved.parents:
-        raise SystemExit(f"Refusing to write inside protected fw/ directory: {resolved}")
+    for parent in (resolved, *resolved.parents):
+        if parent == fw_dir or (fw_dir.exists() and parent.exists() and parent.samefile(fw_dir)):
+            raise SystemExit(f"Refusing to write inside protected fw/ directory: {resolved}")
     if (ROOT / ".git").exists():
-        try:
-            rel = resolved.relative_to(ROOT.resolve())
-        except ValueError:
-            rel = None
-        if rel is not None:
+        # macOS can resolve aliases such as README.md and readme.md to the same file.
+        for parent in (resolved, *resolved.parents):
+            if not parent.exists() or not parent.samefile(ROOT):
+                continue
+            rel = resolved.relative_to(parent)
+            if not rel.parts or rel.parts[0].casefold() == ".git":
+                raise SystemExit(f"Refusing to write into Git metadata: {rel}")
             r = subprocess.run(
-                ["git", "-C", str(ROOT), "ls-files", "--error-unmatch", str(rel)],
+                ["git", "-C", str(ROOT), "ls-files", "--error-unmatch", "--", f":(icase,literal){rel}"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 check=False,
             )
             if r.returncode == 0:
                 raise SystemExit(f"Refusing to overwrite git-tracked file: {rel}")
+            if r.returncode != 1:
+                raise SystemExit(f"Cannot verify Git tracking status for {rel}")
+            break
     return resolved
 
 
@@ -129,6 +146,8 @@ def apply_checked_patch(
             f"Patch length mismatch for {desc} @ {off:#x}: "
             f"expected={len(expected)} B vs replacement={len(replacement)} B"
         )
+    if off < 0 or not expected or off + len(expected) > len(buf):
+        raise SystemExit(f"Invalid patch range for {desc} @ {off:#x}")
     cur = bytes(buf[off : off + len(expected)])
     if cur != expected:
         raise SystemExit(
@@ -152,6 +171,9 @@ def fix_section_sum_in_memory(dec: bytearray, section: str) -> None:
 def verify_disjoint_artifacts(artifacts: Sequence[PatchArtifact]) -> None:
     """Ensure distinct modules/tweaks never modify overlapping byte ranges."""
     for idx_a, art_a in enumerate(artifacts):
+        for lo, hi in art_a.ranges:
+            if not 0 <= lo < hi <= pfw.SIZE:
+                raise SystemExit(f"Invalid patch range for {art_a.name}: [{lo:#x}, {hi:#x})")
         for art_b in artifacts[idx_a + 1 :]:
             for lo_a, hi_a in art_a.ranges:
                 for lo_b, hi_b in art_b.ranges:
@@ -167,7 +189,14 @@ def diff_offsets(stock_dec: bytes, patched_dec: bytes) -> list[int]:
         raise SystemExit(
             f"Decoded length mismatch: stock={len(stock_dec):#x} patched={len(patched_dec):#x}"
         )
-    return [i for i, (a, b) in enumerate(zip(stock_dec, patched_dec)) if a != b]
+    # Most of a build is unchanged. Compare whole pages before inspecting individual bytes.
+    diffs = []
+    for start in range(0, len(stock_dec), 4096):
+        a = stock_dec[start : start + 4096]
+        b = patched_dec[start : start + 4096]
+        if a != b:
+            diffs.extend(start + i for i, (x, y) in enumerate(zip(a, b, strict=True)) if x != y)
+    return diffs
 
 
 def verify_whitelist_and_protected(
@@ -199,3 +228,33 @@ def verify_whitelist_and_protected(
 def verify_container_checksum(enc: bytes) -> None:
     if not pfw.cmd_checksum(enc):
         raise SystemExit("pentax_fw.py checksum gate FAILED")
+
+
+def assemble_fr80_cave(
+    asm_path: pathlib.Path, stock_dec: bytes, cave_start: int, cave_end_limit: int,
+    *, label: str, non_empty_msg: str | None = None,
+) -> tuple[int, bytes, int, int, dict[str, str]]:
+    """Assemble an FR80 ROM cave .s file, validate cave bounds, and verify stock 0xFF free space."""
+    bundle = fasm.assemble(asm_path.read_text(encoding="utf-8"), fasm.load_symbols_from_stubs(STUBS_H))
+    org, blob = int(bundle["org"], 16), bytes.fromhex(bundle["bytes_hex"])
+    cave_off = org - BASE
+    cave_end = cave_off + len(blob)
+    if cave_off != cave_start or not 0 <= cave_off < cave_end <= min(cave_end_limit, len(stock_dec)):
+        raise SystemExit(
+            f"{label} blob [{cave_off:#x}, {cave_end:#x}) outside cave "
+            f"[{cave_start:#x}, {cave_end_limit:#x})"
+        )
+    if not all(b == 0xFF for b in stock_dec[cave_off:cave_end]):
+        raise SystemExit(
+            non_empty_msg or f"{label} cave [{cave_off:#x}, {cave_end:#x}) is not all 0xFF in stock image"
+        )
+    return org, blob, cave_off, cave_end, bundle["labels"]
+
+
+def run_fremu_verify(
+    flag: str, patched_fr80: pathlib.Path, failure_msg: str, *, extra_args: Sequence[str] = ()
+) -> None:
+    """Run tools/fremu/build.sh with a module verification flag and raise SystemExit on failure."""
+    cmd = ["bash", str(BUILD_SH), flag, str(patched_fr80), *extra_args]
+    if subprocess.run(cmd, cwd=str(ROOT), check=False).returncode != 0:
+        raise SystemExit(failure_msg)

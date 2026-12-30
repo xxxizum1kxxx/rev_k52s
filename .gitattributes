@@ -1,0 +1,2 @@
+# SD presets must reach the camera byte-for-byte, including CRLF and binary markers.
+sdcard/** -text

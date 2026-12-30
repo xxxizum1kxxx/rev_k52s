@@ -30,10 +30,11 @@
   - `0x1E0000–0x1FFFFF`：RTOS 封装函数簇与运行库（含 495 个 FR 函数序言）
   - `0x200000–0x6FFFFF`：主代码
   - `0x700000+`：字符串、资源及两块大体积 `0xFF` 空白区（`0x107CCF7E` 204.1 KiB、`0x109E5F40` 104.2 KiB）
-- 外设和 IO 地址：代码中大量出现 `0xFFFxxxxx` 和 `0xC000xxxx`（例如 `_DAT_c000468c` 是 0/1/2 的模式值，决定标签显示 `DEBUG MODE` 还是 `PC VENDOR`，并不是调试模式开关，见 [debug-mode-consumers.zh-CN.md](debug-mode-consumers.zh-CN.md) 第 5 节）。`SetupK5MemoryAndNames.java` 已自动建立 `IO_LO`、`SDRAM_WORK`、`IO_HI` 内存块并导入 309 个符号。
+- 外设和 IO 地址：代码中大量出现 `0xFFFxxxxx` 和 `0xC000xxxx`（例如 `_DAT_c000468c` 是 0/1/2 的模式值，决定标签显示 `DEBUG MODE` 还是 `PC VENDOR`，并不是调试模式开关，见 [debug-mode-consumers.zh-CN.md](debug-mode-consumers.zh-CN.md) 第 5 节）。`SetupK5MemoryAndNames.java` 已自动建立 `IO_LO`、`SDRAM_WORK`、`IO_HI` 内存块并从 `tools/names.tsv` 导入符号。
 
 ## Ghidra 分析结果（`notes/ghidra_report.txt`）
-- 种子函数 9514 个（`tools/gen_seeds.py` → `notes/seed_functions.txt`），在 Ghidra 12.2 自动分析后共 **33,933 个函数**、**1,545,252 条指令**（由 `SetupK5MemoryAndNames.java` 自动建块并导入 `tools/names.tsv` 的 309 个符号）。
+- `tools/gen_seeds.py` 生成了 [9514 个种子地址](seed_functions.txt)。Ghidra 12.2 的一次分析记录了 **33,933 个函数**、**1,545,252 条指令**。仓库中保存的[另一份统计快照](ghidra_report.txt)包含 33,927 个函数和 1,537,956 条指令，下列错误计数来自该快照。
+- `SetupK5MemoryAndNames.java` 建立 `IO_LO`、`SDRAM_WORK`、`IO_HI` 内存块，当前 [FR80 符号表](../tools/names.tsv) 有 815 个条目。
 - 解码失败 2,381 处，其中 2,363 处在 `0x10100000–0x101DFFFF` 打包数据区，属于把数据误当成代码。主代码区 `0x10200000–0x106FFFFF` 只有 2 处。
   **结论：现有 FR81 SLEIGH 已能完整覆盖 FR80 代码，暂时不需要补指令。**
 - 反编译正常，例如：
@@ -66,7 +67,7 @@
 - [camera-subsystems.zh-CN.md](camera-subsystems.zh-CN.md)：中央设置库、Flash 分区、`InternalCmdBroker`、USB/`PC VENDOR` 代理、机身 CPU IPC、拍摄/LV/SR 挂钩点
 - [code-exec-and-patching.zh-CN.md](code-exec-and-patching.zh-CN.md)：SD/USB 代码加载面审计、签名审计、ROM 空白区、纯内存 Hook PoC（`--hook-demo`）与符号化 FR80 微汇编器 + 双页交互式 ML OSD 菜单 PoC（`tools/fr80_asm.py`、`--menu-demo`）
 - [camera-logs-and-adj.zh-CN.md](camera-logs-and-adj.zh-CN.md)：`KB541CAM.LOG`、`KB541.ADJ` 与 `KB541CPU.ADJ` 结构与只读解析工具（`tools/parse_cam_log.py`）
-- [k5iis_107_stubs.h](k5iis_107_stubs.h)：由 `tools/gen_stubs.py` 从 `tools/names.tsv`（**804** 个已验证 FR80 符号；三核唯一符号共 **989** 个）生成的 Magic Lantern 风格 C 桩头文件
+- [k5iis_107_stubs.h](k5iis_107_stubs.h)：由 `tools/gen_stubs.py` 从 `tools/names.tsv`（**815** 个已验证 FR80 符号；按处理器分别去重后共 **1000** 个已命名地址）生成的 Magic Lantern 风格 C 桩头文件
 - [sd-file-entrypoints.zh-CN.md](sd-file-entrypoints.zh-CN.md)：全部 SD 卡入口文件（`KBCHG.BIN`、`NOWAIT`、`C:\%08d.bin`/`.jpg`、`WRITE_CF_VNDR`）
 - [debug-script.zh-CN.md](debug-script.zh-CN.md)：工厂脚本的文件名、进入条件、命令表、执行语义
 - `notes/emulate_parse_all.txt`：P-code 模拟验证结果

@@ -121,3 +121,144 @@ def test_all_markdown_relative_links_and_bilingual_pairs_exist():
             rel_path = target.split("#", 1)[0]
             resolved = (md.parent / rel_path).resolve()
             assert resolved.exists(), f"broken link {raw_target!r} in {md.relative_to(ROOT)}"
+
+
+def test_bilingual_indexes_follow_symbol_tables_and_notes():
+    import fr80_asm
+
+    counts = [
+        len(set(fr80_asm.load_symbols_from_tsv(ROOT / path).values()))
+        for path in ("tools/names.tsv", "notes/bodycpu-names.tsv", "notes/subcpu-names.tsv")
+    ]
+    for suffix in (".md", ".zh-CN.md"):
+        readme = (ROOT / f"README{suffix}").read_text(encoding="utf-8")
+        roadmap = (ROOT / f"docs/re/roadmap{suffix}").read_text(encoding="utf-8")
+        index = (ROOT / f"notes/README{suffix}").read_text(encoding="utf-8")
+        for text in (readme, roadmap):
+            assert all(f"`{count}`" in text for count in counts)
+            assert re.search(rf"\b{sum(counts)}\b", text)
+        assert f"**{counts[0]}**" in index and f"**{sum(counts)}**" in index
+        for note in (ROOT / "notes").glob("*.md"):
+            if note.name.startswith("README") or note.name.endswith(".zh-CN.md"):
+                continue
+            assert f"({note.stem}{suffix})" in index
+
+
+def test_bilingual_firmware_audit_matches_catalog():
+    from inspect_imx071_modes import CONFIRMED_BUGS
+
+    issues = {issue["id"]: issue for issue in CONFIRMED_BUGS}
+    addresses = re.compile(r"0x[0-9a-f]+", re.IGNORECASE)
+    for suffix in (".md", ".zh-CN.md"):
+        doc = ROOT / f"notes/firmware-bugs-and-audit{suffix}"
+        seen = set()
+        for line in doc.read_text(encoding="utf-8").splitlines():
+            if not line.startswith("| **"):
+                continue
+            cells = [cell.strip().strip("*") for cell in line.split("|")]
+            key = cells[1]
+            if key not in issues:
+                continue
+            assert key not in seen
+            seen.add(key)
+            issue = issues[key]
+            assert cells[2] == issue["cpu"].split("-")[0]
+            if issue["severity"] != "FALSE_POSITIVE":
+                assert cells[3] == issue["severity"]
+            assert addresses.findall(cells[4]) == addresses.findall(issue["va"])
+            assert issue["status"] in cells[5].replace("已修复", "FIXED")
+        assert seen == set(issues)
+
+
+def test_imports_outside_pytest():
+    """Exercise package imports and file entry points without pytest's tools/ path."""
+    import subprocess
+    import sys
+
+    check = """
+from pathlib import Path
+from tools import containing, dump_decomp, emulate_parse, firmware_setup, hw_test, make_debug_card, mkfunc
+from mods import build_fw, common, filmsim
+assert Path(hw_test.mdc.__file__).samefile(make_debug_card.__file__)
+assert Path(common.pfw.__file__).samefile(firmware_setup.pentax_fw.__file__)
+assert common.pfw is build_fw.pfw
+assert common.TARGETS == firmware_setup.TARGETS
+assert common.ROOT == Path.cwd()
+"""
+    for args in (
+        ["-c", check],
+        ["-m", "tools.hw_test", "steps"],
+        ["tools/hw_test.py", "steps"],
+        ["tools/firmware_setup.py", "info"],
+        ["tools/containing.py", "--help"],
+        ["tools/emulate_parse.py", "--help"],
+        ["tools/dump_decomp.py", "--help"],
+        ["tools/gh.py", "--help"],
+        ["-m", "mods.build_fw", "modules"],
+        ["mods/build_fw.py", "modules"],
+    ):
+        subprocess.run([sys.executable, "-E", *args], cwd=ROOT, check=True, capture_output=True)
+
+
+def test_failed_ghidra_response_preserves_previous_dump(tmp_path, monkeypatch):
+    import json
+    import sys
+
+    import dump_decomp
+    import pytest
+
+    monkeypatch.setattr(dump_decomp, "NOTES", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["dump_decomp.py", "sysparam", "switch_test"])
+    first = tmp_path / "dec_sysparam.c"
+    first.write_text("previous")
+    responses = iter([{"decompiled": "one"}, {"error": "no program"}])
+    monkeypatch.setattr(dump_decomp.gh, "get", lambda *a, **kw: json.dumps(next(responses)))
+    with pytest.raises(SystemExit, match="no decompilation"):
+        dump_decomp.main()
+    assert first.read_text() == "previous"
+    assert not (tmp_path / "dec_switch_test.c").exists()
+    responses = iter([{"decompiled": "one"}, {"decompiled": "two"}])
+    dump_decomp.main()
+    assert first.read_text() == "one"
+    assert (tmp_path / "dec_switch_test.c").read_text() == "two"
+
+
+def test_analysis_helpers_handle_boundaries_and_absent_matches(tmp_path):
+    import gh
+    import pytest
+
+    assert callers.find_callers(b"\x01", callers.BASE) == ([], [])
+    assert not gen_seeds.extract_seeds(bytes.fromhex("9f841000000097"))
+    assert mkfunc.find_start(bytes.fromhex("97201781"), mkfunc.BASE + 2) == mkfunc.BASE + 2
+    assert mkfunc.find_start(b"", mkfunc.BASE + 100) is None
+    assert gh.hex_address("0XABCD") == "abcd"
+    with pytest.raises(ValueError):
+        gh.hex_address("1234,5678")
+
+    assert port_names.find_all(b"aa", b"baaaaa") == [2, 4]
+    src, dst, names, out = (tmp_path / name for name in ("a.bin", "b.bin", "a.tsv", "b.tsv"))
+    src.write_bytes(bytes.fromhex("17819720"))
+    dst.write_bytes(bytes(4))
+    names.write_text("10000000\talpha\n-\tpreviously_unmatched\n")
+    port_names.main(src, dst, names, out)
+    assert "-\talpha\t10000000\tnone(no anchors)" in out.read_text()
+    assert "previously_unmatched" not in out.read_text()
+    with pytest.raises(ValueError, match="Truncated"):
+        port_names.tokens(bytes.fromhex("9f840000"), 0, 8)
+
+
+def test_checked_in_seed_lists_and_symbol_tables():
+    import fr80_asm
+
+    for filename in ("seed_functions.txt", "k5-v116-seeds.txt"):
+        entries = [int(v, 16) for v in (ROOT / "notes" / filename).read_text().splitlines()]
+        assert entries == sorted(set(entries))
+        assert all(gen_seeds.BASE <= v < gen_seeds.BASE + 0xAC0000 and not v % 2 for v in entries)
+    mapped = fr80_asm.load_symbols_from_tsv(ROOT / "notes" / "k5-v116-names.tsv")
+    assert "op_new" in mapped and "SysParam_load" not in mapped
+    body = fr80_asm.load_symbols_from_tsv(ROOT / "notes" / "bodycpu-names.tsv")
+    sub = fr80_asm.load_symbols_from_tsv(ROOT / "notes" / "subcpu-names.tsv")
+    # The Body-CPU jumps to a copied RAM stub at reset. All other symbols are in ROM.
+    assert body.pop("ram_boot_stub") == 0x3E30A
+    assert all(0x80000 <= addr < 0x100000 for addr in body.values())
+    assert sub and all(0 <= addr < 0x40000 for addr in sub.values())

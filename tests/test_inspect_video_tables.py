@@ -6,10 +6,11 @@ import struct
 import subprocess
 
 import inspect_video_tables as ivt
+import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FW_PATH = ROOT / "fw" / "fwdc218b_dec.bin"
-FREMU_DIR = ROOT / "tools" / "nikon-firmware-tools"
+FREMU_DIR = ROOT / "tools" / "nikon-firmware-tools" / "Java" / "Emulator"
 
 
 def test_parse_resolutions_synthetic():
@@ -65,6 +66,25 @@ def test_parse_audio_regs_synthetic():
     assert aud["audio_ram_va"] == "0x5C009000"
     assert len(aud["bit_clear_masks"]) == 1
     assert aud["bit_clear_masks"][0]["mask"] == "0xFFFFEFFE"
+    end = bytes(buf[0x10:0x16])
+    assert ivt.parse_audio_regs(end, 0, 6, 0)["bit_clear_masks"] == [
+        {"va": "0x00000000", "mask": "0xFFFFEFFE"}
+    ]
+    assert ivt.parse_audio_regs(end[:-1], 0, 6, 0)["bit_clear_masks"] == []
+
+
+def test_malformed_video_banks_do_not_read_from_other_tables():
+    with pytest.raises(ValueError, match="bounds"):
+        ivt.parse_resolutions(b"", table_va=0, count=-1, base=0)
+    for start, end in ((0, 255), (0, 257), (-256, 0), (256, 0)):
+        with pytest.raises(ValueError, match="LUT"):
+            ivt.parse_exp_luts(bytes(256), start, end, 0)
+    with pytest.raises(ValueError, match="divisor"):
+        ivt.parse_movie_rate_tables(bytes(48), base=ivt.MOVIE_RATE_1080P_VA)
+    with pytest.raises(ValueError, match="bounds"):
+        ivt.parse_movie_rate_tables(bytes(48), base=ivt.MOVIE_RATE_1080P_VA + 16)
+    with pytest.raises(ValueError, match="Gamma LUT"):
+        ivt.parse_gamma_tone_luts(bytes(4095), base=ivt.ISP_GAMMA_LUTS_4K[0][1])
 
 
 def test_estimate_bitrate_budget():
@@ -77,7 +97,7 @@ def test_estimate_bitrate_budget():
 
 def test_real_firmware_video_tables_gated():
     if not FW_PATH.exists():
-        return
+        pytest.skip("fw/fwdc218b_dec.bin not present")
     fw = FW_PATH.read_bytes()
     res = ivt.parse_resolutions(fw)
     assert res["count"] == 12
@@ -123,7 +143,7 @@ def test_real_firmware_video_tables_gated():
 
 def test_video_hud_fremu_poc_gated(tmp_path: pathlib.Path):
     if not (FW_PATH.exists() and FREMU_DIR.is_dir()):
-        return
+        pytest.skip("decoded FR80 firmware or FrEmulator not present")
     out_dir = tmp_path / "video_hud"
     proc = subprocess.run(
         [str(ROOT / "tools" / "fremu" / "build.sh"), "--video-hud", "--out-dir", str(out_dir)],

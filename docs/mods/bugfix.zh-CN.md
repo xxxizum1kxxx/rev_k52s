@@ -48,5 +48,5 @@
 
 - 模块源码：[`mods/bugfix/module.py`](../../mods/bugfix/module.py) 与 [`mods/bugfix/fr80_cave.s`](../../mods/bugfix/fr80_cave.s)。
 - 每次构建（无论是否启用其他模块）均自动执行：
-  1. `tools/fremu/build.sh --verify-bugfix <patched_fr80_dec.bin>`：在 Nikon FrEmulator 中逐项动态验证全部 15 项 FR80 修复；
+  1. `tools/fremu/build.sh --verify-bugfix <patched_fr80_dec.bin>` 调用 `K5Imx071Harness --verify-patched --verify-cave-bugfixes`，在 Nikon FrEmulator 中逐项动态验证全部 15 项 FR80 修复。
   2. `tools/emulate_subcpu.py --verify-astro-patched <patched_subcpu.bin>`：在 Unicorn Cortex-M3 中动态验证全部 5 项 FM3 追星与 O-GPS1 修复。

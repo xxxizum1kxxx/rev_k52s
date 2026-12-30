@@ -12,6 +12,11 @@ import pathlib
 import re
 import sys
 
+if __package__:
+    from .verified_io import write_derived_text
+else:
+    from verified_io import write_derived_text
+
 BASE = 0x10000000
 FW_END = 0x10A00000
 # Verified large 0xFF ROM caves (must never contain NSTUB entries)
@@ -186,7 +191,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.stdout:
         sys.stdout.write(header)
     else:
-        args.out.write_text(header, encoding="utf-8")
+        write_derived_text(args.out, header, args.names, args.verify)
         print(f"Generated {args.out} ({len(entries)} symbols)" + (" [verified]" if fw_bytes else ""))
     return 0
 

@@ -13,10 +13,10 @@ Custom firmware builds are composed of orthogonal, byte-disjoint modules managed
 | Module | Activation | Scope & Footprint | Documentation |
 | --- | --- | --- | --- |
 | **`bugfix`** | **Always Enabled** (mandatory core base on every custom build) | All **20 verified stock firmware fixes**: 10 FR80 in-place surgical fixes (`18 B`), 5 FR80 cave-assisted fixes (`0x107D2000..0x107D27FF`, `780 B`), and 5 FM3 Sub-CPU AstroTracer & O-GPS1 fixes (`0x016200` in Section S) | [bugfix.md](bugfix.md) |
-| **`filmsim`** | **Optional** (`--enable filmsim`) | **12-slot, 20-language Interactive Virtual Film Magazine** scoped strictly to Custom Image `Screen 0x0113` (`0x107CD800..0x107CEFFF` ROM cave + SRAM `0x6A017800` + 8 hooks) | [filmsim.md](filmsim.md) |
+| **`filmsim`** | **Optional** (`--enable filmsim`) | **12-slot, 20-language Interactive Virtual Film Magazine** scoped strictly to Custom Image `Screen 0x0113` (`0x107CD800..0x107CEFFF` ROM cave + SRAM `0x6A017800` + 8 screen hooks and 1 NVRAM save guard) | [filmsim.md](filmsim.md) |
 | **`video`** | **Optional** (`--enable video`) | **Video Enhancement Suite**: 3-axis exposure lock (`P` / `Av` / `Cinema TAv` / `M` + live `AE-L`), 3 custom 24p modes (`16:9 24p HQ` with `3:2` PAR fix, `3x3 Open-Gate`, `2.39:1 Wide`), default `YUV 4:2:0` + `2.0 MiB` SD buffer + 24 h timer, and a `Movie 2/2` page (`0x107CF000..0x107D1FFF` + `0x107D2800` LUT + SRAM `0x6A017900`) | [video.md](video.md) |
 
-When `--enable filmsim` / `--enable video` are **omitted**, the builder produces a **pure `bugfix` firmware** and enforces **0 byte diffs** across the entire FilmSim ROM cave (`0x7CD800..0x7CEFFF`), `STR_ROW_619`, all 8 FilmSim hook sites, and every video cave, table, and hook site.
+When `--enable filmsim` / `--enable video` are **omitted**, the builder produces a **pure `bugfix` firmware** and enforces **0 byte diffs** across the entire FilmSim ROM cave (`0x7CD800..0x7CEFFF`), `STR_ROW_619`, all 9 FilmSim hook sites, and every video cave, table, and hook site.
 
 ## 2. Flashing Safety Rules
 
@@ -28,7 +28,9 @@ When `--enable filmsim` / `--enable video` are **omitted**, the builder produces
 
 ## 3. Building & Writing to SD Card (`mods/build_fw.py`)
 
-Every `build` and `write-sd` invocation automatically runs live **FrEmulator** and **Unicorn Cortex-M3** verification on the exact output image, recomputes `main` (`0x9FFFEC`) and `sub` (`0xABFFFC`) zero word-sums, verifies `pentax_fw.py checksum`, and (on `write-sd`) reads back the entire SD file to verify SHA-256 integrity.
+Both `build` and `write-sd` verify the stock container and working image against their SHA-256 hashes before and after patching. They recompute the `main` (`0x9FFFEC`) and `sub` (`0xABFFFC`) checksum words in memory and check patch ranges, the container round trip and both section sums. By default, **FrEmulator and Unicorn Cortex-M3** run on the two patched CPU images. Reserve `--skip-emu` for offline diagnostics. It skips both emulator checks.
+
+The builder stages and reads back each file in the destination directory before replacing the target. `write-sd` also removes the macOS `._FWDC218B.BIN` sidecar and rechecks the final file’s SHA-256 and section sums.
 
 ```bash
 # Inspect registered modules, 12 film rolls, and experimental tweaks

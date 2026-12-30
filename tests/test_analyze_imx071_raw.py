@@ -107,3 +107,68 @@ def test_vfpn_csv_parser(tmp_path: pathlib.Path) -> None:
     assert rep["min"] == -1.5
     assert rep["max"] == 3.0
     assert rep["peak_to_peak"] == 4.5
+
+
+def test_dng_rejects_truncated_strip_missing_rows_and_bad_dimensions(tmp_path):
+    import pytest
+
+    path = tmp_path / "short.dng"
+    _write_uncompressed_dng(path, 4, 4, list(range(16)))
+    original = path.read_bytes()
+    path.write_bytes(original[:-2])
+    with pytest.raises(ValueError, match="truncated"):
+        air.load_dng(path)
+    for entry, value, error in ((0, 0xFFFFFFFF, "dimensions"), (6, 2, "strip table"), (6, 0, "strip")):
+        data = bytearray(original)
+        struct.pack_into("<I", data, 10 + 12 * entry + 8, value)
+        path.write_bytes(data)
+        with pytest.raises(ValueError, match=error):
+            air.load_dng(path)
+
+
+def test_tile_padding_and_truncated_final_tile(tmp_path):
+    import pytest
+
+    path = tmp_path / "tiles.dng"
+    # Two 2x2 tiles, with the last column outside the 3x2 image.
+    start = 8 + 2 + 7 * 12 + 4
+    entries = [
+        (256, 1, 3), (257, 1, 2), (258, 1, 16), (322, 1, 2), (323, 1, 2),
+        (324, 2, start), (325, 2, start + 8),
+    ]
+    data = b"II" + struct.pack("<HIH", 42, 8, len(entries))
+    data += b"".join(struct.pack("<HHII", tag, 4, count, value) for tag, count, value in entries)
+    data += struct.pack("<5I", 0, start + 16, start + 24, 8, 8)
+    data += struct.pack("<8H", 1, 2, 4, 5, 3, 99, 6, 99)
+    path.write_bytes(data)
+    assert air.load_dng(path)[0].tolist() == [1, 2, 3, 4, 5, 6]
+    path.write_bytes(data[:-4])
+    with pytest.raises(ValueError, match="truncated"):
+        air.load_dng(path)
+
+
+def test_raw_geometry_and_sample_limit(tmp_path):
+    import array
+
+    import pytest
+
+    path = tmp_path / "test.raw"
+    path.write_bytes(bytes(128))
+    for kwargs in ({"width": 8}, {"width": -8, "height": -8}, {"width": 8, "height": 8, "bits": 17}):
+        with pytest.raises(ValueError):
+            air.load_raw(path, **kwargs)
+    pixels = array.array("H", [0] * 24 * 24)
+    for row in range(1, 24, 2):
+        for col in range(1, 24, 2):
+            pixels[row * 24 + col] = row + col
+    stats = air._channel_stats(pixels, 24, 0, 24, 0, 24, 1, 1, 16383, max_samples=24)
+    assert 0 < stats["count"] <= 24
+    assert stats["lag2_corr_h"] == stats["lag2_corr_v"] == 1.0
+
+
+def test_vfpn_non_finite_values_do_not_poison_summary(tmp_path):
+    path = tmp_path / "v.csv"
+    path.write_text("nan,5,inf,-3,-inf")
+    result = air.analyze_vfpn_csv(path)
+    assert result["count"] == 2
+    assert result["mean"] == 1

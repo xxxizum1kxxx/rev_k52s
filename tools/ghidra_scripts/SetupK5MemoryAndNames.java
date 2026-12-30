@@ -58,7 +58,7 @@ public class SetupK5MemoryAndNames extends GhidraScript {
 				continue;
 			}
 			String[] parts = line.split("\\t");
-			if (parts.length < 2) {
+			if (parts.length < 2 || parts[0].equals("-")) {
 				continue;
 			}
 			long addrVal = Long.parseUnsignedLong(parts[0].replaceFirst("^0[xX]", ""), 16);

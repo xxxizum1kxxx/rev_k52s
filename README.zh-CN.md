@@ -35,12 +35,12 @@
 ### 第一部分 — 固件逆向工程与工厂调试（只读 / 零刷机）
 
 不修改任何固件字节，完整还原 K-5 IIs（1.07）三核软硬件架构并提供免刷机诊断工具：
-- **三核全固件逆向基建（[`notes/`](notes/README.zh-CN.md)、[`docs/re/roadmap.zh-CN.md`](docs/re/roadmap.zh-CN.md)）**：涵盖富士通 FR80 PRIME II 主 SoC（[`notes/k5iis_107_stubs.h`](notes/k5iis_107_stubs.h) 含 `804` 个已验证符号）+ 富士通 FR `MB91Fxxx` 机身控制 CPU（`128` 个符号）+ 富士通 FM3 ARM Cortex-M3 防抖/追星副核（`57` 个符号）共 **989 个唯一已验证符号**、50 个 μITRON 4.0 `INT #0x40` 系统调用、`BOARD TEST`（10–38）外设映射、64 个 C++ 服务类、Sony IMX071 256 寄存器 SPI 与 18 种 LV 读出模式、Custom Image 三层 Q13 色彩管线（`PDCU-MOD` 0 LSB 等价）、PRIME II M-JPEG/哈夫曼表与 `WM8978` 音频编解码，以及收官的**三核 47 项原厂固件 Bug 审计台账**（[`notes/firmware-bugs-and-audit.zh-CN.md`](notes/firmware-bugs-and-audit.zh-CN.md)）。
+- **三核全固件逆向基建（[`notes/`](notes/README.zh-CN.md)、[`docs/re/roadmap.zh-CN.md`](docs/re/roadmap.zh-CN.md)）**：涵盖富士通 FR80 PRIME II 主 SoC（[`notes/k5iis_107_stubs.h`](notes/k5iis_107_stubs.h) 含 `815` 个已验证符号）+ 富士通 FR `MB91Fxxx` 机身控制 CPU（`128` 个已命名地址）+ 富士通 FM3 ARM Cortex-M3 防抖/追星副核（`57` 个已命名地址）共 **1000 个已命名地址（按处理器分别去重）**、50 个 μITRON 4.0 `INT #0x40` 系统调用、`BOARD TEST`（10–38）外设映射、64 个 C++ 服务类、Sony IMX071 256 寄存器 SPI 与 18 种 LV 读出模式、Custom Image 三层 Q13 色彩管线（`PDCU-MOD` 0 LSB 等价）、PRIME II M-JPEG/哈夫曼表与 `WM8978` 音频编解码，以及收官的**三核 47 项原厂固件 Bug 审计台账**（[`notes/firmware-bugs-and-audit.zh-CN.md`](notes/firmware-bugs-and-audit.zh-CN.md)）。
 - **免刷机工厂调试与 RAW 诊断（[`docs/re/debug-mode-guide.zh-CN.md`](docs/re/debug-mode-guide.zh-CN.md)、[`docs/re/sysparam-and-raw-diagnostics.zh-CN.md`](docs/re/sysparam-and-raw-diagnostics.zh-CN.md)）**：SD 卡 `00077681.541` + `DEVELOP.MOD` 预置脚本（`sdcard/`）、隐藏 Development Menu 1–5、只读 ROM/ADJ 备份归档助手（`tools/hw_test.py`）、11 套经 FrEmulator 验真的 `SYSPARAM.TXT` 预设（`tools/make_sysparam.py`）、离线 DNG/RAW 画质诊断器（`tools/analyze_imx071_raw.py`）以及 FrEmulator / Unicorn 仿真套件（`tools/fremu/`、`tools/emulate_subcpu.py`）。
 
 ### 第二部分 — 模块化固件改进（[`mods/`](mods/build_fw.py)、[`docs/mods/`](docs/mods/README.zh-CN.md)）
 
-由统一离线打包器 [`mods/build_fw.py`](mods/build_fw.py) 在本地只读原厂固件之上按模块组装，每次输出前强制通过**保护区 0 字节差异校验、模块间零重叠校验、FrEmulator + Unicorn 双模拟器实跑门禁与双段零字和校验**：
+统一打包器 [`mods/build_fw.py`](mods/build_fw.py) 在内存中组装模块。它会校验原厂文件的 SHA-256、保护区零差异、模块间无重叠、双段零字和及容器往返一致性。自定义构建默认还会运行 **FrEmulator 和 Unicorn Cortex-M3**。仅在离线排查时使用 `--skip-emu`，此时不会执行这两项模拟检查。
 
 1. **模块 1：原厂 Bug 修复（[`mods/bugfix/`](docs/mods/bugfix.zh-CN.md) — 任何情况下默认强制启用）**：所有自定义固件的核心必选底座，完整包含已收官的 **20 项原厂 Bug 修复**——含 FR80 主控 **15 项**（IMX071 SPI `reg >= 0x100` 越界覆写 `hw_ptr` 防护、长曝 Slice Bulb 冷却衰减/四通道独立缩放/`+0x800` 四舍五入与 14-bit 防白点翻转、`24p` 视频 16:9 取景构图与精确剩余录制时间估算、高光矫正暗角 `-1 EV` 阈值偏移、DPC 1× 边界、Mode `0x14` `SHR`、Row 3 `V_lines`、HDMI bit-7 掩码）与 FM3 副核 **5 项**（O-GPS1 `seq <= 12` 越界写防护、追星恒星日角速度修正、`858.99 s` 无符号防溢出、`0x016200` 毫秒级 Q8 线性插值彻底消除曝光前 2 秒静止死区与 1 Hz 阶梯跳变、自检 `301 -> 300` 越界修复）。
 2. **模块 2：12 槽虚拟胶片仓（[`mods/filmsim/`](docs/mods/filmsim.zh-CN.md) — 可选模块 `--enable filmsim`）**：在「自定义影像」`Screen 0x0113` 作用域内挂载 **12 槽、20 语种交互式虚拟胶片仓**（宾得四季春紅/夏茜/九秋/冬野 + `SATOBI`/`FLAT`/`GOLD` + `CLASSIC CHROME`/`VELVIA 50`/`KODACHROME 64`/`PORTRA 400`；`ERASE` 键唤出、`MUTED`/`GLOBAL` 挂载、`GREEN` 键 A/B 对比、实机 LCD 动态居中角标），对其他界面 100% 零影响。
@@ -69,6 +69,27 @@ python3 tools/firmware_setup.py status
 
 ## 快速上手
 
+### 本地检查
+
+在仓库根目录使用 Python 3.10 或更新版本。测试缺少必要的本地文件时会明确标记为跳过，写卡测试只用临时目录。
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install 'pytest>=7' ruff unicorn
+python -m pytest -q -ra
+ruff check .
+```
+
+要跑完整测试，先按上文导入固件并准备含 `javac` 的 JDK（推荐 21 以上，已用 25 验证）。首次执行下面两条命令后，再运行测试。第一条命令只在缺少 FrEmulator 源码时下载第三方仓库，第二条为启动探测准备机身控制 CPU 映像。
+
+```bash
+bash tools/fremu/build.sh
+python tools/pentax_fw.py extract-body fw/fwdc218b.bin fw/bodycpu_fr.bin
+```
+
+多个工作副本同时运行时，可分别设置不同的 `FREMU_OUT` 目录。分析视频样片还需要 `ffprobe` 和 `ffmpeg`。
+
 ### A. 免刷机工厂调试与本机全量备份（首次必做）
 
 1. 完整阅读 [docs/re/debug-mode-guide.zh-CN.md](docs/re/debug-mode-guide.zh-CN.md)。
@@ -95,7 +116,7 @@ python3 mods/build_fw.py stock --out /tmp/FWDC218B.BIN                    # 导�
 | 路径 | 所属板块 | 内容说明 |
 | --- | --- | --- |
 | [`docs/re/`](docs/re/debug-mode-guide.zh-CN.md) | 逆向与免刷机 | 工厂调试模式实机指南、免刷机 `SYSPARAM.TXT` 与 RAW 诊断指南、三核逆向路线图 |
-| [`notes/`](notes/README.zh-CN.md) | 逆向与免刷机 | 27 篇双语深度逆向笔记、三核符号表（`*.tsv`）、47 项原厂 Bug 审计报告与 C 桩头文件（`k5iis_107_stubs.h`） |
+| [`notes/`](notes/README.zh-CN.md) | 逆向与免刷机 | 31 篇双语逆向笔记及索引、三核符号表（`*.tsv`）、47 项原厂 Bug 审计报告与 C 桩头文件（`k5iis_107_stubs.h`） |
 | `sdcard/` | 逆向与免刷机 | 现成的免刷机 SD 卡脚本预置（`devmenu`、`enable`、`disable`、`backup-*`、`sysparam-laptime`） |
 | `tools/` | 逆向与免刷机 | 官方固件校验导入（`firmware_setup.py`）、容器编解码（`pentax_fw.py`）、调试卡生成与备份（`make_*.py`、`hw_test.py`）、只读二进制/RAW/视频检查器（`inspect_*.py`、`analyze_imx071_raw.py`、`verify_video_clips.py`、`dump_ui_assets.py`）、FR80 微汇编器（`fr80_asm.py`）、Ghidra 辅助脚本、FrEmulator 仿真套件（`tools/fremu/`）及 Unicorn 副核模拟器（`emulate_subcpu.py`） |
 | [`mods/`](mods/build_fw.py) | 模块化固件改进 | 统一模块化固件打包与安全写卡器（`mods/build_fw.py`）、默认必开的 `mods/bugfix/`（20 项修复）、可选模块 `mods/filmsim/`（12 槽虚拟胶片仓）、可选模块 `mods/video/`（视频增强）及独立 CLI 微调 `mods/tweaks.py` |

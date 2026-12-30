@@ -28,6 +28,11 @@ import re
 import struct
 import sys
 
+if __package__:
+    from .verified_io import write_derived_text
+else:
+    from verified_io import write_derived_text
+
 BASE = 0x10000000
 WINDOW = 48
 MAX_WINDOW = 192
@@ -44,16 +49,22 @@ def _rel11(w):
 
 def tokens(d, off, size):
     """Split SRC code into (bytes, is_wild, kind, value) tokens until RET."""
+    if off < 0 or off % 2 or off + 2 > len(d):
+        raise ValueError(f"Invalid source function address {BASE + off:#x}")
     out, i = [], 0
-    while i < size:
+    while i < size and off + i + 2 <= len(d):
         w = struct.unpack_from(">H", d, off + i)[0]
         if (w & 0xFFF0) == 0x9F80:                      # LDI:32 #imm32,Ri
+            if off + i + 6 > len(d):
+                raise ValueError("Truncated LDI:32 instruction")
             out.append((d[off + i:off + i + 2], False, None, None))
             imm = struct.unpack_from(">I", d, off + i + 2)[0]
             out.append((d[off + i + 2:off + i + 6], True, "imm32", imm))
             i += 6
             continue
         if (w & 0xFF00) == 0x9B00:                      # LDI:20 #imm20,Ri
+            if off + i + 4 > len(d):
+                raise ValueError("Truncated LDI:20 instruction")
             out.append((d[off + i:off + i + 4], True, "imm20", None))
             i += 4
             continue
@@ -64,7 +75,7 @@ def tokens(d, off, size):
         out.append((d[off + i:off + i + 2], False, None, None))
         i += 2
         if w in (0x9720, 0x9F20):                       # RET / RET:D (+ delay slot)
-            if w == 0x9F20:
+            if w == 0x9F20 and off + i + 2 <= len(d):
                 out.append((d[off + i:off + i + 2], False, None, None))
                 i += 2
             break
@@ -98,7 +109,15 @@ def score(toks, d, at):
 
 
 def find_all(rx, d):
-    return [m.start() for m in re.finditer(rx, d, re.DOTALL) if m.start() % 2 == 0]
+    # An unaligned or overlapping hit must not hide the next aligned candidate.
+    pattern = re.compile(rx, re.DOTALL)
+    hits = []
+    start = 0
+    while start < len(d) and (match := pattern.search(d, start)):
+        if match.start() % 2 == 0:
+            hits.append(match.start())
+        start = (match.start() + 2) & ~1
+    return hits
 
 
 def main(src_path, dst_path, names_path, out_path):
@@ -109,6 +128,8 @@ def main(src_path, dst_path, names_path, out_path):
         line = line.strip()
         if line and not line.startswith("#"):
             a, n = line.split("\t")[:2]
+            if a == "-":  # Preserve compatibility with previous port_names output.
+                continue
             names.append((int(a, 16), n))
 
     found, method, cand, toks_of = {}, {}, {}, {}
@@ -151,14 +172,20 @@ def main(src_path, dst_path, names_path, out_path):
     for addr, name in names:
         if name in found:
             continue
-        p = predict(addr)
         if cand[name]:
             method[name] = f"ambiguous({len(cand[name])})"
             continue
+        if not found:
+            method[name] = "none(no anchors)"
+            continue
+        p = predict(addr)
         toks, used = toks_of[name]
         lo = max(0, p - BASE - SCAN) & ~1
         hi = min(len(dst) - used, p - BASE + SCAN)
-        best = max(range(lo, hi, 2), key=lambda o: score(toks, dst, o))
+        if lo > hi:
+            method[name] = "none(out of range)"
+            continue
+        best = max(range(lo, hi + 1, 2), key=lambda o: score(toks, dst, o))
         s = score(toks, dst, best)
         if s >= MIN_SCORE:
             found[name], method[name] = best + BASE, f"delta+score{s:.2f}"
@@ -183,7 +210,10 @@ def main(src_path, dst_path, names_path, out_path):
         rows.append(f"{dst_addr}\t{name}\t{addr:08x}\t{method.get(name, '-')}\t{used}\t{ok}/{tot}")
 
     header = "# dst_addr\tname\tsrc_addr\tmethod\twindow\tptr_check\n"
-    pathlib.Path(out_path).write_text(header + "\n".join(rows) + "\n", encoding="utf-8")
+    write_derived_text(
+        pathlib.Path(out_path), header + "\n".join(rows) + "\n",
+        pathlib.Path(src_path), pathlib.Path(dst_path), pathlib.Path(names_path),
+    )
     counts = {}
     for n in found:
         counts[method[n].split("score")[0]] = counts.get(method[n].split("score")[0], 0) + 1

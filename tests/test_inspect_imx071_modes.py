@@ -4,6 +4,7 @@ from __future__ import annotations
 import pathlib
 
 import inspect_imx071_modes as iim
+import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FR80_FW = ROOT / "fw" / "fwdc218b_dec.bin"
@@ -42,7 +43,7 @@ def test_confirmed_bugs_catalog():
 
 def test_real_firmware_imx071_tables_gated():
     if not FR80_FW.exists():
-        return
+        pytest.skip("fw/fwdc218b_dec.bin not present")
     fw = FR80_FW.read_bytes()
 
     spi = iim.parse_spi_defaults(fw)
@@ -79,7 +80,7 @@ def test_real_firmware_imx071_tables_gated():
 
 def test_real_subcpu_sr_constants_gated():
     if not SUB_FW.exists():
-        return
+        pytest.skip("fw/subcpu_arm.bin not present")
     sub = SUB_FW.read_bytes()
     sr = iim.parse_subcpu_sr(sub)
     assert abs(sr["x_um_per_lsb"] - 0.932) < 1e-5
@@ -87,3 +88,23 @@ def test_real_subcpu_sr_constants_gated():
     assert sr["pixel_shift_q8_x"] == 1313
     assert sr["pixel_shift_q8_y"] == 1329
     assert sr["astro_drift_pct"] < -0.25
+
+
+def test_static_reports_do_not_read_unused_firmware(tmp_path, capsys):
+    import json
+
+    missing = str(tmp_path / "missing.bin")
+    for command in ("bayer-nr", "bugs-summary", "summary"):
+        assert iim.main([command, "--image", missing, "--subcpu", missing, "--json"]) == 0
+        assert json.loads(capsys.readouterr().out)
+
+
+def test_truncated_tables_and_invalid_sr_constants():
+    for parse in (
+        iim.parse_spi_defaults, iim.parse_timing_table, iim.parse_lv_modes, iim.parse_gain_stages,
+        iim.parse_clamp_table, iim.parse_subcpu_sr, iim.parse_prime2_huffman,
+    ):
+        with pytest.raises(ValueError, match="Truncated"):
+            parse(b"")
+    with pytest.raises(ValueError, match="Invalid"):
+        iim.parse_subcpu_sr(bytes(0x40000))

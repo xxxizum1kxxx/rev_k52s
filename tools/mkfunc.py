@@ -17,15 +17,19 @@ IMG = HERE.parent / "fw" / "fwdc218b_dec.bin"
 
 
 def is_prologue(b):
-    return b == b"\x17\x81" or b[0] in (0x0F, 0x8F)
+    return len(b) == 2 and (b == b"\x17\x81" or b[0] in (0x0F, 0x8F))
 
 
 def find_start(d, addr):
+    if not BASE <= addr < BASE + len(d):
+        return None
     o = (addr - BASE) & ~1
     while o > 0:
-        o -= 2
-        if is_prologue(d[o:o + 2]) and (d[o - 2:o] == b"\x97\x20" or d[o - 4:o - 2] == b"\x9f\x20"):
+        if is_prologue(d[o:o + 2]) and (
+            d[o - 2:o] == b"\x97\x20" or (o >= 4 and d[o - 4:o - 2] == b"\x9f\x20")
+        ):
             return o + BASE
+        o -= 2
     return None
 
 

@@ -13,7 +13,7 @@ python3 mods/build_fw.py write-sd --enable video --sd-root "/Volumes/K-5 II s"
 > M-JPEG 管线、码率表、`4:2:2` 缓冲池与 `TimingMgr` 时序行的逆向背景见 [../../notes/video-mjpeg-and-limits.zh-CN.md](../../notes/video-mjpeg-and-limits.zh-CN.md) 与 [../../notes/imx071-sensor-modes.zh-CN.md](../../notes/imx071-sensor-modes.zh-CN.md)。
 
 > [!NOTE]
-> 已在 Nikon FrEmulator（`tools/fremu/K5VideoModHarness.java`）及 **PENTAX K-5 IIs（1.07）实机**通过像素级查重工具（`tools/verify_video_clips.py`）完成验收：`Mode 0 1080p25`（`0.0%` 重复）、`Mode 0 720p30`（`0.3%` 重复）、`Mode 2 3x3 Open-Gate 1616×1072`（`0.0%` 重复，408/408）、`Mode 3 2.39:1 Wide 2176×912`（`0.7%` 真实重复，`CLEAN`）均通过且 `PAR ≈ 1.00`。关于机身物理极限（默认 `YUV 4:2:0`、移除 `48p`、`1080p30` 局限）详见下文**第 8 节**。刷机测试时请随时备好 `stock` 回退包（`MENU + 开机`）。
+> 已在 Nikon FrEmulator（`tools/fremu/K5VideoModHarness.java`）及 **PENTAX K-5 IIs（1.07）实机**通过抽样比对像素的查重工具（`tools/verify_video_clips.py`）完成验收：`Mode 0 1080p25`（`0.0%` 重复）、`Mode 0 720p30`（`0.3%` 重复）、`Mode 2 3x3 Open-Gate 1616×1072`（`0.0%` 重复，408/408）、`Mode 3 2.39:1 Wide 2176×912`（`0.7%` 真实重复，`CLEAN`）均通过且 `PAR ≈ 1.00`。关于机身物理极限（默认 `YUV 4:2:0`、移除 `48p`、`1080p30` 局限）详见下文**第 8 节**。刷机测试时请随时备好 `stock` 回退包（`MENU + 开机`）。
 
 ## 1. 架构与隔离
 
@@ -99,7 +99,7 @@ python3 mods/build_fw.py write-sd --enable video --sd-root "/Volumes/K-5 II s"
 
 ## 8. 实机验证与 K-5 IIs 机身硬件局限
 
-在 K-5 IIs（1.07）实机上使用 [`tools/verify_video_clips.py`](../../tools/verify_video_clips.py)（对连续等字节 OpenDML 包做逐像素 `MAD=0.0` 复核）测定了最终表现与物理硬件边界：
+下表记录了 K-5 IIs（1.07）实机样片的测量结果。[查重工具](../../tools/verify_video_clips.py)把相邻且字节数相等的视频包计为疑似重复，分母为相邻帧对总数。`--strict` 在未四舍五入的比例达到 1% 时返回 1。默认最多抽查 3 对，`MAD=0.0` 表示抽样帧缩放后的灰度图相同。原始分辨率下的颜色差异和未抽查的帧仍需另行核对。
 
 ### 实测模式汇总（`YUV 4:2:0`、`2.0 MiB` 缓冲）
 

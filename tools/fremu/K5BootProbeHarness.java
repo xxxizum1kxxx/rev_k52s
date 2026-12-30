@@ -1,10 +1,6 @@
-import com.nikonhacker.disassembly.OutputOption;
 import com.nikonhacker.disassembly.fr.FrCPUState;
 import com.nikonhacker.emu.FrEmulator;
-import com.nikonhacker.emu.MasterClock;
-import com.nikonhacker.emu.Platform;
 import com.nikonhacker.emu.memory.DebuggableMemory;
-import com.nikonhacker.emu.peripherials.interruptController.fr.FrInterruptController;
 
 import java.io.File;
 
@@ -27,27 +23,20 @@ public class K5BootProbeHarness {
             System.exit(2);
         }
         File image = new File(args[0]);
-        DebuggableMemory mem = new DebuggableMemory(false);
-        mem.loadFile(image, 0x10000000, false);
-        mem.map(0x6A000000, 0x00020000, true, true, false); // Early SRAM stack + uITRON objects
-        mem.map(0x50000000, 0x00001000, true, true, false); // SDRAM/DDR controller stub
-        mem.map(0xC0000000, 0x00100000, true, true, false); // SDRAM work
-        mem.map(0xFFFF0000, 0x00010000, true, true, false); // IO_HI stub (positive via map)
-        mem.setLogMemoryMessages(false);
+        DebuggableMemory mem = K5EmuSupport.loadFirmware(
+                image,
+                K5EmuSupport.FW_BASE,
+                K5EmuSupport.rw(0x6A000000, 0x00020000), // Early SRAM stack + uITRON objects
+                K5EmuSupport.rw(0x50000000, 0x00001000), // SDRAM/DDR controller stub
+                K5EmuSupport.rw(0xC0000000, 0x00100000), // SDRAM work
+                K5EmuSupport.rw(0xFFFF0000, 0x00010000)  // IO_HI stub (positive via map)
+        );
 
         FrCPUState cpu = new FrCPUState();
         cpu.clear();
         cpu.pc = RESET_PC;
 
-        MasterClock clock = new MasterClock();
-        Platform platform = new Platform(clock);
-        platform.setCpuState(cpu);
-        platform.setMemory(mem);
-        FrInterruptController ic = new FrInterruptController(platform);
-        platform.setInterruptController(ic);
-        FrEmulator emu = new FrEmulator(platform);
-        emu.setOutputOptions(OutputOption.defaultFormatOptions);
-        emu.setContext(mem, cpu, ic);
+        FrEmulator emu = K5EmuSupport.createEmulator(mem, cpu);
 
         int steps = 0;
         int stopPc = cpu.pc;

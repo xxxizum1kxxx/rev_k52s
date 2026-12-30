@@ -1,5 +1,6 @@
 """Firmware-free unit tests for tools/make_debug_card.py and sdcard/ presets."""
 import pathlib
+import re
 import struct
 
 import emulate_parse
@@ -42,6 +43,30 @@ def test_command_tables_complete_and_match_emulator_log():
             slot_hex = int(slot_str.split("=", 1)[0], 16)
             logged_slots[tok] = slot_hex
     assert logged_slots == mdc.CMD_SLOTS
+
+
+def test_pcode_and_fremulator_parse_logs_agree():
+    def rows(filename):
+        lines = (ROOT / "notes" / filename).read_text(encoding="utf-8").splitlines()
+        return [re.sub(r"\s+->\s+", " -> ", line.partition(" steps=")[0].strip()) for line in lines]
+
+    pcode = rows("emulate_parse_all.txt")
+    assert len(pcode) == len(emulate_parse.ALL_COMMANDS)
+    assert pcode == rows("fremulator_parse_all.txt")
+
+
+@pytest.mark.skipif(not mdc.DEC_FW.is_file(), reason="decoded FR80 firmware not present")
+def test_sd_path_strings_and_recorded_references_match_stock():
+    fw = mdc.DEC_FW.read_bytes()
+    entries = (ROOT / "notes/sd_paths_raw.txt").read_text(encoding="ascii").splitlines()
+    assert entries
+    for line in entries:
+        addr, path, refs = line.split("\t")
+        va = int(addr, 16)
+        assert fw.startswith(path.encode("ascii") + b"\0", va - 0x10000000), addr
+        for ref in filter(None, refs.split(",")):
+            off = int(ref, 16) - 0x10000000
+            assert struct.unpack_from(">I", fw, off + 2)[0] == va, ref
 
 
 def test_firmware_tokens_comments_and_limits():

@@ -60,7 +60,7 @@ def shannon_entropy(data: bytes) -> float:
 
 
 def parse_pack(fw_bytes: bytes, pack_off: int = PACK_OFF) -> dict[str, Any]:
-    if pack_off + DESC_OFF > len(fw_bytes):
+    if pack_off < 0 or pack_off + DESC_OFF > len(fw_bytes):
         raise ValueError(f"image too small for pack header at 0x{pack_off:X}")
     n0, id1_start, id1_end, _pad = (
         int.from_bytes(fw_bytes[pack_off + i:pack_off + i + 2], "big")

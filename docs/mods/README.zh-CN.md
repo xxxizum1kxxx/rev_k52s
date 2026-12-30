@@ -13,10 +13,10 @@
 | 模块名 | 启用策略 | 功能范围与空间占用 | 详细文档 |
 | --- | --- | --- | --- |
 | **`bugfix`** | **默认强制启用**（任何自定义构建均必含，不可关闭） | 收官的全部 **20 项原厂固件 Bug 修复**：10 项 FR80 原地字节修复（`18 B`）+ 5 项 FR80 Cave 修复（`0x107D2000..0x107D27FF`，`780 B`）+ 5 项 FM3 副核追星/O-GPS1 修复（Section S `0x016200`） | [bugfix.zh-CN.md](bugfix.zh-CN.md) |
-| **`filmsim`** | **按需启用**（`--enable filmsim`） | **12 槽、20 语种交互式「虚拟胶片仓」**：严格限定在「自定义影像」`Screen 0x0113` 作用域（`0x107CD800..0x107CEFFF` Cave + SRAM `0x6A017800` + 8 处钩子） | [filmsim.zh-CN.md](filmsim.zh-CN.md) |
+| **`filmsim`** | **按需启用**（`--enable filmsim`） | **12 槽、20 语种交互式「虚拟胶片仓」**：严格限定在「自定义影像」`Screen 0x0113` 作用域（`0x107CD800..0x107CEFFF` Cave + SRAM `0x6A017800` + 8 处界面钩子和 1 处 NVRAM 保存保护钩子） | [filmsim.zh-CN.md](filmsim.zh-CN.md) |
 | **`video`** | **按需启用**（`--enable video`） | **视频增强套件**：三轴曝光锁定（`P` / `Av` / `电影 TAv` / `M` + 实时 `AE-L`）、3 种自定义 24p 模式（含 `3:2` PAR 修正的 `16:9 24p HQ`、`3x3 全开门`、`2.39:1 宽屏`）、默认 `YUV 4:2:0` + `2.0 MiB` SD 缓冲 + 24 小时计时，以及「视频 2/2」页面（`0x107CF000..0x107D1FFF` + `0x107D2800` LUT + SRAM `0x6A017900`） | [video.zh-CN.md](video.zh-CN.md) |
 
-当**不传** `--enable filmsim` / `--enable video` 时，构建器默认产出**纯 Bug 修复版固件**，并强制校验胶片模拟的全部 ROM Cave（`0x7CD800..0x7CEFFF`）、多语言表 `STR_ROW_619`、8 处胶片钩子点，以及全部视频 Cave、数据表与钩子点为 **0 字节差异**。
+当**不传** `--enable filmsim` / `--enable video` 时，构建器默认产出**纯 Bug 修复版固件**，并强制校验胶片模拟的全部 ROM Cave（`0x7CD800..0x7CEFFF`）、多语言表 `STR_ROW_619`、9 处胶片钩子点，以及全部视频 Cave、数据表与钩子点为 **0 字节差异**。
 
 ## 2. 刷机安全五铁律
 
@@ -28,7 +28,9 @@
 
 ## 3. 构建与安全写卡命令（`mods/build_fw.py`）
 
-每次执行 `build` 或 `write-sd` 都会在落盘前自动运行 **FrEmulator** 与 **Unicorn Cortex-M3** 双模拟器实跑门禁、重算 `main`（`0x9FFFEC`）与 `sub`（`0xABFFFC`）双段零字和、通过 `pentax_fw.py checksum` 校验，并在 `write-sd` 写卡后自动清除 macOS `._FWDC218B.BIN` 并全文件回读校验 SHA-256。
+`build` 和 `write-sd` 在修改前后都核对原厂容器及工作映像的 SHA-256。在内存中重算 `main`（`0x9FFFEC`）与 `sub`（`0xABFFFC`）校验字，检查补丁范围、容器往返结果与双段零字和。默认对待输出映像的两个处理器分区运行 **FrEmulator 和 Unicorn Cortex-M3**。仅供离线排查的 `--skip-emu` 会跳过这两项模拟检查。
+
+新文件先在目标目录暂存并回读，确认内容一致后才替换目标。`write-sd` 还会清理 macOS 的 `._FWDC218B.BIN`，回读整个目标文件并检查 SHA-256 和分区校验和。
 
 ```bash
 # 查看可用模块、12 款胶片预设及独立实验性微调开关

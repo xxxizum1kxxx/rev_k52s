@@ -36,7 +36,8 @@ The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at
 
 ## Ghidra analysis (`notes/ghidra_report.txt`)
 
-- 9514 seed functions (`tools/gen_seeds.py` → `notes/seed_functions.txt`). After auto-analysis on Ghidra 12.2: **33,933 functions** and **1,545,252 instructions** (`SetupK5MemoryAndNames.java` maps `IO_LO`, `SDRAM_WORK`, `IO_HI` and applies the 309 symbols in `tools/names.tsv`).
+- `tools/gen_seeds.py` produced [9514 seed addresses](seed_functions.txt). One Ghidra 12.2 analysis recorded **33,933 functions** and **1,545,252 instructions**. The [archived report](ghidra_report.txt) is a separate snapshot with 33,927 functions and 1,537,956 instructions. The error counts below come from that snapshot.
+- `SetupK5MemoryAndNames.java` maps `IO_LO`, `SDRAM_WORK` and `IO_HI`. The current [FR80 symbol table](../tools/names.tsv) has 815 entries.
 - 2,381 decode failures, of which 2,363 are in the `0x10100000–0x101DFFFF` packed data area (data mistaken for code). The main code area `0x10200000–0x106FFFFF` has only 2.
   **Conclusion: the existing FR81 SLEIGH covers FR80 code fully; no instructions need to be added for now.**
 - Decompilation works, e.g.:
@@ -69,7 +70,7 @@ The container is 0xAC0000 bytes, with header `HOKKTKIYHTNTMU` and `Copyright` at
 - [camera-subsystems.md](camera-subsystems.md): settings store, flash partitions, `InternalCmdBroker`, USB/`PC VENDOR` broker, Body-CPU IPC, capture/LV/SR hooks
 - [code-exec-and-patching.md](code-exec-and-patching.md): SD/USB code-load audit, crypto signature audit, ROM caves, in-memory hook PoC (`--hook-demo`), and symbolic FR80 assembler + interactive ML OSD menu PoC (`tools/fr80_asm.py`, `--menu-demo`)
 - [camera-logs-and-adj.md](camera-logs-and-adj.md): `KB541CAM.LOG`, `KB541.ADJ`, and `KB541CPU.ADJ` layouts and read-only parser (`tools/parse_cam_log.py`)
-- [k5iis_107_stubs.h](k5iis_107_stubs.h): Magic Lantern-style C stubs header generated from `tools/names.tsv` (**804** verified FR80 symbols; **989** unique across all 3 CPUs) via `tools/gen_stubs.py`
+- [k5iis_107_stubs.h](k5iis_107_stubs.h): Magic Lantern-style C stubs header generated from `tools/names.tsv` (**815** verified FR80 symbols; **1000** distinct addresses counted per CPU) via `tools/gen_stubs.py`
 - [sd-file-entrypoints.md](sd-file-entrypoints.md): every SD-card entry file (`KBCHG.BIN`, `NOWAIT`, `C:\%08d.bin`/`.jpg`, `WRITE_CF_VNDR`)
 - [debug-script.md](debug-script.md): factory script file name, entry conditions, command table, execution semantics
 - `emulate_parse_all.txt`: P-code emulation results

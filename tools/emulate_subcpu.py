@@ -85,6 +85,10 @@ def make_emulator(image_bytes: bytes) -> Uc:
 
 def call_thumb(mu: Uc, func_addr: int, args: tuple[int, ...] = (), max_insns: int = 50_000) -> int:
     """Call a Thumb function with up to 3 integer args and return R0."""
+    if len(args) > 3:
+        raise ValueError("call_thumb accepts at most 3 register arguments")
+    if max_insns < 1:
+        raise ValueError("max_insns must be positive")
     mu.reg_write(UC_ARM_REG_SP, STACK_TOP)
     mu.reg_write(UC_ARM_REG_LR, STOP_ADDR | 1)
     regs = (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2)
@@ -116,10 +120,13 @@ def probe_t100_hw_ver(mu: Uc, raw_pdir4: int) -> int:
 
 def probe_mfs4_txrx(mu: Uc, tx_payload: bytes, rx_reply: bytes) -> tuple[bytes, bytes]:
     """Emulate FUN_000009E2 (16-byte MFS4 full-phase Tx then Rx) and capture wire bytes."""
-    assert len(tx_payload) == len(rx_reply)
+    if len(tx_payload) != len(rx_reply):
+        raise ValueError("MFS4 transmit and receive buffers must have the same length")
     n = len(tx_payload)
     tx_buf = 0x20001000
     rx_buf = 0x20001100
+    if not 0 < n <= rx_buf - tx_buf:
+        raise ValueError("MFS4 buffers must be nonempty and must not overlap")
     mu.mem_write(tx_buf, tx_payload)
     mu.mem_write(rx_buf, b"\x00" * n)
     # Mark both TX-ready and RX-ready bit-band flags high

@@ -66,6 +66,14 @@ TAG_ACTIVE_AREA = 50829
 TAG_EXPOSURE_TIME = 33434
 TAG_ISO_SPEED = 34855
 
+# Skip unrelated payloads such as embedded previews and vendor byte arrays.
+_ANALYSIS_TAGS = {
+    TAG_IMAGE_WIDTH, TAG_IMAGE_LENGTH, TAG_BITS_PER_SAMPLE, TAG_COMPRESSION, TAG_SAMPLES_PER_PIXEL,
+    TAG_STRIP_OFFSETS, TAG_STRIP_BYTE_COUNTS, TAG_ROWS_PER_STRIP, TAG_TILE_WIDTH, TAG_TILE_LENGTH,
+    TAG_TILE_OFFSETS, TAG_TILE_BYTE_COUNTS, TAG_SUB_IFDS, TAG_EXIF_IFD, TAG_CFA_PATTERN,
+    TAG_BLACK_LEVEL, TAG_WHITE_LEVEL, TAG_ACTIVE_AREA, TAG_EXPOSURE_TIME, TAG_ISO_SPEED,
+}
+
 TIFF_TYPE_SIZES = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8}
 
 CFA_MAPS: dict[str, tuple[str, str, str, str]] = {
@@ -123,10 +131,14 @@ def _parse_ifd(buf: bytes, endian: str, offset: int) -> dict[int, list[Any]]:
     pos = offset + 2
     for _ in range(n):
         if pos + 12 > len(buf):
-            break
+            raise ValueError("Truncated TIFF directory")
         tag, typ, count = struct.unpack_from(endian + "HHI", buf, pos)
         val_bytes = buf[pos + 8 : pos + 12]
-        tags[tag] = _decode_tiff_values(buf, endian, typ, count, val_bytes)
+        if tag in _ANALYSIS_TAGS:
+            values = _decode_tiff_values(buf, endian, typ, count, val_bytes)
+            if not values:
+                raise ValueError(f"Invalid or truncated TIFF field {tag}")
+            tags[tag] = values
         pos += 12
     return tags
 
@@ -160,7 +172,10 @@ def load_dng(path: pathlib.Path) -> tuple[array.array, int, int, int, dict[str, 
     raw_ifd = max(
         (c for c in candidates if TAG_IMAGE_WIDTH in c and TAG_IMAGE_LENGTH in c),
         key=lambda c: int(c[TAG_IMAGE_WIDTH][0]) * int(c[TAG_IMAGE_LENGTH][0]),
+        default=None,
     )
+    if raw_ifd is None:
+        raise ValueError(f"{path}: no TIFF image directory with dimensions")
     width = int(raw_ifd[TAG_IMAGE_WIDTH][0])
     height = int(raw_ifd[TAG_IMAGE_LENGTH][0])
     bits = int(raw_ifd.get(TAG_BITS_PER_SAMPLE, [14])[0])
@@ -184,43 +199,45 @@ def load_dng(path: pathlib.Path) -> tuple[array.array, int, int, int, dict[str, 
         if cand in ("RGGB", "BGGR", "GRBG", "GBRG"):
             cfa_str = cand
 
+    if width <= 0 or height <= 0 or width * height * 2 > len(buf):
+        raise ValueError(f"{path}: invalid dimensions or incomplete uint16 image ({width}x{height})")
+
+    def read_samples(off: int, count: int, n_px: int) -> array.array:
+        if off < 0 or count < n_px * 2 or off + count > len(buf):
+            raise ValueError(f"{path}: invalid or truncated uint16 block at {off} ({count} bytes)")
+        chunk = array.array("H")
+        chunk.frombytes(memoryview(buf)[off : off + n_px * 2])
+        if (endian == ">") != (sys.byteorder == "big"):
+            chunk.byteswap()
+        return chunk
+
     pixels = array.array("H", [0]) * (width * height)
     if TAG_STRIP_OFFSETS in raw_ifd and TAG_STRIP_BYTE_COUNTS in raw_ifd:
         offs = [int(x) for x in raw_ifd[TAG_STRIP_OFFSETS]]
         cnts = [int(x) for x in raw_ifd[TAG_STRIP_BYTE_COUNTS]]
         rps = int(raw_ifd.get(TAG_ROWS_PER_STRIP, [height])[0])
-        y = 0
-        for off, cnt in zip(offs, cnts, strict=False):
-            rows_here = min(rps, height - y)
-            n_px = rows_here * width
-            if cnt < n_px * 2:
-                raise ValueError(f"{path}: strip byte count {cnt} too small for {n_px} uint16 pixels")
-            chunk = array.array("H")
-            chunk.frombytes(buf[off : off + n_px * 2])
-            if (endian == ">" and sys.byteorder == "little") or (
-                endian == "<" and sys.byteorder == "big"
-            ):
-                chunk.byteswap()
-            start = y * width
-            pixels[start : start + n_px] = chunk
-            y += rows_here
+        if rps <= 0 or len(offs) != len(cnts) or len(offs) != (height + rps - 1) // rps:
+            raise ValueError(f"{path}: incomplete or inconsistent strip table")
+        for i, (off, cnt) in enumerate(zip(offs, cnts, strict=True)):
+            start = i * rps * width
+            n_px = min(rps, height - i * rps) * width
+            pixels[start : start + n_px] = read_samples(off, cnt, n_px)
     elif TAG_TILE_OFFSETS in raw_ifd and TAG_TILE_BYTE_COUNTS in raw_ifd:
-        tw = int(raw_ifd[TAG_TILE_WIDTH][0])
-        th = int(raw_ifd[TAG_TILE_LENGTH][0])
-        tiles_across = math.ceil(width / tw)
+        tw = int(raw_ifd.get(TAG_TILE_WIDTH, [0])[0])
+        th = int(raw_ifd.get(TAG_TILE_LENGTH, [0])[0])
+        if tw <= 0 or th <= 0:
+            raise ValueError(f"{path}: invalid or missing tile dimensions")
+        tiles_across = (width + tw - 1) // tw
         offs = [int(x) for x in raw_ifd[TAG_TILE_OFFSETS]]
         cnts = [int(x) for x in raw_ifd[TAG_TILE_BYTE_COUNTS]]
-        for idx, (off, cnt) in enumerate(zip(offs, cnts, strict=False)):
+        if len(offs) != len(cnts) or len(offs) != tiles_across * ((height + th - 1) // th):
+            raise ValueError(f"{path}: incomplete or inconsistent tile table")
+        for idx, (off, cnt) in enumerate(zip(offs, cnts, strict=True)):
             tx = (idx % tiles_across) * tw
             ty = (idx // tiles_across) * th
-            chunk = array.array("H")
-            chunk.frombytes(buf[off : off + min(cnt, tw * th * 2)])
-            if (endian == ">" and sys.byteorder == "little") or (
-                endian == "<" and sys.byteorder == "big"
-            ):
-                chunk.byteswap()
             copy_w = min(tw, width - tx)
             copy_h = min(th, height - ty)
+            chunk = read_samples(off, cnt, (copy_h - 1) * tw + copy_w)
             for ry in range(copy_h):
                 dst = (ty + ry) * width + tx
                 src = ry * tw
@@ -262,22 +279,29 @@ def load_raw(
     bits: int = 14,
     cfa: str = "RGGB",
 ) -> tuple[array.array, int, int, int, dict[str, Any]]:
-    buf = path.read_bytes()
+    if (width is None) != (height is None):
+        raise ValueError("Supply both --width and --height or omit both")
+    if not 1 <= bits <= 16 or endian not in ("big", "little") or cfa not in CFA_MAPS:
+        raise ValueError("Invalid RAW16 bit depth, byte order or Bayer pattern")
+    size = path.stat().st_size
     label = "explicit"
     if width is None or height is None:
-        inferred = infer_raw_geometry(len(buf))
+        inferred = infer_raw_geometry(size)
         if inferred is None:
             raise ValueError(
-                f"{path}: cannot infer dimensions for {len(buf)} bytes; pass --width and --height"
+                f"{path}: cannot infer dimensions for {size} bytes; pass --width and --height"
             )
         width, height, label = inferred
+    if width <= 0 or height <= 0:
+        raise ValueError(f"Invalid RAW dimensions: {width}x{height}")
     expected = width * height * 2
-    if len(buf) < expected:
+    if size < expected:
         raise ValueError(
-            f"{path}: file has {len(buf)} bytes, expected >= {expected} for {width}x{height}x16b"
+            f"{path}: file has {size} bytes, expected >= {expected} for {width}x{height}x16b"
         )
     pixels = array.array("H")
-    pixels.frombytes(buf[:expected])
+    with path.open("rb") as stream:
+        pixels.fromfile(stream, width * height)
     if (endian == "big" and sys.byteorder == "little") or (endian == "little" and sys.byteorder == "big"):
         pixels.byteswap()
     meta: dict[str, Any] = {
@@ -330,9 +354,11 @@ def _channel_stats(
         return {"count": 0}
 
     # Stride sampling only if plane exceeds max_samples
-    step = 1
-    if total_px > max_samples:
-        step = max(2, int(math.sqrt(total_px / max_samples)))
+    if max_samples <= 0:
+        raise ValueError("max_samples must be positive")
+    step = math.ceil(math.sqrt(total_px / max_samples))
+    while math.ceil(total_rows / step) * math.ceil(total_cols / step) > max_samples:
+        step += 1
     row_step = step * 2
     col_step = step * 2
 
@@ -415,9 +441,9 @@ def _channel_stats(
     if step > 1:
         cy = (y0 + y1) // 2
         cx = (x0 + x1) // 2
-        crop_y0 = max(y_start, (cy - 128) & ~1) + dy
+        crop_y0 = max(y_start, ((cy - 128) & ~1) + dy)
         crop_y1 = min(y1, crop_y0 + 256)
-        crop_x0 = max(x_start, (cx - 128) & ~1) + dx
+        crop_x0 = max(x_start, ((cx - 128) & ~1) + dx)
         crop_x1 = min(x1, crop_x0 + 256)
         prev_r: list[int] | None = None
         for y in range(crop_y0, crop_y1, 2):
@@ -624,7 +650,9 @@ def analyze_vfpn_csv(path: pathlib.Path) -> dict[str, Any]:
                 if not tok:
                     continue
                 try:
-                    values.append(float(tok))
+                    value = float(tok)
+                    if math.isfinite(value):
+                        values.append(value)
                 except ValueError:
                     continue
     if not values:

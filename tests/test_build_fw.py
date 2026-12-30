@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import itertools
 import pathlib
 import struct
@@ -10,9 +11,14 @@ import dump_ui_assets as dua
 import pentax_fw as pfw
 import pytest
 
-from mods import bugfix, build_fw, common, filmsim, video
+from mods import bugfix, build_fw, common, filmsim, tweaks, video
 
 HAS_FW = common.STOCK_ENC.is_file() and common.STOCK_DEC.is_file()
+HAS_FREMU = (common.ROOT / "tools" / "nikon-firmware-tools" / "Java" / "Emulator").is_dir()
+needs_dual_emulators = pytest.mark.skipif(
+    not HAS_FW or not HAS_FREMU or importlib.util.find_spec("unicorn") is None,
+    reason="stock firmware, FrEmulator or Unicorn not present",
+)
 
 
 def test_normalize_enabled_modules_always_enables_bugfix_first() -> None:
@@ -39,6 +45,9 @@ def test_video_module_static_tables_and_flat_log_lut() -> None:
     tweak_sites = (0x69F1D6, 0x62C028, 0x62C328, 0x40AC34, 0x40AD0E, 0x54AE58, 0x54DFA4, 0x54F8E2, 0x54F9C6)
     for lo, hi, desc in video.VIDEO_PROTECTED_WHEN_DISABLED:
         assert not any(lo <= s < hi for s in tweak_sites), desc
+    # 25-minute timer patches must be sourced directly from EXPERIMENTAL_TWEAKS["no_25min"]
+    for entry in tweaks.EXPERIMENTAL_TWEAKS["no_25min"]:
+        assert entry in video.module.VIDEO_INPLACE_PATCHES
 
 
 def test_refuses_writing_inside_fw_or_tracked_files() -> None:
@@ -58,7 +67,7 @@ def test_stock_rollback_image_zero_diff() -> None:
     assert hashlib.sha256(common.STOCK_DEC.read_bytes()).hexdigest() == common.STOCK_DEC_SHA256
 
 
-@pytest.mark.skipif(not HAS_FW, reason="stock firmware files not present in fw/")
+@needs_dual_emulators
 def test_default_bugfix_only_build_with_live_dual_emulator_gates() -> None:
     """Default build (no optional modules) must apply all 20 bugfixes and touch 0 FilmSim bytes."""
     res = build_fw.build_firmware(enable_modules=(), skip_emu=False)
@@ -86,7 +95,7 @@ def test_default_bugfix_only_build_with_live_dual_emulator_gates() -> None:
     assert hashlib.sha256(common.STOCK_DEC.read_bytes()).hexdigest() == common.STOCK_DEC_SHA256
 
 
-@pytest.mark.skipif(not HAS_FW, reason="stock firmware files not present in fw/")
+@needs_dual_emulators
 def test_bugfix_plus_filmsim_build_with_live_dual_emulator_gates() -> None:
     """Enabling `filmsim` must layer 12-slot 20-lang FilmSim cleanly onto mandatory `bugfix`."""
     res = build_fw.build_firmware(enable_modules=("filmsim",), true_raw=True, skip_emu=False)
@@ -174,9 +183,9 @@ def _assert_video_payload(
         assert common.BASE + video.CAVE_START <= ptr < common.BASE + video.CAVE_END
 
 
-@pytest.mark.skipif(not HAS_FW, reason="stock firmware files not present in fw/")
+@needs_dual_emulators
 def test_bugfix_plus_video_build_with_live_emulator_gates() -> None:
-    """`--enable video` layers 3 custom 24p modes + exposure lock onto `bugfix` and passes FrEmulator V0..V3."""
+    """Run FrEmulator V0..V3 with the three custom 24p modes and exposure lock."""
     res = build_fw.build_firmware(enable_modules=("video",), skip_emu=False)
     assert res["modules"] == ("bugfix", "video")
     assert res["tweaks"] == ()
@@ -193,9 +202,9 @@ def test_bugfix_plus_video_build_with_live_emulator_gates() -> None:
     assert hashlib.sha256(common.STOCK_DEC.read_bytes()).hexdigest() == common.STOCK_DEC_SHA256
 
 
-@pytest.mark.skipif(not HAS_FW, reason="stock firmware files not present in fw/")
+@needs_dual_emulators
 def test_all_modules_bugfix_filmsim_video_combined_build() -> None:
-    """All modules + every tweak flag: subsumed video tweaks (--clean-hdmi/--no-25min) are deduplicated, `true_raw` stays, 0 overlap."""
+    """Deduplicate built-in video tweaks while keeping true_raw and disjoint patch ranges."""
     res = build_fw.build_firmware(
         enable_modules=("filmsim", "video"),
         true_raw=True,
@@ -203,11 +212,15 @@ def test_all_modules_bugfix_filmsim_video_combined_build() -> None:
         no_25min=True,
         unlock_1080p30=True,
         enable_422=True,
+        video_420=True,
         skip_emu=False,
     )
     assert res["modules"] == ("bugfix", "filmsim", "video")
     assert res["tweaks"] == ("true_raw", "unlock_1080p30", "enable_422")
     assert res["subsumed_tweaks"] == ("clean_hdmi", "no_25min")
+    assert res["module_meta"]["video"]["force_420"] is False
+    assert "video-420" not in build_fw._format_label(res)
+    assert not any("kept stock YUV" in note for note in res["applied_patches"])
     assert pfw.cmd_checksum(res["bytes"])
     dec = pfw.transform(res["bytes"])
     stock_dec = pfw.transform(common.STOCK_ENC.read_bytes())
@@ -275,7 +288,7 @@ def test_experimental_opt_in_cli_tweaks_and_sd_write_readback(
     assert stock_out.read_bytes() == common.STOCK_ENC.read_bytes()
 
 
-@pytest.mark.skipif(not HAS_FW, reason="stock firmware files not present in fw/")
+@needs_dual_emulators
 def test_video_diag_d1_build_with_live_emulator_gate() -> None:
     """D1 diagnostic build keeps stock 4:2:0 + 879 KiB staging and enables VSYNC/ENC OSD probe."""
     with pytest.raises(SystemExit, match="require --enable video"):
@@ -306,3 +319,29 @@ def test_video_diag_d1_build_with_live_emulator_gate() -> None:
     assert pfw.word_sum(dec, 0x000000, 0xA00000) == 0
     assert pfw.word_sum(dec, 0xA80000, 0xAC0000) == 0
     assert hashlib.sha256(common.STOCK_DEC.read_bytes()).hexdigest() == common.STOCK_DEC_SHA256
+
+
+def test_film_profiles_are_independent_and_tweak_sites_are_bounded():
+    profiles = filmsim.list_film_profiles()
+    profiles[0]["default_sliders"]["contrast"] = 999
+    assert filmsim.list_film_profiles()[0]["default_sliders"]["contrast"] == 2
+    assert video.build_flat_log_gamma_lut()[2048] == 203
+    allowed = {
+        i for patches in tweaks.EXPERIMENTAL_TWEAKS.values() for off, before, _, _ in patches
+        for i in range(off, off + len(before))
+    }
+    protected = {i for lo, hi, _ in video.VIDEO_PROTECTED_WHEN_DISABLED for i in range(lo, hi)}
+    assert not allowed & protected
+    for off, before, _, _ in (*video.module.VIDEO_CAVE_HOOKS, *video.module.VIDEO_INPLACE_PATCHES):
+        assert set(range(off, off + len(before))) <= allowed | protected
+
+
+@pytest.mark.skipif(not HAS_FW, reason="stock firmware files not present in fw/")
+@pytest.mark.parametrize("offset", [filmsim.HOOK_KEY_OFF, filmsim.HOOK_CCM_OFF, filmsim.I18N_CAVE_OFF])
+def test_filmsim_preflight_preserves_input_on_bad_stock(offset):
+    buf = bytearray(common.STOCK_DEC.read_bytes())
+    buf[offset] ^= 1
+    before = bytes(buf)
+    with pytest.raises(SystemExit, match=r"prologue|i18n"):
+        filmsim.apply_filmsim_module(buf, before)
+    assert buf == before

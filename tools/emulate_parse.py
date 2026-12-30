@@ -93,6 +93,9 @@ def emulate(tokens):
 
 def main():
     toks = ALL_COMMANDS if sys.argv[1:] == ["--all"] else sys.argv[1:]
+    if not toks or toks[0] in ("-h", "--help"):
+        print(__doc__)
+        return
     for r in emulate(toks):
         status = "OK " if r["pc"] == "10ABFFF0" and not r["err"] else "ERR"
         print(f"{status} ret={r['ret']} {r['token']!r:32} -> {r['slots'] or '-'} {r['err']}")
