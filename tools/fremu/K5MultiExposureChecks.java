@@ -249,7 +249,7 @@ final class K5MultiExposureChecks {
         image.queue(frame, isp, n, i, auto);
         image.develop(format != 0, dng);
         if (i < n) image.park();
-        else image.output(format == 2, false);
+        else image.output(format, false);
     }
 
     private void finish(int n) throws Exception {
@@ -288,7 +288,7 @@ final class K5MultiExposureChecks {
             expect("partial stop", rt.r(5), 1);
         }
         image.develop(false, false);
-        image.output(false, true);
+        image.output(0, true);
         rt.runTo(0x1053D8D8, 45, 2_800_000);
         rt.transferField(body, 0x1A, 0);
         rt.runTo(K5Rtos.IDLE_WAIT, 750_000);
@@ -325,5 +325,14 @@ final class K5MultiExposureChecks {
         session(main, peer).run(3, 1, true, 0, false, false);
         session(main, peer).run(3, 2, true, 0, false, true);
         System.out.println("Multiple exposure: 256 counts, 57 events, 8 complete plans, 2 partial stops [PASS]");
+        for (K5JpegOutputChecks.Feedback feedback : K5JpegOutputChecks.Feedback.values()) {
+            if (feedback == K5JpegOutputChecks.Feedback.FIXED) continue;
+            K5MultiExposureChecks test = session(main, peer);
+            test.image.setFeedback(feedback);
+            boolean dng = feedback == K5JpegOutputChecks.Feedback.BELOW || feedback == K5JpegOutputChecks.Feedback.ABOVE;
+            int format = feedback == K5JpegOutputChecks.Feedback.ERRORS ? 0 : 2;
+            test.run(2, 2, true, format, dng, false);
+        }
+        System.out.println("JPEG worker: capacity, sample cutoffs, quality wrap and 49 error IRQs [PASS]");
     }
 }

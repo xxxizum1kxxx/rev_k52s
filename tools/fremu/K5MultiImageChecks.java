@@ -4,8 +4,7 @@ import com.nikonhacker.emu.memory.DebuggableMemory;
  * The firmware chooses the buffers, coefficients, commands and recipients. */
 final class K5MultiImageChecks {
     private static final int FILTER = 0x40060000, DMA = 0x40020000, CODEC = 0x40090000;
-    private static final int JPEG = 0x40150400, PENDING = 0x580, IDLE = K5Rtos.IDLE_WAIT;
-    private static final int JPEG_LENGTH = 0x1020;
+    private static final int PENDING = 0x580, IDLE = K5Rtos.IDLE_WAIT;
     private static final int W = 4992, H = 3284, ROW = W * 2;
     // Register/value pairs in order, including repeated addresses. Stock slot 0.
     private static final int[] SENSOR = {
@@ -17,7 +16,9 @@ final class K5MultiImageChecks {
     private final K5CpuComChecks rt;
     private final DebuggableMemory mem;
     private final int controller, worker;
-    private int spi, tx, starts, lengths, blends, ended, ack, timeout;
+    private int spi, tx, blends, ended, ack, timeout;
+    private K5JpegOutputChecks jpeg;
+    private K5JpegOutputChecks.Feedback feedback = K5JpegOutputChecks.Feedback.FIXED;
     private int image, input, prior;
     private final int[] buffers = new int[2];
 
@@ -40,6 +41,7 @@ final class K5MultiImageChecks {
     private static int bank(int i) { return FILTER + 0x1000 + 0x4000 * i; }
 
     void observe(int pc, int from) {
+        if (jpeg != null) jpeg.observe(pc);
         if (from == 0x10685A94 && rt.r(0) == 0x94) {
             expect("sensor sender", rt.current(), 44);
             int reg = SENSOR[tx / 3];
@@ -76,18 +78,6 @@ final class K5MultiImageChecks {
                 if (i != image) expect("release preceding image", word(i + 0x38), 36);
                 ended++;
             }
-            case 0x10691260 -> {
-                expect("JPEG poll task", rt.current(), 21);
-                if ((half(JPEG) & 0xC000) == 0x4000) {
-                    mem.store16(JPEG, half(JPEG) | 0x8000);
-                    starts++;
-                }
-            }
-            case 0x104CC8F2 -> {
-                expect("JPEG event", rt.r(5), 0x02060001);
-                expect("JPEG length readback", rt.r(6), JPEG_LENGTH);
-                lengths++;
-            }
         }
     }
 
@@ -98,7 +88,7 @@ final class K5MultiImageChecks {
 
     // IRQ 26 reads the filter register directly. IRQ 28 shares a pending bitmap.
     // Deliver only while the kernel is idle and the recipient is asleep.
-    private void complete(int source, int status, int bits, int clear) throws Exception {
+    void complete(int source, int status, int bits, int clear) throws Exception {
         expect("interrupt boundary", rt.cpu.pc, IDLE);
         if (source >= 0) mem.store32(PENDING, 1 << source);
         mem.store16(status, bits);
@@ -224,23 +214,14 @@ final class K5MultiImageChecks {
         expect("parked state", word(image + 0x30), 4);
     }
 
-    void output(boolean both, boolean partial) throws Exception {
-        rt.runTo(0x104CC93C, 21, 2_000_000);
-        rt.runTo(IDLE, 1_000_000);
-        // Fixed byte count drives a deterministic retry path. This counts
-        // device requests and includes previews, not the number of files.
-        int jobs = both ? 12 : 9;
-        for (int i = 0; i < jobs; i++) {
-            waitFor(21, 33, 1);
-            expect("JPEG controller", half(JPEG), 0xC000);
-            expect("JPEG completion enabled", half(JPEG + 2), 0x8000);
-            mem.store8(0x4015000B, 0);
-            mem.store16(0x4015000C, JPEG_LENGTH);
-            complete(10, JPEG + 2, 0x8080, 0x8000);
-        }
-        expect("JPEG starts", starts, jobs);
-        expect("JPEG lengths", lengths, jobs);
+    void setFeedback(K5JpegOutputChecks.Feedback value) { feedback = value; }
+
+    void output(int format, boolean partial) throws Exception {
+        jpeg = new K5JpegOutputChecks(rt, image, format, feedback);
+        jpeg.drive(this);
         rt.runTo(0x10514C3A, 36, 2_000_000);
+        jpeg.verify();
+        jpeg = null;
         expect("last image", rt.r(8), image);
         expect("output position", word(image + 0x38), partial ? 22 : 44);
         rt.runTo(IDLE, 700_000);
