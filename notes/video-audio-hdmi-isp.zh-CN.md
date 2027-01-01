@@ -79,4 +79,4 @@ PASS: FR80 Video Assist HUD rendered cropmarks, zebra, peaking, VU bars, and tex
 ## 6. Wave 3 SoC I2S 时钟树与动态 AVI `auds`/`strf`
 
 - **不存在 `0x4000xxxx` 音频时钟寄存器**：`AudioMgr`、`AudioService` 与 `WM8978` 仅访问片上外设 **`0x5C009000`**（`audio_mgr_ctor @ 0x10621814`，中断 `0x106833DC`）。候选时钟/格式寄存器为 `0x5C009000 = 0x4600`（`0x106214CE` + `0x106214DE`）和 `0x5C009004 = 0x0005`（`0x106214BC → 0x10621BE2`）。精确 `8.192 → 12.288 MHz` 分频位（或改用 `WM8978` 内部 PLL 主机模式 `R0x06/R0x24..27`）需实机示波探测确认。
-- **AVI `auds`/`strf` 头部写入 100% 动态化**（`0x1062874C..D2`、`0x10628D00..DB0`）。切换 `48 kHz` 需同步更新 `0x7D00`/`0xFA00`/`0x1F400` 常量（含 `0x1063E978`、`0x1063EA04` 与 `AudioService` 环形缓冲 `0x1F400 B` @ `0x1063E856/EC34/F516/F534`，避免缓冲时长由 `1.0 s` 缩至 `0.667 s`）。
+- **AVI `auds`/`strf` 头部写入 100% 动态化**（`0x1062874C..D2`、`0x10628D00..DB0`）。切换 `48 kHz` 需同步更新 `0x7D00`/`0xFA00`/`0x1F400` 常量（含 `0x1063E978`、`0x1063EA04` 与 `AudioService` 环形缓冲 `0x1F400 B` @ `0x1063E856`、`0x1063EC34`、`0x1063F516`、`0x1063F534`，避免缓冲时长由 `1.0 s` 缩至 `0.667 s`）。

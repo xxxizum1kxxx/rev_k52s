@@ -100,7 +100,7 @@
 ## 后续线索
 - 已通过静态分析 / FrEmulator 解决（待按需实机验证）：
   - `C:\%08d.bin`（`DAC_DUMP`）与 `C:\%08d.jpg`（`DAC_STORE_IMG`）— 见 [sd-file-entrypoints.zh-CN.md](sd-file-entrypoints.zh-CN.md)。
-  - `AUTORUN.541` 初始化握手 `0x1060B090` → `0x1060B7BA(0x20, 0x08)` 返回 `0x82` 的根因（内层闸门 `0x1049E2F8(mgr,0) == 1`，外层闸门 `mgr[2] ∈ {2,3}`），已在 FrEmulator 中通过 `--probe-handshake` 动态验证 — 见 [autorun.zh-CN.md](autorun.zh-CN.md)。
+  - `AUTORUN.541` 初始化握手 `0x1060B090` → `0x1060B7BA(0x20, 0x08)` 返回 `0x82` 的根因（内层闸门 `0x1049E2F8(mgr,0) == 1`，外层闸门 `mgr[2] ∈ {2,3}`），已在 FrEmulator 中通过 `--probe-handshake` 动态验证，且无数据线 `boot_class` 路径已在实机确认 — 见 [autorun.zh-CN.md](autorun.zh-CN.md)。
   - `ENABLE_RELEASE_LAP_TIME_DISPLAY` 消费方（`0x102AA564`，条件 `obj+0x350 == 1`）— 见 [sysparam.zh-CN.md](sysparam.zh-CN.md)。
 - 仍待深入的方向（详表见 [../docs/re/roadmap.zh-CN.md](../docs/re/roadmap.zh-CN.md)）：
   - **P2-6**：K-5 1.16（`k5_v116m.zip`）跨代符号移植（阻塞：本地未存放 `k5_v116m.zip`）。

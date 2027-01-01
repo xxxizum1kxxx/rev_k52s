@@ -104,7 +104,7 @@ Raw decompiler output (`notes/dec_*.c`) is derived from the copyrighted firmware
 
 - Resolved statically / in FrEmulator (pending hardware confirmation if desired):
   - `C:\%08d.bin` (`DAC_DUMP`) and `C:\%08d.jpg` (`DAC_STORE_IMG`) — see [sd-file-entrypoints.md](sd-file-entrypoints.md).
-  - `AUTORUN.541` handshake `0x1060B090` → `0x1060B7BA(0x20, 0x08)` `0x82` root cause (`0x1049E2F8(mgr,0) == 1` inner gate, `mgr[2] ∈ {2,3}` outer gate) — verified in FrEmulator (`--probe-handshake`); see [autorun.md](autorun.md).
+  - `AUTORUN.541` handshake `0x1060B090` → `0x1060B7BA(0x20, 0x08)` `0x82` root cause (`0x1049E2F8(mgr,0) == 1` inner gate, `mgr[2] ∈ {2,3}` outer gate) — verified in FrEmulator (`--probe-handshake`) and non-cable `boot_class` paths confirmed on hardware; see [autorun.md](autorun.md).
   - `ENABLE_RELEASE_LAP_TIME_DISPLAY` consumer (`0x102AA564`, gated on `obj+0x350 == 1`) — see [sysparam.md](sysparam.md).
 - Remaining open leads (tracked in [../docs/re/roadmap.md](../docs/re/roadmap.md)):
   - **P2-6**: K-5 1.16 (`k5_v116m.zip`) cross-generation symbol porting (blocked: `k5_v116m.zip` not present locally).

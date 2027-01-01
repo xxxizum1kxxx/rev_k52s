@@ -11,7 +11,7 @@ The full list of path strings and where they are used is in `notes/sd_paths_raw.
 | `C:\00077681.541` **plus** `C:\DEVELOP.MOD` | Power-on | Both files exist and the power-on branch conditions hold ([debug-script.md](debug-script.md)) | `ScriptMode_files_present` → `ScriptMode_load_script` → `ScriptMode_parse_command` → `ScriptMode_execute` | Factory command script: `[DEBUG_MODE EN]` and 45 other commands |
 | `C:\AUTORUN.541` | Power-on | `SCRIPT_EN_MODE` is on and the file exists (`FUN_105e4a42` → `FUN_1060925a`) | `FUN_1060940e` reads it (max 20000 bytes) and hands it to the interpreter (`this+0x60`) | BASIC-like test script language (section 2) |
 | `C:\CHKDAT.541` | While AUTORUN runs | Same as above | `FUN_10609da4` (open and append) | AUTORUN result log |
-| `C:\SYSPARAM.TXT` | Capture pipeline init (`FUN_104a5a78`) | **DEBUG_MODE is on** (`FUN_10483ef0`) | `FUN_104a5ed2` | Image-pipeline debug parameters, about 90 keys (section 3) |
+| `C:\SYSPARAM.TXT` | Capture pipeline init (`FUN_104a5a78`) | **DEBUG_MODE is on** (`FUN_10483ef0`) | `FUN_104a5ed2` | Image-pipeline debug parameters, 93 keys (section 3) |
 | `C:\FWDC218B.BIN` / `C\D\S.BIN` | Power-on holding MENU (official update flow) | File size must match exactly | `fwup_load_image` | Firmware update |
 | `C:\KB541[B/C/S].BIN`, `C:\KB541.BIN` | Update flow | - | `0x104b3bae` and others | Probably service full or partial images |
 | `C:\KBCHG.BIN` | Update flow | - | `FUN_104b3ac8` (called from `0x104B69A8`) | Reads one decimal integer (`%ld` @ `0x10781898`) via `sscanf` and passes it to updater field via `0x101F71DC` |

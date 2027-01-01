@@ -13,7 +13,7 @@
 | `lv_raw_dump_pch` | `0x10552AFE` | 由 `0x10545EC0` 调用。按 `*(uint16_t*)(cfg + 0x80) * *(uint16_t*)(cfg + 0x62)`（`cfg = *(obj + 0x120C)`）计算字节数，格式化 `C:\Pch%04d.raw`（`0x1078FC3C`），经文件系统虚表（`+0x28` open、`+0x40` write、`+0x30` close）写入 SD，计数器对 `9999`（`0x270F`）取模。 |
 | `lv_raw_dump_movie` | `0x10552BDE` | 递增全局帧计数器 **`0xC0006558`**，格式化 `C:\MOV%04d.RAW`（`0x1078FC4C`），从环形缓冲 **`*(obj + 0x138C + *(obj + 0x139C) * 4)`** 取出帧指针，并经 `init_hub_settings_c_inst`（`0x1049319E`）→ `+0x2C` → `0x10669982` 同步写入 SD。 |
 
-**RAW 视频可行性结论**：`lv_raw_dump_movie` 证明固件在 Live View 期间本身已维护多槽原始帧环形缓冲（`obj+0x138C`，索引 `obj+0x139C`）；但原厂通过同步 FAT 文件虚表逐帧写入 SD 的方式仅适合**短时诊断/抓帧**，若要持续录制 RAW 视频必须结合 `[Zoom]` 裁切缩小帧尺寸并引入异步 DMA 写入路径。
+**RAW 视频可行性结论**：`lv_raw_dump_movie` 证明固件在 Live View 期间本身已维护多槽原始帧环形缓冲（`obj+0x138C`，索引 `obj+0x139C`）；但原厂通过同步 FAT 文件虚表（`0x1058EFB4` / `+0x40`）逐帧写入 SD 的方式仅适合**短时诊断/抓帧**，若要持续录制 RAW 视频必须结合 `[Zoom]` 裁切缩小帧尺寸并引入异步 DMA 写入路径。
 
 ## 2. CMOS 驱动模式与寄存器诊断
 

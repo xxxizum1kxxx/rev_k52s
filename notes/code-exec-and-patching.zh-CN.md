@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | `00077681.541` + `DEVELOP.MOD`（`ScriptMode_*`） | 文本命令（如 `[DEBUG_MODE EN]`） | 固定命令表（[debug-script.zh-CN.md](debug-script.zh-CN.md)） |
 | `AUTORUN.541`（`AutoTest_*`） | 文本命令 | 固定关键词表，需先通过 `0x20/0x08` 握手（[autorun.zh-CN.md](autorun.zh-CN.md)） |
-| `SYSPARAM.TXT`（`SysParam_load`） | 键值覆写 | 固定 89 项 getter 表（[sysparam.zh-CN.md](sysparam.zh-CN.md)） |
+| `SYSPARAM.TXT`（`SysParam_load`） | 键值覆写 | 93 个键（89 项 getter 跳转表 + 4 项尾部辅助键，见 [sysparam.zh-CN.md](sysparam.zh-CN.md)） |
 | `FWDC218B/C/D.BIN`（`fwup_load_image`） | 完整固件容器 | 严格校验文件大小（`0xA00000`、`0x80000`、`0xA80000`/`0xAC0000`） |
 
 ## 2. 固件完整性与密码学签名审计
@@ -89,7 +89,7 @@ PASS: symbolic FR80 ML OSD menu responded to key_is_pressed and rendered both pa
 1. **开机早期应急恢复引导（`boot_recovery_updater` @ `0x100F0CA4`）**：
    - 在复位向量后、`boot_crt0`（`0x100F242A`）**之前**直接执行（调用点 `0x100F04CE`）。
    - 双重 GPIO 门禁：`(*(0x000005A3) & 0x40) != 0`（`0x100F0D3C`）且通过 `0x100F0E94(0x1E)` / `(*(0x000005A8) & 0x01)`（`0x100F0D50`）检测卡槽/按键条件。
-   - 按步长 `0x100` 扇区从 SD 卡原始扇区 `0..0x4FFF` 读取映像（`0x100F0F3C` → `0x100F10B6`），经 `0x100F0D6C` 校验 `0x100F23F0` 机型标记表（`541` + `0xA55A5AA5`）后，将 RAM 刷写器拷贝至 `0xC0000000` 并跳转 `0xC0000002` 执行。
+   - 按步长 `0x100` 扇区从 SD 卡原始扇区 `0..0x4FFF` 读取映像（`0x100F0F3C` → `0x100F10B6`），经 `0x100F0D6C` 校验 `0x100F23F0` 机型标记表（`541` + `0xA55A5AA5`）后，将 RAM 刷写器（`0x100F0514` / `0x100F0534`）拷贝至 `0xC0000000` 并跳转 `0xC0000002` 执行。
 2. **同版本重刷门禁（`fwup_version_check` @ `0x101F7280`，调用点 `0x104B4FCE`）**：
    - 主段（section `0`）拼接当前与目标 BCD 版本号并掩掉末字节（`& 0xFFFF00FF`）做无符号比较 `CMP R1, R12; BC fail` —— **因此 `file_ver >= cur_ver`（含 `1.07 → 1.07` 同版本重刷）会被放行**。
    - 机身段（`1`）与副核段（`4`）恒返回 `1`。
@@ -101,7 +101,7 @@ PASS: symbolic FR80 ML OSD menu responded to key_is_pressed and rendered both pa
    - 实机已核验 8-bpp CLUT 色号（源自 `0x10401BCC..0x10401BDA` 与 `0x100F315E..0x100F3180`）：**`0x00`**（全透明）、**`0x7F`**（半透暗色 OSD 底）、**`0x2E`**（深色标题栏）、**`0xFF`**（纯白字）、**`0x14`**（高亮黄字）。
 4. **常规刷机扇区映射表（`fwup_ram_flasher_main` @ `0x100F32B8`，循环 `fwup_ram_flash_sectors` @ `0x100F3488`）**：
    - 显式**跳过** `0x10002000..0x10003FFF`（机身出厂标识）及 `0x10030000..0x100EFFFF`（`R8=0x0A..0x15`，机身 `ADJ` 校准参数、快门计数与日志区）。
-   - 仅在 Bank 0 末尾（`0x100F3730..0x100F37EA`）按包内数据擦写 `0x10000000`、`0x10004000..0x1000FFFF`、`0x100F0000..0x100FFFFF`：补丁**严禁修改 `0x000000..0x0FFFFF` 与 `0xA00000..0xAC0000`（机身/副核）任何字节**，且必须满电刷机。
+   - 仅在 Bank 0 末尾（`0x100F3730..0x100F37EA`）按包内数据擦写 `0x10000000`、`0x10004000..0x1000FFFF`、`0x100F0000..0x100FFFFF`：补丁必须保持保护区零改动——FR80 BootROM/复位区（`0x000000..0x00FFFF`）、ADJ/恢复区（`0x030000..0x0FFFFF`）、机身控制 CPU Section C（`0xA00000..0xA7FFFF`）、FM3 向量表（`0xA80000..0xA801FF`）与 FM3 自编程桩（`0xAB0000..0xAB050B`）——且必须满电刷机（`mods/bugfix` 仅修改 FM3 Section S `0xA80000..0xABFFFF` 中已验证的追星/O-GPS1 位点）。
 5. **免刷机写内存 / `KB541.USR` 审计结论**：
    - `ScriptMode_load_script`（`0x1060F700`）中的 `0x400` 与 `0x80` 缓冲实为 `op_new_array`（`0x101F55F0`）堆分配，非栈溢出入口。
    - `DSP_USR_DAT_WRITE`（`0x10618D80`，字符串 `0x107A0184`）及 `PC VENDOR` 未提供任意内存 `poke` 接口，且固件内无 `"KB541.USR"` 明文字面量。
