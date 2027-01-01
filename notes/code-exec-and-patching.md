@@ -12,7 +12,7 @@ Across all audited entry points (`00077681.541` + `DEVELOP.MOD`, `AUTORUN.541`, 
 | --- | --- | --- |
 | `00077681.541` + `DEVELOP.MOD` (`ScriptMode_*`) | Text commands (`[DEBUG_MODE EN]`, etc.) | Fixed command table ([debug-script.md](debug-script.md)) |
 | `AUTORUN.541` (`AutoTest_*`) | Text commands | Fixed keyword table, requires broker handshake `0x20/0x08` ([autorun.md](autorun.md)) |
-| `SYSPARAM.TXT` (`SysParam_load`) | Key/value overrides | Fixed 89-entry getter table ([sysparam.md](sysparam.md)) |
+| `SYSPARAM.TXT` (`SysParam_load`) | Key/value overrides | 93 keys (89-entry getter jump table + 4 tail-helper keys; [sysparam.md](sysparam.md)) |
 | `FWDC218B/C/D.BIN` (`fwup_load_image`) | Full firmware container | Exact file size checks (`0xA00000`, `0x80000`, `0xA80000`/`0xAC0000`) |
 
 ## 2. Firmware integrity & cryptographic signature audit
@@ -101,7 +101,7 @@ Both `ml_menu_page0.png` (`ML-K5IIs 1/2 [INFO]`, `>MODEL:541 FR80`) and `ml_menu
    - Verified real-camera 8-bpp CLUT indices (from `0x10401BCC..0x10401BDA` & `0x100F315E..0x100F3180`): **`0x00`** (transparent), **`0x7F`** (translucent dark OSD bg), **`0x2E`** (dark header bar), **`0xFF`** (crisp white text), **`0x14`** (highlight yellow text).
 4. **Main flasher sector map (`fwup_ram_flasher_main` @ `0x100F32B8`, sector loop `fwup_ram_flash_sectors` @ `0x100F3488`)**:
    - Explicitly **skips** `0x10002000..0x10003FFF` (factory identity) and `0x10030000..0x100EFFFF` (`R8=0x0A..0x15`, `ADJ` calibration, shutter count, and logs).
-   - Writes `0x10000000`, `0x10004000..0x1000FFFF`, and `0x100F0000..0x100FFFFF` in Bank 0 tail (`0x100F3730..0x100F37EA`): patches MUST leave `0x000000..0x0FFFFF` and `0xA00000..0xAC0000` (Body/Sub-CPU) **100% unmodified** and always flash on a full battery.
+   - Writes `0x10000000`, `0x10004000..0x1000FFFF`, and `0x100F0000..0x100FFFFF` in Bank 0 tail (`0x100F3730..0x100F37EA`): patches must keep protected regions untouched — FR80 BootROM/reset (`0x000000..0x00FFFF`), ADJ/recovery (`0x030000..0x0FFFFF`), Body-CPU Section C (`0xA00000..0xA7FFFF`), FM3 vectors (`0xA80000..0xA801FF`), and FM3 self-flasher (`0xAB0000..0xAB050B`) — and always flash on a full battery. (`mods/bugfix` modifies only verified AstroTracer/O-GPS1 sites in FM3 Section S `0xA80000..0xABFFFF`.)
 5. **Non-flash RAM write / `KB541.USR` audit**:
    - `ScriptMode_load_script` (`0x1060F700`) allocates its `0x400` and `0x80` line buffers on the heap via `op_new_array` (`0x101F55F0`), not on the stack.
    - `DSP_USR_DAT_WRITE` (`0x10618D80`, string `0x107A0184`) and `PC VENDOR` handlers expose no raw arbitrary-memory `poke` command; `"KB541.USR"` is not stored as a literal string in the FR80 image.

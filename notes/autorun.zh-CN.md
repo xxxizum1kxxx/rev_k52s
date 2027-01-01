@@ -69,7 +69,7 @@
 | `0x91` | `Data Over Flow` | `0x10609C68` |
 | 其余 | `Unknown Error` | `0x10609C72` |
 
-报错后会紧接着显示 `Script is Finished`（`0x1079F208`）。
+报错后，`0x10609C9C` 会紧接着显示 `Script is Finished`（`0x1079F208`）。
 
 ## 5. 启动前握手与 `0x82 Command is Rejected` 根因
 

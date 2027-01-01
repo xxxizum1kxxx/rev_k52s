@@ -11,7 +11,7 @@
 | `C:\00077681.541` **加上** `C:\DEVELOP.MOD` | 开机时 | 两个文件都必须存在，并满足开机分支条件（见 [debug-script.zh-CN.md](debug-script.zh-CN.md)） | `ScriptMode_files_present` → `ScriptMode_load_script` → `ScriptMode_parse_command` → `ScriptMode_execute` | 工厂命令脚本：`[DEBUG_MODE EN]` 等 46 条命令 |
 | `C:\AUTORUN.541` | 开机时 | `SCRIPT_EN_MODE` 标志已开，且文件存在（`FUN_105e4a42` → `FUN_1060925a`） | `FUN_1060940e`：读取（最大 20000 字节）后交给解释器（`this+0x60`） | 类 BASIC 的测试脚本语言（下面第二节） |
 | `C:\CHKDAT.541` | AUTORUN 执行期间 | 同上 | `FUN_10609da4`（打开并追加写入） | AUTORUN 的结果日志 |
-| `C:\SYSPARAM.TXT` | 拍摄管线初始化时（`FUN_104a5a78`） | **DEBUG_MODE 标志已开**（`FUN_10483ef0`） | `FUN_104a5ed2` | 图像管线调试参数，共 90 个左右的键（下面第三节） |
+| `C:\SYSPARAM.TXT` | 拍摄管线初始化时（`FUN_104a5a78`） | **DEBUG_MODE 标志已开**（`FUN_10483ef0`） | `FUN_104a5ed2` | 图像管线调试参数，共 93 个键（下面第三节） |
 | `C:\FWDC218B.BIN` / `C\D\S.BIN` | 按住 MENU 开机（官方升级流程） | 文件大小必须精确匹配 | `fwup_load_image` | 固件升级 |
 | `C:\KB541[B/C/S].BIN`、`C:\KB541.BIN` | 升级流程 | - | `0x104b3bae` 等 | 疑似维修用的整机或分区镜像 |
 | `C:\KBCHG.BIN` | 升级流程 | - | `FUN_104b3ac8`（由 `0x104B69A8` 调用） | 以 `%ld`（`0x10781898`）`sscanf` 读取一个十进制整数并经 `0x101F71DC` 传入升级器 |

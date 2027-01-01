@@ -49,7 +49,7 @@
 
 | 行 | 进入画面 | 构造器 / 虚表 | 实机与安全审计 |
 | --- | --- | --- | --- |
-| CAPTURE/SYSTEM TEST | 0x67 | `0x102313D8` / `0x1070F7B4` | 5 行（`Test Item0`–`Test Item4`）；只读浏览，**按 `OK` 经 `0x10231E70` → `0x104A5E7E` 仅写入易失 RAM（`SysParam_mgr+0x30[0..4]`，无 EEPROM 提交）**。唯一消费者 `0x10242168..0x1024224C` 将其映射为 `obj+0xA0` 的枚举 `0x01..0x0A`（`Item1=1..3 → 1..3`，`Item2=1..3 → 4..6`，`Item3=1..2 → 7..8`，`Item4=2/4 → 9/10`） |
+| CAPTURE/SYSTEM TEST | 0x67 | `0x102313D8` / `0x1070F7B4` | 5 行（`Test Item0`–`Test Item4`）；只读浏览，**按 `OK` 经 `0x10231E70` → `0x104A5E7E` 仅写入易失 RAM（`SysParam_mgr+0x30[0..4]`，无 EEPROM 提交）**。唯一消费者 `0x10242168..0x1024224C` 将其映射为 `obj+0xA0` 的枚举 `0x01..0x0A`（`Item1=1..3 → 0x01..0x03`，`Item2=1..3 → 0x04..0x06`，`Item3=1..2 → 0x07..0x08`，`Item4=2/4 → 0x09/0x0A`） |
 | AF TEST | 0x65 | `0x1022AC9A` / `0x1070E5AC` | 三行分别为 `AF Area Test`、`AF Area Number`、`FocusCorr [um]`。仅浏览时只读。有修改时按 `OK`，`0x1022ADFC` 通过 `0x104F8366` 和 `0x104F83F2` 发送模式和有符号修正值，并经 `0x1062DB2E` 更新缓存。`R7=24/25` 对应[实际报文](bodycpu-fr.zh-CN.md) `85 13 mode` 和 `85 14 hi lo`。此操作可能影响校准或硬件状态。 |
 | STRINGS DISP TEST | 0x66 | `0x102882C2` | 只读（已实机验证） |
 | Icon Test | 0x68 | `0x1043029C` | 只读（已实机验证） |

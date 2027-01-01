@@ -21,7 +21,7 @@ English | [简体中文](bugfix.zh-CN.md)
 | Bug ID | Stock Defect & Field Impact | Surgical Fix in `mods/bugfix` |
 | --- | --- | --- |
 | **W3A-B5** | `slice_bulb_calc_k` hardcoded `1.43f` (ignoring `ENABLE_DARK_FRAME_TV_RATIO`), clamped cooling $\Delta T < 0$ to `0`, **skipped storing `K_q12` whenever $K < 1.0$** (`0x1052FEE4`), lacked an upper clamp, and applied R-channel `K` to all 4 Bayer channels | NOP cooling clamp (`0x52FDA4`) + cave helpers (`0x107D2000`) honoring `sysparam 0x34/+0x12E` or exact `10.0/7.0`, unconditionally storing rounded `[1, 65535]` `K_q12`, and applying independent 4-channel `[R, Gr, Gb, B]` scaling |
-| **W3A-B6** | Two truncating `ASR #12` shifts in Slice Bulb dark subtraction introduced $\pm 1\text{ LSB}$ bias | Cave helpers add `+0x800` half-LSB rounding before every `ASR #12` across OB offsets, Bayer pixels, and BT.601 block stats while preserving the `>= 0` floor required by unsigned `BLS` 12/14-bit packers |
+| **W3A-B6** | Two truncating `ASR #12` shifts in Slice Bulb dark subtraction introduced $\pm 1\text{ LSB}$ bias | Cave helpers add `+0x800` half-LSB rounding before every `ASR #12` across OB offsets, Bayer pixels, and BT.601 block stats while preserving the `>= 0` floor required by unsigned `BLS` 12/14-bit packers (preventing `-1` from wrapping to `0x3FFF`) |
 | **W3C-B1** | V-Shading threshold (`sv8 > 0x40`) forgot to subtract `-8` (`-1 EV`) when Highlight Correction (`R8+0x52`) was active | Cave hook at `0x1050F906` idempotently refreshes `hl_corr_eval` (`0x1050F9AE`) and applies the `-8` shift before threshold comparison |
 | **W3A-B1** | 1x-stride Defect Pixel Correction (`0x104C6EB6`) used `BLS` (`<=`) instead of `BC` (`<`) on `x < width` and `y < height` bounds | 2-byte in-place `BLS -> BC` fix at `0x4C6EE2` and `0x4C6EF2` |
 | **S2-B3** | `SET_STILL_CLAMP_LEVEL` compared unsigned 16-bit clamp value against `1000` (`0x3E8`) with signed `BLE` | 1-byte `BLE -> BLS` fix at `0x50FB78` |
@@ -31,7 +31,7 @@ English | [简体中文](bugfix.zh-CN.md)
 | Bug ID | Stock Defect & Field Impact | Surgical Fix in `mods/bugfix` |
 | --- | --- | --- |
 | **S1-B1..B3** | Signed `CMP #0x100; BGT/BLE` in `cis_spi_write_reg`, `cis_spi_write_range`, `cis_set_staged_reg`, and `cis_get_committed_reg` allowed `reg == 0x100` or negative indices, corrupting `spi_dev.hw_ptr` (`+0x410`) | 5-byte unsigned `BNC`/`BC` bounds fixes (`0x6AEAEA`, `0x6AEB80/8C`, `0x6ADB88/9C`) |
-| **S1-B4** | Register `0x24`/`0x25` setters used typo bitmasks `0xF1`/`~0xF1` after `LSL #3` instead of `0xF8`/`~0xF8` | 4-byte bitmask fix across setters A and B (`0x6AE420/37`, `0x6AE46A/81`) |
+| **S1-B4** | Register `0x24`/`0x25` setters used typo bitmasks `0xF1`/`~0xF1` (`0xFFFFFF0E`) after `LSL #3` instead of `0xF8`/`~0xF8` (`0xFFFFFF07`) | 4-byte bitmask fix across setters A and B (`0x6AE420/37`, `0x6AE46A/81`) |
 | **S1-B5** | `CCisDriver::apply_cfg` Mode `0x14` (`HFul 4860×1072`) copy-pasted `SVR` (`+0x4E0`) into `SHR` (`+0x0C`) | 1-byte offset fix `+0x4E0 -> +0x4E2` at `0x698747` |
 | **S1-B7** | Missing `else` in `set_reg_44_df_e4` caused branch `0x4E` (`DF=0xE8, E4=0x02`) to fall through and overwrite `(0xE0, 0x20)` | 2-byte `BRA 0x106AE6E8` shared tail jump at `0x6AE6B4` |
 | **Row3-V** | `TimingMgr` Row 3 (`48.00 fps`) copy-pasted `V_lines = 2176` (`0x0880`) instead of `1088` (`0x0440`) | 2-byte table fix at `0x7C5552` |

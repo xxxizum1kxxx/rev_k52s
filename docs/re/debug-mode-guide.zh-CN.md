@@ -150,7 +150,7 @@ K-5 IIs 1.07 `SWITCH TEST` 实测确认：**`DISP`（按键码 10）为回放键
 - 只用只读或可逆的命令。所有 `WRITE`、`CLEAR`、`LOAD`、`FIRMUP`、`REGION_CODE` 类操作都需要单独评估。
 - 不要在电量低时执行导出或测试。
 - 如果出现无法开机或反复进入脚本界面：取出 SD 卡，换上一张只放了 `disable` 脚本加 `DEVELOP.MOD` 的卡，再按第 1 节进入。
-- 本指南仅涵盖免刷机的 SD 卡工厂调试能力。如需了解模块化固件改进（Bug 修复与胶片模拟），请参阅 [docs/mods/](../mods/README.zh-CN.md)。
+- 本指南仅涵盖免刷机的 SD 卡工厂调试能力。如需了解模块化固件改进（Bug 修复、胶片模拟与视频增强），请参阅 [docs/mods/](../mods/README.zh-CN.md)。
 
 ## 6. 实机测试记录
 
